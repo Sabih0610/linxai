@@ -61,10 +61,13 @@ def describe(status):
         return "The kernel sensor has stopped delivering events"
     if loss.get("recent"):
         parts = []
-        if loss.get("total"):
+        lost_now = isinstance(loss.get("last_events"), (int, float)) and 0 <= status.get("updated", 0) - loss["last_events"] < LOSS_HOLD_S
+        if lost_now and loss.get("total"):
             parts.append(_plural(loss["total"], "event") + (" has" if loss["total"] == 1 else " have")
                          + f" been lost before being checked (all-time total; latest loss in the last {int(LOSS_HOLD_S // 60)} minutes)")
-        if loss.get("sensor_restarts"):
+        elif loss.get("total"):
+            parts.append(f"{loss['total']} events were lost earlier (all-time total, none in the last {int(LOSS_HOLD_S // 60)} minutes)")
+        if loss.get("sensor_restarts") and isinstance(loss.get("last_restart"), (int, float)) and status.get("updated", 0) - loss["last_restart"] < LOSS_HOLD_S:
             parts.append("the kernel sensor restarted " + _plural(loss["sensor_restarts"], "time")
                          + ", and events from just before a restart may be missing")
         text = "; ".join(parts)
@@ -121,8 +124,18 @@ class Monitor:
         health = dict(batch["health"])
         for name in LOSS_COUNTERS:
             health[name] = _count(carry.get(name)) + _count(health.get(name))
+        first_sight = "loss" not in self.status and self.status.get("epoch") is not None
+        if first_sight:
+            # A status row written before loss accounting existed: its gap total is history from
+            # an earlier release, not a loss seen now, and its health counters are the baseline.
+            loss["inherited"] = _count(pending["gaps"]) - batch["gap"]
+            previous = {name: health[name] for name in LOSS_COUNTERS}
         grown = any(health[name] > _count(previous.get(name)) for name in LOSS_COUNTERS) or batch["gap"] > 0
         loss["sensor_restarts"] = _count(loss.get("sensor_restarts")) + int(restarted)
+        if grown:
+            loss["last_events"] = now
+        if restarted:
+            loss["last_restart"] = now
         if grown or restarted:
             loss["last"] = now
         # Events the monitor never saw: lost in the kernel ring, dropped at the sensor queue, or

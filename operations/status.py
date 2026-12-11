@@ -96,8 +96,14 @@ def _loss_text(monitor, now):
         return ""
     text = f"{total} event{'' if total == 1 else 's'} lost in total (kernel {kernel}, queue {queue}, unread {unread}"
     text += f"; {restarts} sensor restart{'' if restarts == 1 else 's'})" if restarts else ")"
-    if isinstance(loss.get("last"), (int, float)):
-        text += f", last {_ago(now - loss['last'])}"
+    inherited = min(_count(loss.get("inherited")), unread)
+    if inherited:
+        text += f", of which {inherited} came from an earlier release and are history"
+    last_events = loss.get("last_events", loss.get("last") if "last_restart" not in loss else None)
+    if isinstance(last_events, (int, float)):
+        text += f", last event loss {_ago(now - last_events)}"
+    if isinstance(loss.get("last_restart"), (int, float)):
+        text += f", last sensor restart {_ago(now - loss['last_restart'])}"
     return text
 
 

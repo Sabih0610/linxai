@@ -1,0 +1,26 @@
+#!/bin/bash
+# Compile each eBPF probe, current and baseline variant, as root, and print the result and the
+# compiler's error text. Loads nothing into the kernel for execve/openat beyond what BCC does
+# while compiling (map creation); it attaches no probe. Read-only otherwise.
+#     sudo bash ~/linxai-lab/<label>/src/scripts/lab/vm/probe-compile-check.sh [probe-dir]
+set -uo pipefail
+[ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DIR="${1:-$HERE/../../../ebpf/probes}"
+[ -d "$DIR" ] || DIR=/usr/lib/linxai-trusted/ebpf/probes
+echo "probes: $DIR; kernel $(uname -r)"
+/usr/bin/python3 -I - "$DIR" <<'PY'
+import os, sys
+from bcc import BPF
+rc = 0
+for name in ("execve", "connect", "openat"):
+    text = open(os.path.join(sys.argv[1], name + ".c")).read()
+    for label, flags in (("current", []), ("baseline", ["-DLINXAI_BASELINE=1"])):
+        try:
+            BPF(text=text, cflags=flags)
+            print(f"{name:8} {label:9} OK")
+        except Exception as exc:
+            rc = 1
+            print(f"{name:8} {label:9} FAIL {type(exc).__name__}: {str(exc)[:300]}")
+sys.exit(rc)
+PY

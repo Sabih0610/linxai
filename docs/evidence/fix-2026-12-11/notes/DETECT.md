@@ -149,3 +149,18 @@ Owner step (root, redeploy trusted bundle with new `ebpf/` and `security/`):
   : `Ran 147 tests ... OK (skipped=3)` (`test_fix_detect`: 32 tests, 0 skipped).
 - `python.exe -B scripts/test.py offline` (run once):
   `SUMMARY group=offline run=431 skipped=25 failures=0 errors=0`
+
+## Follow-up (11 Dec, after the VM deploy): `test_fix_detect2.py`
+
+- connect.c did not compile: `sk->sk_protocol` in the datagram hooks needs the full `struct sock`
+  (`#include <net/sock.h>`, added inside the last `#ifndef LINXAI_BASELINE`). Reproduced non-root on the VM
+  (BCC 0.29.1, 6.8.0-155): "incomplete definition of type 'struct sock'"; after the fix only the root-only map
+  creation error remains, as for the baseline. The loader now logs the compiler's error lines (bounded, one line).
+  Root check: `sudo bash scripts/lab/vm/probe-compile-check.sh`.
+- Monitor: a status row without `loss` is an older release; its `gaps` become `loss.inherited` (history). Loss
+  recency is split into `last_events` (counters grew) and `last_restart`. The 70 added over two restarts equal the
+  growth of `buffer_evicted` in the new epoch (275059 carried, 275129 now): events evicted unread at sensor start,
+  a real loss, not a restart artefact. A restart itself is recorded separately and never counted as lost events.
+- Exec: `/proc/<pid>/exe` is read first when its file name equals the typed name; then cwd, parent cwd (guess),
+  unresolved. Not solvable in user space: a process that exited before the drain (then only the guess remains).
+  Proper fix: capture the resolved path in-kernel (BPF LSM `bprm_check_security` with `bpf_d_path`).
