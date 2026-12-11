@@ -177,20 +177,37 @@ def _ip_to_str(ip_int: int) -> str:
         return str(ip_int)
 
 
+MAX_COMPILER_TEXT = 1500
+
+
+def compiler_errors(text, limit=MAX_COMPILER_TEXT):
+    """The error lines of a compiler transcript, on one bounded line for the journal."""
+    lines = [ln.strip() for ln in str(text).splitlines() if ln.strip()]
+    keep = [ln for ln in lines if "error" in ln.lower() or "undefined" in ln.lower()] or lines
+    return " | ".join(keep)[:limit]
+
+
 def _bpf_load_silent(src: str, cflags=()):
     """Load a BPF program while suppressing BCC compiler warnings.
     Redirects fd 2 at OS level — BCC's C compiler cannot bypass this."""
     if BPF is None:
         raise RuntimeError("BCC not installed. Run: sudo apt install python3-bpfcc")
-    devnull_fd = os.open(os.devnull, os.O_WRONLY)
+    import tempfile
+    capture = tempfile.TemporaryFile()
     old_stderr_fd = os.dup(2)
-    os.dup2(devnull_fd, 2)
-    os.close(devnull_fd)
+    os.dup2(capture.fileno(), 2)
     try:
         bpf = BPF(text=src, cflags=list(cflags))
+    except Exception as exc:
+        os.dup2(old_stderr_fd, 2)
+        capture.seek(0)
+        text = capture.read(MAX_COMPILER_TEXT * 4).decode("utf-8", "replace")
+        exc.compiler_text = compiler_errors(text)
+        raise
     finally:
         os.dup2(old_stderr_fd, 2)
         os.close(old_stderr_fd)
+        capture.close()
     return bpf
 
 
@@ -268,8 +285,10 @@ class eBPFDaemon:
                     except Exception: pass
                 if variant == "baseline" or BPF is None:
                     raise
+                detail = getattr(exc, "compiler_text", "")
                 self.notes.append(f"{name}: current probe did not load ({type(exc).__name__}: {str(exc)[:200]}); baseline used")
-                logger.warning("eBPF %s probe: current source did not load (%s); using the baseline variant", name, exc)
+                logger.warning("eBPF %s probe: current source did not load (%s)%s; using the baseline variant",
+                               name, exc, f" compiler: {detail}" if detail else "")
 
     def _attach_optional(self, bpf, probe, hook, symbols, fn_name):
         """Attach an extra kprobe wherever the kernel has the symbol. Never fatal."""

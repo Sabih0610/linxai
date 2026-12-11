@@ -113,6 +113,32 @@ def _walk(path, pid, proc_root, readlink):
     return "/" + "/".join(out), linked
 
 
+def _executed_image(name, pid, proc_root, readlink):
+    """The file the kernel really executed for `name`, from /proc/<pid>/exe, or None.
+
+    Evidence order for a relative exec: this first (the kernel's own answer, immune to a
+    `cd` the sensor did not see), then the process's cwd, then its parent's cwd (a guess),
+    then unresolved. It is only trusted when the link's file name equals the typed one: a
+    read taken before the exec finished shows the old image (the shell), and a symlinked
+    name shows its target; both fall through to the next, weaker, source. A deleted image
+    keeps its name, so " (deleted)" is dropped. If the process has already exited there is
+    nothing to read and the caller falls back; that case stays a guess."""
+    try:
+        image = readlink(f"{proc_root}/{pid}/exe")
+    except Exception:
+        return None
+    if not isinstance(image, str):
+        return None
+    if image.endswith(" (deleted)"):
+        image = image[:-len(" (deleted)")]
+    if not image.startswith("/") or "\x00" in image or os.path.basename(image) != os.path.basename(name):
+        return None
+    try:
+        return _clean(image)
+    except Exception:
+        return None
+
+
 def resolve_path(name, pid, *, dfd=None, parent=None, exe=False, cut=False, proc_root="/proc", readlink=os.readlink):
     """Return (path, how) for a name as a process passed it to open or exec.
 
@@ -141,6 +167,10 @@ def resolve_path(name, pid, *, dfd=None, parent=None, exe=False, cut=False, proc
                 return None, "unresolved"
         else:
             base = None
+            if exe:
+                image = _executed_image(name, pid, proc_root, readlink)
+                if image:
+                    return image, "exe"
             if type(dfd) is int and dfd != AT_FDCWD:
                 base, how = _clean(readlink(f"{proc_root}/{pid}/fd/{dfd}")), "dirfd"
             else:

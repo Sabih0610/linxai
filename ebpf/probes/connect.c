@@ -128,6 +128,7 @@ int trace_tcp_v6_connect(struct pt_regs *ctx, struct sock *sk, struct sockaddr *
 }
 
 #ifndef LINXAI_BASELINE
+#include <net/sock.h>      /* full struct sock: sk->sk_protocol (BCC 0.29.1, kernel 6.8: incomplete type otherwise) */
 /* RB-03 / CS-12: datagram connects (UDP, ping, raw) get protocol provenance too, so user space
  * can tell a UDP connect from the system-call record of a TCP connect. Attached to
  * ip4_datagram_connect / ip6_datagram_connect (and the __ variants) where the kernel has them. */
