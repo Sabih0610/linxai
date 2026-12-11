@@ -238,10 +238,13 @@ class RootUnitTests(unittest.TestCase):
     def test_sensor_policy_and_face_units_carry_the_directives_that_cannot_affect_bpf_or_the_camera(self):
         for name in ("sensor", "policy", "face"):
             lines = (ROOT / "deployment" / f"linxai-{name}.service").read_text(encoding="utf-8").splitlines()
-            for directive in ("NoNewPrivileges=yes", "ProtectHome=yes", "PrivateTmp=yes", "UMask=0077",
-                              "RestrictRealtime=yes", "RestrictSUIDSGID=yes", "LockPersonality=yes",
-                              "SystemCallArchitectures=native"):
+            # VM, 11 Dec 2026: these four seccomp-backed directives made the policy daemon's kernel
+            # qualification fail with EPERM (every block refused), so the policy unit must not carry them.
+            seccomp = ("RestrictRealtime=yes", "RestrictSUIDSGID=yes", "LockPersonality=yes", "SystemCallArchitectures=native")
+            for directive in ("NoNewPrivileges=yes", "ProtectHome=yes", "PrivateTmp=yes", "UMask=0077"):
                 self.assertEqual(lines.count(directive), 1, f"{name}: {directive}")
+            for directive in seccomp:
+                self.assertEqual(lines.count(directive), 0 if name == "policy" else 1, f"{name}: {directive}")
             keys = {line.split("=", 1)[0] for line in lines if "=" in line}
             # Known to break them: BCC compiles with an in-process JIT and reads kernel headers under
             # /usr/lib/modules; the sensor reads every /proc/<pid>; the policy probe needs the host

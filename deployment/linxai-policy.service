@@ -16,10 +16,8 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectHome=yes
 PrivateTmp=yes
-RestrictRealtime=yes
-RestrictSUIDSGID=yes
-LockPersonality=yes
-SystemCallArchitectures=native
+# No RestrictRealtime/RestrictSUIDSGID/LockPersonality/SystemCallArchitectures here: on the lab VM
+# (11 Dec 2026, kernel 6.8) they made kernel qualification fail with EPERM, so every block was refused.
 Restart=on-failure
 RestartSec=5
 
