@@ -428,6 +428,10 @@ class RemoteAgentClient:
             sentence = problem
         if was_connected and reason == FAILED:
             reason, sentence = UNREACHABLE, "The connection to the server was lost."
+        if reason == FAILED:                      # an unrecognised ssh message is still the best clue: show its last line
+            lines = [ln.strip() for ln in self.stderr_text.splitlines() if ln.strip()]
+            if lines:
+                sentence += " ssh said: " + _clean(lines[-1], 160)
         self._lost(generation, reason, sentence)
         hello.set()
 

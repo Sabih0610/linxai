@@ -183,12 +183,22 @@ Fill-in at the end of the work; see the bottom of this section for the lab run.
 * **Packaged build**: `PyInstaller` produced `LINxAI-Console.exe` (about 120 MB folder) and it started and stayed up
   offscreen for 10 s with an empty `%APPDATA%`.
 
-**Second attempt, 11 December ~14:50, VM back (uptime 23 min, broker/sensor/policy active, no soak):** the window connected over real
-ssh with the strict host-key flow (W01 transport part, W04 Protection, W05 killed ssh shows *disconnected*, all real), but **no LINxAI agent was
-running** (`~/.linxai/agent.sock` stale, no agent process, no user units), so every agent call was refused and the memory, Reconnect-to-working and
-administrator cases (W02, W03, W06, W07) failed for that reason, not because of the console. Evidence as it happened: `docs/evidence/windows-console/real-vm/`
-(7 cases, 5 marked FAIL). Per the lab rules no unit was started. The model-reaching requests sent: 2 (60 s apart, both refused by the planner without a model
-because nothing answered). **Still to do:** start the lab agent, rerun the command below.
+**Real VM, third and fourth attempts (11 December, after the lead enabled lingering so the lab agent survives logout):**
+
+* `real-vm-run1/` (all 7 cases): W01 PASS (unknown host key offered with all three fingerprints, trusted, window connected; the earlier W01 fail
+  was only because no agent was running), W02 PASS (preview card for "show memory usage"), W03 PASS (confirmed; "Memory: 1.9 GB of 3.8 GB in use (49%)"
+  from the real agent), W04 PASS (Protection shows the real banner, 481 recorded incidents), W05 PASS (killing ssh shows *disconnected* and Reconnect),
+  **W06 FAIL** ("The connection could not be made" after pressing Reconnect), W07 FAIL as a consequence (not connected).
+* **W06 cause: not found.** Run by hand (connect, kill ssh, reconnect, twice) the same code reconnected in 0.5 s each time, and in `real-vm-run2/` it
+  passed. So the failure was intermittent; the reply was the generic "could not be made" and ssh's own message had not been captured. A possible cause
+  is sshd refusing a connection started immediately after another; unproven. The code now appends ssh's last line to that message
+  (`ssh said: …`) so the next occurrence explains itself. There is still no automatic retry (decision 9).
+* `real-vm-run2/` (`--skip-memory`, to stay within the model-request limit): W01 PASS, W04 PASS, W05 PASS, **W06 PASS** (Reconnect restores the
+  session), **W07 PASS**: "restart linxai-lab-acceptance" previews as Risk High with "Password needed: This needs administrator approval on the server…";
+  it was cancelled, never confirmed, nothing ran, no password was typed. (W02/W03 are in run1.)
+
+Earlier attempts, kept for the record: second attempt (VM up, agent down) failed W01-W03, W06, W07 because no agent was running; the first attempt found the VM not answering ssh and used the fake bridge
+(`fake-bridge/`). All of these were read-only: no unit was started, stopped or changed; model-routed requests this round: 3 (memory, then the administrator request in run1, and the administrator request in run2) at least 60 s apart.
 
 **First attempt: NOT done against the VM; done against the fake bridge instead.** After the transport check above, the VM's sshd
 stopped answering (`Connection timed out during banner exchange`, then `Connection reset`; VirtualBox still listed the VM
@@ -213,8 +223,7 @@ The VM stall may be unrelated; it began about ten minutes after that agent and o
 
 ## 8. Not verified (honest list)
 
-* The end-to-end run of the full window (Assistant "show memory usage" and Confirm, Protection tab, kill ssh, Reconnect)
-  against the **real** VM agent: see the lab result above; if it says fake-bridge, the real run did not happen.
+* Reconnect is not reliable in every run: 1 of 2 real-VM runs failed once with an unexplained intermittent ssh failure (section 7). The administrator action was previewed only, never confirmed.
 * Any real **administrator** action from Windows. The polkit observation is read-only; no action was run, no password was typed.
 * Face and voice (out of scope), Windows Defender/SmartScreen behaviour of the unsigned exe, high-DPI and dark theme on a real desktop.
 * A key with a passphrase, `ssh-agent`, a server with `python3` older than 3.8, non-OpenSSH servers, a server whose home directory is on a slow network mount.

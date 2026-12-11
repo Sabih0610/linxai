@@ -68,6 +68,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fake", action="store_true", help="No server: talk to an in-process scripted agent through the real bridge program "
                         "(used only when the lab VM is unavailable; the evidence file says so)")
+    parser.add_argument("--skip-memory", action="store_true", help="skip W02/W03 (saves a model-routed request when re-running)")
     parser.add_argument("--host", default="127.0.0.1"); parser.add_argument("--port", type=int, default=22)
     parser.add_argument("--user", default="linxai"); parser.add_argument("--key", default="unused")
     parser.add_argument("--source-dir", default=""); parser.add_argument("--out", default="docs/evidence/windows-console")
@@ -138,19 +139,20 @@ def main(argv=None):
            bool(asked) and holder == ["connected"] and ok and window.server_label.text().endswith("connected"),
            f"fingerprints={shown} state={holder} label={window.server_label.text()} strip={strip}", "connected")
 
-    window.tabs.setCurrentIndex(0)
-    before = len(window.cards)
-    window.input.setText("show memory usage"); window.plan_button.click()
-    until(lambda: window.pending_chat is None, 120); pump(1.0)
-    card = window.active
-    until(lambda: card is not None and card.confirm.isEnabled(), 5)
-    text = "\n".join(c.plain() for c in window.cards[before:])
-    record("W02", "Assistant shows a preview card from the agent", card is not None and "memory" in text.lower() and "Risk: None." in text, text, "memory-preview")
-    if card is not None:
-        card.confirm.click()
-        until(lambda: card.job is not None and card.job not in window.watching, 90); pump(0.5)
-    shown_text = card.plain() if card is not None else ""
-    record("W03", "Confirmed read shows the memory figures", "Memory:" in shown_text and "in use" in shown_text, shown_text, "memory-result")
+    if not args.skip_memory:
+        window.tabs.setCurrentIndex(0)
+        before = len(window.cards)
+        window.input.setText("show memory usage"); window.plan_button.click()
+        until(lambda: window.pending_chat is None, 120); pump(1.0)
+        card = window.active
+        until(lambda: card is not None and card.confirm.isEnabled(), 5)
+        text = "\n".join(c.plain() for c in window.cards[before:])
+        record("W02", "Assistant shows a preview card from the agent", card is not None and "memory" in text.lower() and "Risk: None." in text, text, "memory-preview")
+        if card is not None:
+            card.confirm.click()
+            until(lambda: card.job is not None and card.job not in window.watching, 90); pump(0.5)
+        shown_text = card.plain() if card is not None else ""
+        record("W03", "Confirmed read shows the memory figures", "Memory:" in shown_text and "in use" in shown_text, shown_text, "memory-result")
 
     window.tabs.setCurrentIndex(1); until(lambda: window.banner_title.text() not in ("Checking…", ""), 30); pump(1.5)
     record("W04", "Protection tab shows a banner from the agent", window.banner_title.text() in {"Protected", "Attention needed", "Cannot check", "Not protected"} or bool(window.banner_title.text()),
