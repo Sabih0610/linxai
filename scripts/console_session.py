@@ -16,14 +16,60 @@ import sys
 import tempfile
 import time
 
+os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")      # the offscreen plugin on Windows draws boxes without this
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 
+def fake_launcher(scratch):
+    """Stands in for ssh: runs the REAL bridge program in a thread against a scripted agent (tests/test_desktop.Agent)."""
+    from tests.test_desktop import Agent
+    from ui import remote
+    agent = Agent()
+    def call(request, timeout):
+        fields = {k: v for k, v in request.items() if k not in ("version", "method")}
+        try:
+            return {"status": "ok", "result": agent.call(request["method"], **fields)}
+        except Exception as exc:
+            return {"status": "error", "reason": f"{type(exc).__name__}: {exc}", "error": type(exc).__name__, "message": str(exc)}
+    def launch(argv):
+        # like ssh with StrictHostKeyChecking=yes: refuse until the host key line has been trusted
+        hosts = scratch / "known_hosts"
+        if not hosts.exists():
+            return Refusing()
+        return Fake(call, remote)
+    class Refusing:
+        def __init__(self):
+            r, w = os.pipe(); self.stdout, self.stdin = os.fdopen(r, "rb"), open(os.devnull, "wb")
+            r2, w2 = os.pipe(); self.stderr = os.fdopen(r2, "rb"); os.write(w2, b"Host key verification failed.\n"); os.close(w2); os.close(w)
+        def kill(self): pass
+        def wait(self, timeout=None): return 255
+    class Fake:
+        def __init__(self, call, remote):
+            import threading
+            in_r, in_w = os.pipe(); out_r, out_w = os.pipe(); err_r, err_w = os.pipe()
+            self.stdin, self.stdout, self.stderr = os.fdopen(in_w, "wb"), os.fdopen(out_r, "rb"), os.fdopen(err_r, "rb")
+            self._w, self._e, self.dead = out_w, err_w, threading.Event()
+            namespace = {"__name__": "bridge"}; exec(remote.BRIDGE_SOURCE, namespace)
+            def work():
+                with os.fdopen(in_r, "rb") as stdin, os.fdopen(out_w, "wb") as stdout:
+                    try: namespace["run"](stdin, stdout, call, lambda source: None, 1000)
+                    except Exception: pass
+                os.close(err_w)
+            threading.Thread(target=work, daemon=True).start()
+        def kill(self):
+            try: self.stdin.close()
+            except Exception: pass
+        def wait(self, timeout=None): return 0
+    return launch
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--host", required=True); parser.add_argument("--port", type=int, default=22)
-    parser.add_argument("--user", required=True); parser.add_argument("--key", required=True)
+    parser.add_argument("--fake", action="store_true", help="No server: talk to an in-process scripted agent through the real bridge program "
+                        "(used only when the lab VM is unavailable; the evidence file says so)")
+    parser.add_argument("--host", default="127.0.0.1"); parser.add_argument("--port", type=int, default=22)
+    parser.add_argument("--user", default="linxai"); parser.add_argument("--key", default="unused")
     parser.add_argument("--source-dir", default=""); parser.add_argument("--out", default="docs/evidence/windows-console")
     args = parser.parse_args(argv)
     if os.environ.get("LINXAI_TEST_DESKTOP") != "1":
@@ -39,9 +85,15 @@ def main(argv=None):
     if args.source_dir: server["source_dir"] = args.source_dir
     console = Console(known_hosts=scratch / "known_hosts", servers_file=scratch / "servers.json", state_file=scratch / "state.json")
     console.save([server])
-    keys = remote.scan_host_key(store.validate(server), scratch=scratch)
-    shown = [f"{kind} {fingerprint}" for kind, fingerprint, _ in keys]
     asked = []
+    if args.fake:
+        launcher = fake_launcher(scratch)
+        console.launcher = launcher
+        keys = [("ssh-ed25519", "SHA256:fake-fingerprint-for-the-offscreen-run", "[127.0.0.1]:2222 ssh-ed25519 AAAAfake")]
+        remote.scan_host_key = lambda srv, **kw: keys
+    else:
+        keys = remote.scan_host_key(store.validate(server), scratch=scratch)
+    shown = [f"{kind} {fingerprint}" for kind, fingerprint, _ in keys]
     console.confirm_host_key = lambda srv, ks: (asked.append(True), True)[1]   # lab shortcut for the dialog
 
     class Link:
@@ -93,7 +145,7 @@ def main(argv=None):
     card = window.active
     until(lambda: card is not None and card.confirm.isEnabled(), 5)
     text = "\n".join(c.plain() for c in window.cards[before:])
-    record("W02", "Assistant shows a preview card from the real agent", card is not None and "memory" in text.lower() and "Risk: None." in text, text, "memory-preview")
+    record("W02", "Assistant shows a preview card from the agent", card is not None and "memory" in text.lower() and "Risk: None." in text, text, "memory-preview")
     if card is not None:
         card.confirm.click()
         until(lambda: card.job is not None and card.job not in window.watching, 90); pump(0.5)
@@ -101,11 +153,11 @@ def main(argv=None):
     record("W03", "Confirmed read shows the memory figures", "Memory:" in shown_text and "in use" in shown_text, shown_text, "memory-result")
 
     window.tabs.setCurrentIndex(1); until(lambda: window.banner_title.text() not in ("Checking…", ""), 30); pump(1.5)
-    record("W04", "Protection tab shows a banner from the real agent", window.banner_title.text() in {"Protected", "Attention needed", "Cannot check", "Not protected"} or bool(window.banner_title.text()),
+    record("W04", "Protection tab shows a banner from the agent", window.banner_title.text() in {"Protected", "Attention needed", "Cannot check", "Not protected"} or bool(window.banner_title.text()),
            f"banner={window.banner_title.text()}: {window.banner_reason.text()} rows={len(window.incident_rows)}", "protection")
 
     client = console.client
-    client.proc.kill()                                   # lose the connection: kill the ssh process
+    client.proc.kill()                                   # lose the connection: kill the ssh process (fake: close the pipe)
     ok = until(lambda: window.server_label.text().endswith("disconnected") and window.reconnect_button.isVisibleTo(window), 30); pump(2.0)
     record("W05", "Killing ssh shows disconnected and a Reconnect button", ok and window.connected is False,
            f"label={window.server_label.text()} banner={window.banner_title.text()}: {window.banner_reason.text()}", "disconnected")

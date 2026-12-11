@@ -990,6 +990,8 @@ def build_window(client, voice_model=None, readiness=None):
         def show_strip(self):
             self.show_server()
             for key, label, word, tone, tip in status_strip(self.report, self.connected, self.last_security):
+                if key == "core" and chrome is not None and chrome.state() != "connected":
+                    word, tone, tip = "disconnected", "bad", "This window is not connected to the server. " + clean(chrome.problem(), 200)
                 name, value = self.strip[key]
                 if value.text() != word or value.property("tone") != tone:
                     value.setText(word); restyle(value, tone=tone)

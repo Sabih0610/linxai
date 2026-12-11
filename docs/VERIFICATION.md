@@ -740,3 +740,17 @@ runs on a quiet system: 0.20–0.77 s. November baseline: 0.28–0.63 s.
 - The local model on this VM times out on the model route (`docs/VM_LAB.md` section 10).
 - PENDING, not passed: the red-team block re-run on the ring-buffer sensor; hardware voice
   and face trials; the 24 h soak; the installer uninstall test.
+
+## Windows console (11 December 2026)
+
+Details, decisions and the honest not-verified list: `docs/WINDOWS_CONSOLE.md`.
+
+- Offline group, Windows interpreter (`.venv-windows`, PySide6 6.10.0): 882 run, 0 failures, 3 errors, 37 skipped.
+  The 3 errors are `test_fix_devices.SoakSummaryTests`: they read git-ignored `*.jsonl` soak files that exist only in
+  the main checkout, so they cannot run in a fresh worktree. 839 earlier + 43 new `test_windows_console` cases = 882.
+- Desktop group (`LINXAI_TEST_DESKTOP=1 QT_QPA_PLATFORM=offscreen`): 24 run, 0 failed, 1 skipped.
+- New: `test_windows_console.py` (servers file, ssh command shape, the real bridge program against a scripted
+  agent through real pipes, host keys, first-connection flow, no-password scan, administrator wording, Qt window hooks).
+  The AF_UNIX relay case runs only on Linux and was skipped on Windows.
+- `scripts/console_session.py` drives the window against a real server over SSH, or `--fake`. Evidence in
+  `docs/evidence/windows-console/`.
