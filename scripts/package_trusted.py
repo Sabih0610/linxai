@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import tarfile
 
@@ -46,6 +47,8 @@ def main(argv=None):
         info = tarfile.TarInfo("usr/share/doc/linxai/broker-manifest.json")
         info.size, info.mode = len(data), 0o644
         archive.addfile(info, io.BytesIO(data))
+    # install_system.py refuses a group/world-writable archive; do not depend on the umask.
+    os.chmod(args.output, 0o644)
     print(f"Built {args.output}; review root-owned extraction/configuration before isolated lab deployment")
 
 

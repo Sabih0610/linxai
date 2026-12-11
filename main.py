@@ -124,9 +124,8 @@ class LINxAIPipeline:
         self.alert_queue = OutputQueue()
         self._alert_seen = {}
         self._alert_lock = threading.Lock()
-        auto_response_enabled = self.cfg.get("auto_response", {}).get("enabled", False)
-        from executor.auto_response import ThreatResponder
-        self.threat_responder = ThreatResponder(enabled=auto_response_enabled)
+        # The legacy ThreatResponder (substring process match, kill by bare PID) was removed on
+        # 6 Dec 2026. Containment is the typed, scoped, expiring BPF LSM policy path only.
         self._shown_alerts = set()
         self._alert_thread = threading.Thread(
             target=self._proactive_alert_loop,
@@ -291,18 +290,6 @@ class LINxAIPipeline:
 
                             self.memory.save_security_alert(record)
                             self._queue_security_alert(record, key)
-                            response = self.threat_responder.respond(record)
-                            if response.get("action") == "kill_process":
-                                pid     = response.get("pid")
-                                process = response.get("process", "?")
-                                success = response.get("success", False)
-                                if success and not self.quiet:
-                                    self.alert_queue.push(
-                                        f"\n  \033[33m⚡ AUTO-RESPONSE\033[0m: "
-                                        f"{process} (PID {pid}) terminated\n"
-                                        f"  \033[2mReason: {response.get('reason','')}\033[0m\n",
-                                        key=("auto_response",) + key,
-                                    )
 
                     self._ebpf_daemon = eBPFDaemon(
                         log_path=log_path,
@@ -2441,6 +2428,17 @@ class LINxAIPipeline:
         )
 
     def _run_env_setup(self, user_input: str, plan: dict, t_start: float) -> dict:
+        # Retired 6 Dec 2026: since the legacy command builder stopped running model text, every
+        # step here failed with "No command in execution plan". Environment and project setup are
+        # the typed, previewed recipes (environment.python, project.*) in the supported CLI.
+        if not self.quiet:
+            print(f"  {dim('└─')} {yellow('Environment setup moved to the typed recipes. Run: linxai --ask')} "
+                  f"{yellow(repr(user_input))} {dim('(preview, then confirm)')}")
+        self.memory.save(user_input, plan, {"skipped": True, "reason": "env_setup retired; use typed recipes"})
+        return {"input": user_input, "plan": plan, "outcome": "unsupported",
+                "total_ms": int((time.perf_counter() - t_start) * 1000)}
+
+    def _run_env_setup_retired(self, user_input: str, plan: dict, t_start: float) -> dict:
         steps = self._plan_task("env_setup", plan)
         if not steps:
             if not self.quiet:
@@ -2996,12 +2994,6 @@ class LINxAIPipeline:
                   f"{len(alerts)} kernel alert(s) this session")
         else:
             print(f"  {green('●')} Security      no alerts this session")
-        if hasattr(self, 'threat_responder'):
-            stats = self.threat_responder.get_stats()
-            if stats["total_responses"] > 0:
-                print(f"  {yellow('⚡')} Auto-Response  "
-                      f"{stats['successful_kills']} process(es) terminated "
-                      f"this session")
         print()
 
     def run_interactive(self):

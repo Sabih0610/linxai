@@ -90,3 +90,178 @@ and DISCOVERY.md):
 - Offline suite 280 tests, 0 failures on Windows and Linux.
 Pending: account-based sandboxes (private Cisco reservation for commit/restore, Juniper
 vLabs, Arista cEOS), SSH CLI discovery, LoRA fine-tune, merge of the branch into main.
+
+Update 6 December 2026 (branch feat/mern-recipe, from codex/cloud-handoff-2026-11-02 at
+edff5e1; see WORKFLOWS.md "MERN project recipe"):
+- Windows was reinstalled. The Windows venv was rebuilt with scripts/setup_dev.py on
+  Python 3.12.10 (its old base interpreter was gone). WSL is no longer installed.
+- `project.mern`: Express 5 + Mongoose API, React 18 + Vite 6 client and a loopback-only
+  MongoDB 7 compose file, in the fixed recipe table. The worker now creates recipe
+  subfolders (0700, parents first) and refuses symlinked or unsafe existing subfolders
+  before reading or writing beneath them. Planner: "create a mern project in X".
+- Offline suite 286 tests, 0 failures, 16 skipped (Linux-only) on Windows. Generated
+  server `npm test` 2/2 and client `npm run build` passed on Windows with Node 26.13.1.
+Pending: run `tests/test_native_workflows.py` on Linux (two new MERN tests), a live API
+against MongoDB on the VM, then repository/deployment recipes.
+
+Same day: whole-project review in PROJECT_ANALYSIS_2026-12-06.md, then four safety fixes, each
+reproduced by a failing test first:
+- Windows critical-service guard: the registry normalizes `winrm` to `winrm.service`, so the
+  Windows entries never matched. It now compares names without suffix and case. The
+  owner-approved list also accepts names with or without `.service`.
+- Packaging: `discovery*` was missing from the setuptools include list, so an installed
+  agent could not import `ai/network_planner.py`. A new test checks every installed package
+  only imports installed local code.
+- Legacy command builder: known intents with a missing slot returned the model's `command`
+  (run by the June controller with shell=True/sudo). They now return a fixed template or
+  nothing. `<target> --version` is limited to a fixed tool list.
+- Legacy PAM module, installer and /tmp socket server removed; `request_face_auth` fails
+  closed. A VM that ran install_pam.sh must still have /etc/pam.d/sudo restored.
+Offline suite 289 tests, 0 failures, 16 skipped on Windows. Not done: disabling the legacy
+`linxai-core`/`linxai-ebpf` units on the VM, and the kernel-response fixes (analysis items 4–7).
+
+Week 1 (7 December 2026, same branch, uncommitted until the week ends; plan in
+COMPLETION_PLAN_2026-12-06.md, findings in PROJECT_ANALYSIS_2026-12-06.md section 3):
+- Kernel response: `enforce.c` decides through one helper for IPv4, IPv4-mapped IPv6, MPTCP
+  (`socket_connect`) and TCP Fast Open (`socket_sendmsg`). Qualification proves each alternate
+  path is denied or records it as not supported. The policy daemon qualifies once at startup
+  and reinstalls every owner-approved block after a restart, automatic mode on or off.
+- Sensor: a dead capture thread stops the process so systemd restarts it; network evidence has
+  its own retention (4,000) apart from exec events. Response worker scans pending incidents
+  only and writes on change. Automatic response jobs are non-interactive end to end and are
+  refused rather than shown a polkit prompt.
+- Operations: progress rows, remote-peer replay IDs and device transactions are retired;
+  agentless/Windows workers share one budget under the outer kill (`remote.operation` 100 s,
+  with a reconcile read); per-call client timeouts; model request kept under 60 KB;
+  follow-ups use dispatched interactive jobs only; Assets keeps the last inspection.
+- Legacy: `executor/auto_response.py` deleted, `main.py` env_setup retired, the legacy
+  controller refuses any sudo command.
+- Lab kit `scripts/lab/` (VM_LAB.md "Lab kit"): one bundle folder per commit with hashes,
+  deploy/status/qualify/console-run/uninstall, WSL sync and root-prep without hard-coded
+  paths. Deploy refuses a bundle folder others can write (scp from Windows made it 0707).
+- Checks: Windows offline 311 run, 0 failures, 16 skipped. WSL Ubuntu 24.04 (venv from
+  setup_dev.py): offline 311 run, 0 failures, 2 skipped; linux 29 run, 0 failures. On the last
+  commit the same linux group with system python3 gave 27 run, 3 failures, 1 error. The eight
+  new kernel/response/sensor tests failed on the old code first.
+- Corrections: WSL is installed again (disk on G:), VM on F:.
+- VM (7 Dec, dirty bundle edff5e1-dirty-20261206215804): 77 updates applied, apt timers paused,
+  rebooted to 6.8.0-155 with BPF LSM. deploy.sh verified the bundle and the 69-file manifest;
+  broker, sensor and policy started; the new `enforce.c` compiled and attached (2 LSM, 4 kprobe
+  programs). Qualification FAILED before installing anything: the TCP Fast Open baseline returned
+  EINPROGRESS because the probe's timeout makes `sendto(MSG_FASTOPEN)` non-blocking. Fixed in the
+  probe (wait for the handshake, take SO_ERROR) with a Linux test that failed first; WSL offline
+  312/0 failures, linux 29/0; Windows offline 312/0 (17 skipped).
+- The VM froze twice under host load (VirtualBox on Hyper-V; VM_LAB.md "Host load").
+Not yet run: qualification with the fixed probe (bundle edff5e1-dirty-20261207002750 built, not
+yet copied), red-team block with the new modes, policy-daemon restart and reboot checks.
+
+Week 2 (7 December 2026, same branch, uncommitted until the week ends; plan in
+COMPLETION_PLAN_2026-12-06.md section 9):
+- Audit (59, 60, FR-10): every ledger writer adds timestamp, session_id, host, module,
+  event_type and level. The agent records its start, stop and voice requests (counts only,
+  never the transcript). The desktop labels an unedited transcript as voice.
+- Log viewer (61): `linxai --logs N` reads the ledger directly, with `--module`, `--level`,
+  `--summary` and `--follow` (rotation-safe). Status (67): `linxai --status` checks core,
+  broker, sensor/monitor, policy, face flags, voice packages, model, remote assets and logging;
+  one broken check shows "unavailable" without stopping the rest.
+- Firewall (19): read-only `firewall.inspect` (nftables JSON and ufw for one port) through
+  the broker, polkit `org.linxai.firewall.read`, offered by conflict analysis when ufw is on;
+  "is port N blocked" plans to it. No firewall-change action exists.
+- Kernel cost (44): `scripts/bench_ebpf_kernel.py` measures probe run time from BPF stats
+  (opt-in, root, restores the sysctl). Not yet run on the VM.
+- Intents (3): per-label run, 33 labels x 3 phrasings. The first run (77.8 %) showed the new
+  firewall fast-path rule turning change requests ("open port 443 in ufw") into the read.
+  The rule now takes questions only; rerun 83.8 % (`evidence/intents-2026-12-07/`).
+- Follow-ups (8): confirmed jobs only (week 1); confirmed failed jobs stay so "try again"
+  works. Desktop (41): previews show warnings as readable lines above the full preview JSON;
+  Security and Activity tabs are text (`ui/render.py`).
+- Docs corrected: RELEASE_CANDIDATE (41 actions), MONITORING (all 9 rules), RESPONSE_POLICIES
+  (native enforcement, model sets only the duration), IMPLEMENTATION_PLAN, VERIFICATION Gate C
+  (agentless `service.*` uses the target's `sudo -n`), INSTALLATION (workers run with
+  `/usr/bin/python3 -I`), traceability rows, `gate-e/README.md` (that run was 9 Nov).
+- Checks: Windows offline 345 run, 0 failures, 17 skipped. WSL offline 345/0 (2 skipped),
+  linux 30/0, desktop 5/0. IoT lab rerun with the current code 19/19 PASS
+  (`evidence/iot-lab-2026-12-07/`).
+Not yet run: NETCONF regression (srl1 lost its NETCONF config while stopped; `srl-netconf.sh`
+needs root in WSL), every VM step (VM frozen under host load), agentless and Windows reruns.
+
+Week 3 (7 December 2026, same branch, uncommitted; lab tests for weeks 1-3 deferred by the
+owner to one combined session):
+- Installer (63-65): `scripts/install_system.py` installs broker, sensor, policy and face from a
+  manifest-verified trusted archive, resolves component dependencies, writes owner config only
+  when absent (automatic response false), starts units in order, enables at boot only with
+  `--enable`, and uninstalls exactly what it recorded. No OS packages are installed. See
+  INSTALLATION.md "Root components".
+- Automatic priority (48/49, decision D3): `operations/priority_policy.py`, off unless the
+  owner's private `~/.linxai/priority_policy.json` turns it on. It lowers only the owner's own
+  background processes after sustained load, through the typed `process.priority.lower` action,
+  and prepares restores that the owner authorizes (`priority_restore`), because an ordinary
+  account cannot lower a nice value and a background loop must not prompt. PRIORITY_POLICY.md.
+- Voice (12, 14): one supervised worker per model keeps Whisper loaded between requests;
+  25-phrase vocabulary corpus and `accept_voice.py --corpus` WER run.
+- Face (28): parallax check (`security/face_liveness.py`); a photo or screen moved as one plane
+  is refused. Provisional threshold, to be calibrated in the spoof trials. The prompt now asks
+  for a head turn.
+- Report: chapters 5 (implementation) and 6 (testing and evaluation) drafted in `docs/report/`.
+- Corrections: detection latencies in VERIFICATION and traceability 36/38/39 now match the
+  saved runs (0.54-0.63 s and 0.28-0.38 s); the earlier 0.23-0.32 s figures had no evidence.
+- Checks: Windows offline 390 run, 0 failures, 23 skipped. WSL offline 390/0 (2 skipped; numpy
+  now in the dev venv through `--extra hardware`), linux 30/0, desktop 5/0.
+
+Week 4 (7 December 2026, same branch, uncommitted; code freeze, fixes only):
+- Delivery documents: `USER_MANUAL.md` and `INSTALL_MANUAL.md` (every command checked against the
+  argparse definitions; steps not run on the VM are marked), `DEMO.md` (15-minute runbook with
+  fallbacks), slides in `presentation/` (14 slides, every figure from chapter 6).
+- Report: chapter 7, front matter, appendices A-C generated by `report/generate_appendices.py`,
+  full build by `report/build_report.py` into `dist/report/LINxAI-report.md`. Corrections in
+  chapters 1, 5 and 6 (gate section reference, week-3 work in 5.18, offline module count 32,
+  priority policy and installer status, detection-latency row).
+- Fixes found while writing the manuals:
+  - An owner-confirmed incident response from the Security tab was previewed as non-interactive,
+    so the broker always refused it with automatic response off. It is now interactive (the
+    broker can ask for the password); the automatic worker stays restriction-only. Test added.
+  - `install_system.py status` as an ordinary user ended in a traceback (root-only record); it now
+    says to use sudo, and the docs show `sudo`. Test added.
+  - `package_trusted.py` sets the archive to 0644 itself; under umask 002 the installer refused it.
+  - Desktop texts: the Assets placeholder (`development_file` or `netconf`, not SSH) and the voice
+    status (10 s capture, 45 s transcription deadline). VM_LAB: `security.monitor` has `__main__`.
+- Recorded as limitations, not fixed in the freeze (report 7.5 item 14): no UI for pending
+  priority restorations or IoT writes, undeclared OS packages for the NETCONF/IoT workers,
+  fixed model endpoint, and no `--workspace` in the shipped agent user unit.
+- Checks (after the fixes): Windows offline 390 run, 0 failures, 23 skipped. WSL offline 390/0
+  (2 skipped), linux 30/0, desktop 5/0.
+
+Week 5 (7 December 2026, same branch, uncommitted; buffer week, D6 stretch first by owner choice):
+- Remote health view (56): `operations/remote_health.py`, opt-in via a private
+  `~/.linxai/health_policy.json`; read-only typed checks per asset (memory, disk, up to four
+  services; `device.inspect`/`iot.inspect` for devices) on a schedule, latest result per asset,
+  state changes audited with `module=health`. Agent methods `health`/`health_check`, desktop
+  Health tab with "Check now", `linxai --health` and `--health-check NAME`.
+- Second host (57): `scripts/accept_multi_host.py` times 10 read-only typed commands across two
+  or more hosts, sequential and concurrent (p50/p95/max). Run pending (VM + Windows PC).
+- Repository and deployment recipes: `project.repository` (CI with a read-only token, dependabot,
+  editorconfig, gitattributes, SECURITY, CONTRIBUTING; no overlap with other recipes) and
+  `project.deploy` (systemd user unit running `docker compose up`; project path filled in and
+  restricted to plain characters). Registry 41 -> 43 actions. Planner rules accept a one-word
+  path only.
+- Readable views: Assets tab shows status and inspections as lines, not raw JSON.
+- Docs: WORKFLOWS, USER_MANUAL (4.6, 6.4, 9.5), RELEASE_CANDIDATE, traceability 56/57 and the
+  DevOps row, report 5.19, slides (43 actions; capabilities).
+- Checks: Windows offline 414 run, 0 failures, 24 skipped. WSL offline 414/0 (2 skipped),
+  linux 31/0, desktop 6/0.
+
+Pending lab session (weeks 1-5, run together; app Terminal tab, owner types passwords):
+1. VM: recover, copy a fresh bundle, deploy, qualify with the fixed fast-open probe, red-team
+   block (v4-mapped, MPTCP, fast open), policy restart and reboot checks.
+2. VM: `bench_ebpf_kernel.py`; `install_system.py` install/status/reboot/uninstall;
+   `firewall.inspect`; `linxai --status` and `--logs`; priority policy under load.
+3. VM: agentless and Windows reruns; integrated acceptance.
+4. WSL: `srl-netconf.sh` as root, then the NETCONF regression; live MERN against MongoDB.
+5. Hardware: voice corpus WER run; face enrollment and owner/other/photo/video trials (parallax
+   threshold calibration).
+6. Demo rehearsal from `DEMO.md`, recording each step as the backup video; check the week-4 fixes
+   there (owner-confirmed incident block asks for the password; `install_system.py status`).
+7. Week 5: live health poll and Check now against the VM and the Windows PC;
+   `accept_multi_host.py --host <vm> --host <winpc>` (requirement 57); `project.repository` and
+   `project.deploy` on the VM, then link and start the unit by hand.
+8. Last: 24 h soak.

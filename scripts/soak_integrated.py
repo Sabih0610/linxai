@@ -75,6 +75,8 @@ def main(argv=None):
                         help="summarize an existing --out file (e.g. a run stopped early) without running")
     args = parser.parse_args(argv)
     required = set(args.components.split(","))
+    if not args.summarize_only and os.environ.get("LINXAI_TEST_SOAK") != "1":   # hours of load and hourly attack probes
+        print("PENDING: opt in with LINXAI_TEST_SOAK=1 on the prepared isolated target"); return 3
     if args.summarize_only:
         summarize(Path(args.out), args.interval, sorted(required), args.hours)
         return

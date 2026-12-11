@@ -1,0 +1,12 @@
+<section id="security" class="dark">
+<p class="eyebrow">Security monitoring and bounded response</p>
+<h2>Detection runs in the kernel, without the model or the window.</h2>
+<div class="grid3">
+<div class="card"><p class="tag">Detect</p><h3>eBPF sensor and monitor</h3><p>Process and connection events with lineage. Rules flag shells on sockets, renamed tools, odd ports, persistence and IPv6 tricks.</p></div>
+<div class="card"><p class="tag">Respond</p><h3>A bounded, expiring block</h3><p>The AI may select one response action: block this uid → address:port, for a limited time, enforced by BPF LSM. Other traffic is untouched.</p></div>
+<div class="card"><p class="tag">Learn carefully</p><h3>Validated policy reuse</h3><p>A response becomes a reusable policy only after its outcome is verified. Policies are scoped, versioned and expire. Automatic reuse is off by default.</p></div>
+</div>
+<div class="spacer"></div>
+<p class="lead" style="font-size:32px">On the VM: 4 of 4 network fixtures detected in 0.54–0.63 s; the red-team run passed 8 of 8 detect, block and retry steps.</p>
+<aside>Stress "observation is not prevention": the block is real kernel enforcement, not an alert. Raw shell commands and PIDs are never stored as reusable policy. Numbers: detection-network.json (9 Nov) and the 13 Nov red-team run 2. Both ran on the November program; requalifying the current enforce.c is in the pending lab session.</aside>
+</section>

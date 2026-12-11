@@ -122,7 +122,12 @@ class Authority:
                     self.kernel.remove(policy)
                     policy["state"] = "expired"
                 elif not self.kernel.contains(policy):
-                    permitted = (policy["state"] == "active" and self.config["auto_enabled"] is True
+                    # A restarted daemon loads a fresh, empty kernel map. Restore a policy that an
+                    # authorized operation (owner-approved or automatic) already installed, for its
+                    # original remaining time only, and only while the root owner configuration,
+                    # program and qualification are unchanged. Manual blocks used to be dropped here
+                    # whenever automatic mode was off (analysis 6 Dec 2026, item 5).
+                    permitted = (policy["state"] in {"installed", "active"}
                                  and policy["uid"] == self.config["owner_uid"]
                                  and (policy["address"], policy["port"]) in self.targets
                                  and policy["provenance"]["config"] == self.config_hash

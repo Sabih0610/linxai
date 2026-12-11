@@ -59,15 +59,19 @@ def main():
     request=envelope['request']
     if not isinstance(request,dict) or set(request)!={'action','parameters'} or request['action'] not in {'disk.usage','memory.usage','ports.listen','service.status','file.create','directory.create','service.start','service.stop','service.restart'}:raise ValueError('Unsupported remote request')
     prepared=registry.prepare(request['action'],request['parameters'])
+    # Keep the newest replay IDs as the broker does; the 10,000 cap was never retired.
+    if hasattr(store,'retire'):store.retire('remote_request',lambda old:old.get('state')!='admitted',high=9500,keep=8000)
     store.put('remote_request',operation_id,{'state':'admitted'},replace=False,limit=10000)
     if prepared.contract.privilege is Privilege.AUTHENTICATED_ADMIN:
         result=BrokerClient().run(request,operation_id=operation_id)
     else:
-        service=PeerService(operation_id,registry,system,LocalPolicy(identity.uid),JsonlAudit(state/'remote-audit.jsonl'))
+        service=PeerService(operation_id,registry,system,LocalPolicy(identity.uid),JsonlAudit(state/'remote-audit.jsonl',module='remote'))
         result=service.run(request)
-    store.put('remote_request',operation_id,asdict(result),limit=10000)
+    # Truncate before storing: stdout may be up to 1 MiB but a stored row is capped at 192 KiB,
+    # so a large output used to fail here after the action had already run.
     value=asdict(result)
     for key in ('stdout','stderr'):value[key]=value[key][:8192]
+    store.put('remote_request',operation_id,value,limit=10000)
     print(json.dumps({'version':1,'uid':identity.uid,'result':value},sort_keys=True))
 
 

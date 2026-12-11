@@ -1,0 +1,14 @@
+<section id="decisions">
+<p class="eyebrow">Safety design decisions</p>
+<h2 style="margin-bottom:40px">Each limit answers a specific way an AI agent goes wrong.</h2>
+<table class="plain">
+<tr><th style="width:44%">Decision</th><th>Why</th></tr>
+<tr><td>A typed action registry instead of shell commands</td><td class="why">The model cannot compose a command; it can only choose and fill a contract.</td></tr>
+<tr><td>Confirm binds to the preview’s digest</td><td class="why">What you saw is exactly what runs; a changed plan needs a new Confirm.</td></tr>
+<tr><td>Unprivileged UI and planner; broker and polkit decide</td><td class="why">Model “risk” or “sudo” flags are never authorization.</td></tr>
+<tr><td>Blocks expire, including at reboot</td><td class="why">A wrong block heals itself instead of locking the owner out.</td></tr>
+<tr><td>Face is per operation, with a password fallback</td><td class="why">A camera can neither lock you out nor authorize root on its own.</td></tr>
+<tr><td>Recipes write files, never run downloads or project scripts</td><td class="why">Supply-chain steps stay with the owner.</td></tr>
+</table>
+<aside>Pick two rows to explain in depth if time is short: the digest binding and the broker. Everything here is enforced in code and covered by offline tests.</aside>
+</section>

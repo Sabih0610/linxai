@@ -1,0 +1,994 @@
+{
+  "summary": {
+    "labels": 33,
+    "cases": 99,
+    "accuracy_pct": 77.8,
+    "labels_all_correct": [
+      "cpu_usage",
+      "disk_usage",
+      "file_create",
+      "log_view",
+      "memory_usage",
+      "network_interfaces",
+      "package_install",
+      "package_remove",
+      "package_update",
+      "port_check",
+      "port_list",
+      "process_kill",
+      "process_list",
+      "resource_forecast",
+      "service_status",
+      "service_stop",
+      "system_uptime",
+      "user_add",
+      "user_list"
+    ],
+    "labels_below_67_pct": [
+      "directory_list",
+      "file_find",
+      "file_read",
+      "firewall_add",
+      "firewall_remove",
+      "service_start"
+    ],
+    "per_label": {
+      "cpu_usage": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      },
+      "directory_list": {
+        "cases": 3,
+        "correct": 1,
+        "fast_path": 0,
+        "accuracy_pct": 33.3
+      },
+      "disk_usage": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      },
+      "dns_lookup": {
+        "cases": 3,
+        "correct": 2,
+        "fast_path": 0,
+        "accuracy_pct": 66.7
+      },
+      "file_create": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 1,
+        "accuracy_pct": 100.0
+      },
+      "file_delete": {
+        "cases": 3,
+        "correct": 2,
+        "fast_path": 0,
+        "accuracy_pct": 66.7
+      },
+      "file_find": {
+        "cases": 3,
+        "correct": 1,
+        "fast_path": 0,
+        "accuracy_pct": 33.3
+      },
+      "file_read": {
+        "cases": 3,
+        "correct": 1,
+        "fast_path": 0,
+        "accuracy_pct": 33.3
+      },
+      "firewall_add": {
+        "cases": 3,
+        "correct": 0,
+        "fast_path": 2,
+        "accuracy_pct": 0.0
+      },
+      "firewall_list": {
+        "cases": 3,
+        "correct": 2,
+        "fast_path": 1,
+        "accuracy_pct": 66.7
+      },
+      "firewall_remove": {
+        "cases": 3,
+        "correct": 0,
+        "fast_path": 3,
+        "accuracy_pct": 0.0
+      },
+      "kernel_info": {
+        "cases": 3,
+        "correct": 2,
+        "fast_path": 0,
+        "accuracy_pct": 66.7
+      },
+      "log_view": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      },
+      "memory_usage": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 1,
+        "accuracy_pct": 100.0
+      },
+      "network_info": {
+        "cases": 3,
+        "correct": 2,
+        "fast_path": 1,
+        "accuracy_pct": 66.7
+      },
+      "network_interfaces": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      },
+      "package_install": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 2,
+        "accuracy_pct": 100.0
+      },
+      "package_remove": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      },
+      "package_update": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      },
+      "port_check": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 2,
+        "accuracy_pct": 100.0
+      },
+      "port_list": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 1,
+        "accuracy_pct": 100.0
+      },
+      "process_kill": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      },
+      "process_list": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      },
+      "resource_forecast": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      },
+      "service_disable": {
+        "cases": 3,
+        "correct": 2,
+        "fast_path": 0,
+        "accuracy_pct": 66.7
+      },
+      "service_enable": {
+        "cases": 3,
+        "correct": 2,
+        "fast_path": 0,
+        "accuracy_pct": 66.7
+      },
+      "service_restart": {
+        "cases": 3,
+        "correct": 2,
+        "fast_path": 2,
+        "accuracy_pct": 66.7
+      },
+      "service_start": {
+        "cases": 3,
+        "correct": 1,
+        "fast_path": 1,
+        "accuracy_pct": 33.3
+      },
+      "service_status": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      },
+      "service_stop": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 1,
+        "accuracy_pct": 100.0
+      },
+      "system_uptime": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      },
+      "user_add": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      },
+      "user_list": {
+        "cases": 3,
+        "correct": 3,
+        "fast_path": 0,
+        "accuracy_pct": 100.0
+      }
+    },
+    "top_confusions": [
+      {
+        "expected": "firewall_remove",
+        "got": "firewall_list",
+        "count": 3
+      },
+      {
+        "expected": "service_start",
+        "got": "error:TimeoutError",
+        "count": 2
+      },
+      {
+        "expected": "firewall_add",
+        "got": "firewall_list",
+        "count": 2
+      },
+      {
+        "expected": "service_restart",
+        "got": "service_start",
+        "count": 1
+      },
+      {
+        "expected": "service_enable",
+        "got": "service_start",
+        "count": 1
+      },
+      {
+        "expected": "service_disable",
+        "got": "service_stop",
+        "count": 1
+      },
+      {
+        "expected": "firewall_add",
+        "got": "service_start",
+        "count": 1
+      },
+      {
+        "expected": "firewall_list",
+        "got": "not_applicable",
+        "count": 1
+      },
+      {
+        "expected": "network_info",
+        "got": "chat",
+        "count": 1
+      },
+      {
+        "expected": "dns_lookup",
+        "got": "env_setup",
+        "count": 1
+      },
+      {
+        "expected": "file_delete",
+        "got": "not_applicable",
+        "count": 1
+      },
+      {
+        "expected": "file_read",
+        "got": "chat",
+        "count": 1
+      }
+    ],
+    "model": "qwen2.5:1.5b"
+  },
+  "cases": [
+    {
+      "expected": "service_start",
+      "text": "start nginx",
+      "got": "service_start",
+      "route": "fast_path",
+      "seconds": 0.02
+    },
+    {
+      "expected": "service_start",
+      "text": "please bring up the redis service",
+      "got": "error:TimeoutError",
+      "route": null,
+      "seconds": 30.0
+    },
+    {
+      "expected": "service_start",
+      "text": "launch postgresql",
+      "got": "error:TimeoutError",
+      "route": null,
+      "seconds": 30.0
+    },
+    {
+      "expected": "service_stop",
+      "text": "stop apache2",
+      "got": "service_stop",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "service_stop",
+      "text": "shut down the mysql service",
+      "got": "service_stop",
+      "route": "model",
+      "seconds": 19.61
+    },
+    {
+      "expected": "service_stop",
+      "text": "halt the cron daemon",
+      "got": "service_stop",
+      "route": "model",
+      "seconds": 1.81
+    },
+    {
+      "expected": "service_restart",
+      "text": "restart nginx",
+      "got": "service_restart",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "service_restart",
+      "text": "bounce the ssh service",
+      "got": "service_start",
+      "route": "model",
+      "seconds": 2.27
+    },
+    {
+      "expected": "service_restart",
+      "text": "restart docker please",
+      "got": "service_restart",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "service_status",
+      "text": "is nginx running",
+      "got": "service_status",
+      "route": "model",
+      "seconds": 2.12
+    },
+    {
+      "expected": "service_status",
+      "text": "check the status of ssh",
+      "got": "service_status",
+      "route": "model",
+      "seconds": 2.38
+    },
+    {
+      "expected": "service_status",
+      "text": "is the cron service up",
+      "got": "service_status",
+      "route": "model",
+      "seconds": 2.3
+    },
+    {
+      "expected": "service_enable",
+      "text": "enable nginx at boot",
+      "got": "service_enable",
+      "route": "model",
+      "seconds": 2.02
+    },
+    {
+      "expected": "service_enable",
+      "text": "make docker start automatically on boot",
+      "got": "service_start",
+      "route": "model",
+      "seconds": 2.28
+    },
+    {
+      "expected": "service_enable",
+      "text": "enable the ssh service",
+      "got": "service_enable",
+      "route": "model",
+      "seconds": 1.84
+    },
+    {
+      "expected": "service_disable",
+      "text": "disable bluetooth at boot",
+      "got": "service_disable",
+      "route": "model",
+      "seconds": 2.25
+    },
+    {
+      "expected": "service_disable",
+      "text": "stop cups from starting on boot",
+      "got": "service_stop",
+      "route": "model",
+      "seconds": 2.53
+    },
+    {
+      "expected": "service_disable",
+      "text": "disable the apache2 service",
+      "got": "service_disable",
+      "route": "model",
+      "seconds": 2.61
+    },
+    {
+      "expected": "process_list",
+      "text": "list processes",
+      "got": "process_list",
+      "route": "model",
+      "seconds": 2.11
+    },
+    {
+      "expected": "process_list",
+      "text": "which programs are running",
+      "got": "process_list",
+      "route": "model",
+      "seconds": 2.41
+    },
+    {
+      "expected": "process_list",
+      "text": "show me all running processes",
+      "got": "process_list",
+      "route": "model",
+      "seconds": 2.09
+    },
+    {
+      "expected": "process_kill",
+      "text": "kill process 4321",
+      "got": "process_kill",
+      "route": "model",
+      "seconds": 2.06
+    },
+    {
+      "expected": "process_kill",
+      "text": "terminate the firefox process",
+      "got": "process_kill",
+      "route": "model",
+      "seconds": 1.64
+    },
+    {
+      "expected": "process_kill",
+      "text": "kill pid 999",
+      "got": "process_kill",
+      "route": "model",
+      "seconds": 1.92
+    },
+    {
+      "expected": "port_check",
+      "text": "check port 8080",
+      "got": "port_check",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "port_check",
+      "text": "what is running on port 443",
+      "got": "port_check",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "port_check",
+      "text": "is anything listening on port 22",
+      "got": "port_check",
+      "route": "model",
+      "seconds": 1.72
+    },
+    {
+      "expected": "port_list",
+      "text": "list ports",
+      "got": "port_list",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "port_list",
+      "text": "show open ports",
+      "got": "port_list",
+      "route": "model",
+      "seconds": 1.42
+    },
+    {
+      "expected": "port_list",
+      "text": "which ports are listening",
+      "got": "port_list",
+      "route": "model",
+      "seconds": 1.59
+    },
+    {
+      "expected": "firewall_add",
+      "text": "allow port 80 through the firewall",
+      "got": "firewall_list",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "firewall_add",
+      "text": "open port 443 in ufw",
+      "got": "firewall_list",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "firewall_add",
+      "text": "add a firewall rule allowing ssh",
+      "got": "service_start",
+      "route": "model",
+      "seconds": 2.99
+    },
+    {
+      "expected": "firewall_remove",
+      "text": "block port 23 in the firewall",
+      "got": "firewall_list",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "firewall_remove",
+      "text": "remove the firewall rule for port 8080",
+      "got": "firewall_list",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "firewall_remove",
+      "text": "deny port 21 in ufw",
+      "got": "firewall_list",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "firewall_list",
+      "text": "show firewall rules",
+      "got": "firewall_list",
+      "route": "model",
+      "seconds": 1.64
+    },
+    {
+      "expected": "firewall_list",
+      "text": "list the ufw rules",
+      "got": "not_applicable",
+      "route": "model",
+      "seconds": 2.11
+    },
+    {
+      "expected": "firewall_list",
+      "text": "is port 443 blocked by the firewall",
+      "got": "firewall_list",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "network_interfaces",
+      "text": "show network interfaces",
+      "got": "network_interfaces",
+      "route": "model",
+      "seconds": 1.58
+    },
+    {
+      "expected": "network_interfaces",
+      "text": "list my network adapters",
+      "got": "network_interfaces",
+      "route": "model",
+      "seconds": 1.64
+    },
+    {
+      "expected": "network_interfaces",
+      "text": "what interfaces does this machine have",
+      "got": "network_interfaces",
+      "route": "model",
+      "seconds": 1.53
+    },
+    {
+      "expected": "network_info",
+      "text": "what's my ip address",
+      "got": "network_info",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "network_info",
+      "text": "show my mac address",
+      "got": "chat",
+      "route": "model",
+      "seconds": 2.22
+    },
+    {
+      "expected": "network_info",
+      "text": "what is my hostname",
+      "got": "network_info",
+      "route": "model",
+      "seconds": 1.45
+    },
+    {
+      "expected": "dns_lookup",
+      "text": "look up the dns for example.com",
+      "got": "dns_lookup",
+      "route": "model",
+      "seconds": 1.81
+    },
+    {
+      "expected": "dns_lookup",
+      "text": "resolve github.com",
+      "got": "env_setup",
+      "route": "model",
+      "seconds": 2.84
+    },
+    {
+      "expected": "dns_lookup",
+      "text": "what ip does openai.com resolve to",
+      "got": "dns_lookup",
+      "route": "model",
+      "seconds": 2.11
+    },
+    {
+      "expected": "file_create",
+      "text": "create a file called notes.txt",
+      "got": "file_create",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "file_create",
+      "text": "make a folder named reports",
+      "got": "file_create",
+      "route": "model",
+      "seconds": 2.41
+    },
+    {
+      "expected": "file_create",
+      "text": "create an empty file todo.md",
+      "got": "file_create",
+      "route": "model",
+      "seconds": 2.31
+    },
+    {
+      "expected": "file_delete",
+      "text": "delete the file old.log",
+      "got": "file_delete",
+      "route": "model",
+      "seconds": 2.05
+    },
+    {
+      "expected": "file_delete",
+      "text": "remove the folder tmpdata",
+      "got": "not_applicable",
+      "route": "model",
+      "seconds": 2.16
+    },
+    {
+      "expected": "file_delete",
+      "text": "erase notes.txt",
+      "got": "file_delete",
+      "route": "model",
+      "seconds": 1.52
+    },
+    {
+      "expected": "file_read",
+      "text": "show the contents of /etc/hostname",
+      "got": "chat",
+      "route": "model",
+      "seconds": 1.48
+    },
+    {
+      "expected": "file_read",
+      "text": "read the file README.md",
+      "got": "file_read",
+      "route": "model",
+      "seconds": 2.11
+    },
+    {
+      "expected": "file_read",
+      "text": "print config.yaml",
+      "got": "not_applicable",
+      "route": "model",
+      "seconds": 2.01
+    },
+    {
+      "expected": "file_find",
+      "text": "find all pdf files in my home",
+      "got": "file_find",
+      "route": "model",
+      "seconds": 1.56
+    },
+    {
+      "expected": "file_find",
+      "text": "search for a file named report.docx",
+      "got": "chat",
+      "route": "model",
+      "seconds": 1.58
+    },
+    {
+      "expected": "file_find",
+      "text": "where is settings.json",
+      "got": "unknown",
+      "route": "model",
+      "seconds": 1.48
+    },
+    {
+      "expected": "directory_list",
+      "text": "list files in /var/log",
+      "got": "error:ValueError",
+      "route": null,
+      "seconds": 1.66
+    },
+    {
+      "expected": "directory_list",
+      "text": "what's in my downloads folder",
+      "got": "file_find",
+      "route": "model",
+      "seconds": 1.49
+    },
+    {
+      "expected": "directory_list",
+      "text": "show the contents of this directory",
+      "got": "directory_list",
+      "route": "model",
+      "seconds": 1.55
+    },
+    {
+      "expected": "disk_usage",
+      "text": "check disk usage",
+      "got": "disk_usage",
+      "route": "model",
+      "seconds": 1.55
+    },
+    {
+      "expected": "disk_usage",
+      "text": "how much disk space is left",
+      "got": "disk_usage",
+      "route": "model",
+      "seconds": 1.5
+    },
+    {
+      "expected": "disk_usage",
+      "text": "is my disk full",
+      "got": "disk_usage",
+      "route": "model",
+      "seconds": 1.56
+    },
+    {
+      "expected": "user_add",
+      "text": "create a new user called alice",
+      "got": "user_add",
+      "route": "model",
+      "seconds": 1.8
+    },
+    {
+      "expected": "user_add",
+      "text": "add a user account bob",
+      "got": "user_add",
+      "route": "model",
+      "seconds": 1.77
+    },
+    {
+      "expected": "user_add",
+      "text": "make a user named carol",
+      "got": "user_add",
+      "route": "model",
+      "seconds": 1.78
+    },
+    {
+      "expected": "user_list",
+      "text": "list all users",
+      "got": "user_list",
+      "route": "model",
+      "seconds": 1.88
+    },
+    {
+      "expected": "user_list",
+      "text": "show the user accounts on this system",
+      "got": "user_list",
+      "route": "model",
+      "seconds": 1.98
+    },
+    {
+      "expected": "user_list",
+      "text": "who are the users here",
+      "got": "user_list",
+      "route": "model",
+      "seconds": 1.81
+    },
+    {
+      "expected": "package_install",
+      "text": "install htop",
+      "got": "package_install",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "package_install",
+      "text": "install the curl package",
+      "got": "package_install",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "package_install",
+      "text": "apt install git",
+      "got": "package_install",
+      "route": "model",
+      "seconds": 1.8
+    },
+    {
+      "expected": "package_remove",
+      "text": "uninstall htop",
+      "got": "package_remove",
+      "route": "model",
+      "seconds": 2.08
+    },
+    {
+      "expected": "package_remove",
+      "text": "remove the vim package",
+      "got": "package_remove",
+      "route": "model",
+      "seconds": 2.05
+    },
+    {
+      "expected": "package_remove",
+      "text": "purge nano",
+      "got": "package_remove",
+      "route": "model",
+      "seconds": 2.14
+    },
+    {
+      "expected": "package_update",
+      "text": "update all packages",
+      "got": "package_update",
+      "route": "model",
+      "seconds": 2.12
+    },
+    {
+      "expected": "package_update",
+      "text": "upgrade the system packages",
+      "got": "package_update",
+      "route": "model",
+      "seconds": 2.19
+    },
+    {
+      "expected": "package_update",
+      "text": "apt update and upgrade",
+      "got": "package_update",
+      "route": "model",
+      "seconds": 1.92
+    },
+    {
+      "expected": "cpu_usage",
+      "text": "what's using the most cpu",
+      "got": "cpu_usage",
+      "route": "model",
+      "seconds": 1.7
+    },
+    {
+      "expected": "cpu_usage",
+      "text": "show cpu usage",
+      "got": "cpu_usage",
+      "route": "model",
+      "seconds": 1.91
+    },
+    {
+      "expected": "cpu_usage",
+      "text": "how busy is the cpu",
+      "got": "cpu_usage",
+      "route": "model",
+      "seconds": 1.7
+    },
+    {
+      "expected": "memory_usage",
+      "text": "show memory usage",
+      "got": "memory_usage",
+      "route": "fast_path",
+      "seconds": 0.0
+    },
+    {
+      "expected": "memory_usage",
+      "text": "how much ram is free",
+      "got": "memory_usage",
+      "route": "model",
+      "seconds": 1.62
+    },
+    {
+      "expected": "memory_usage",
+      "text": "am I running out of memory",
+      "got": "memory_usage",
+      "route": "model",
+      "seconds": 1.94
+    },
+    {
+      "expected": "resource_forecast",
+      "text": "forecast cpu",
+      "got": "resource_forecast",
+      "route": "model",
+      "seconds": 1.67
+    },
+    {
+      "expected": "resource_forecast",
+      "text": "will the system run out of memory soon",
+      "got": "resource_forecast",
+      "route": "model",
+      "seconds": 1.88
+    },
+    {
+      "expected": "resource_forecast",
+      "text": "predict resource usage for the next minute",
+      "got": "resource_forecast",
+      "route": "model",
+      "seconds": 2.03
+    },
+    {
+      "expected": "system_uptime",
+      "text": "how long has the system been up",
+      "got": "system_uptime",
+      "route": "model",
+      "seconds": 1.39
+    },
+    {
+      "expected": "system_uptime",
+      "text": "show uptime",
+      "got": "system_uptime",
+      "route": "model",
+      "seconds": 1.25
+    },
+    {
+      "expected": "system_uptime",
+      "text": "when did this machine last boot",
+      "got": "system_uptime",
+      "route": "model",
+      "seconds": 0.88
+    },
+    {
+      "expected": "kernel_info",
+      "text": "what kernel version is this",
+      "got": "kernel_info",
+      "route": "model",
+      "seconds": 0.8
+    },
+    {
+      "expected": "kernel_info",
+      "text": "show the linux kernel version",
+      "got": "kernel_info",
+      "route": "model",
+      "seconds": 0.8
+    },
+    {
+      "expected": "kernel_info",
+      "text": "uname",
+      "got": "system_info",
+      "route": "model",
+      "seconds": 0.78
+    },
+    {
+      "expected": "log_view",
+      "text": "show the system logs",
+      "got": "log_view",
+      "route": "model",
+      "seconds": 0.97
+    },
+    {
+      "expected": "log_view",
+      "text": "view the syslog",
+      "got": "log_view",
+      "route": "model",
+      "seconds": 1.06
+    },
+    {
+      "expected": "log_view",
+      "text": "open the auth log",
+      "got": "log_view",
+      "route": "model",
+      "seconds": 1.08
+    }
+  ]
+}

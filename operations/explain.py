@@ -136,3 +136,104 @@ def timeline(jobs=(), audit=(), incidents=(), anomalies=(), policies=(), limit=5
     rows = [r for r in rows if isinstance(r["time"], (int, float))]
     rows.sort(key=lambda r: r["time"], reverse=True)
     return rows[:max(1, min(int(limit), MAX_RECORDS))]
+
+
+# ---- Command-line log viewer (requirement 61, SRS FR-31): summaries, recent records,
+# module-specific events and a followed ledger. Read-only over the owner's own JSONL ledger.
+
+LEVELS = ("info", "warning", "error")
+
+
+def record_module(record):
+    """Records written before the standard fields existed came from the operations ledger."""
+    return str(record.get("module") or "operations")
+
+
+def record_level(record):
+    if record.get("level") in LEVELS:
+        return record["level"]
+    from .audit import severity
+    return severity(record.get("status"))
+
+
+def select_records(records, module=None, level=None):
+    """Keep records of one module (or one event type, e.g. voice) at or above a level."""
+    floor = LEVELS.index(level) if level else 0
+    chosen = []
+    for record in records:
+        if module and module not in (record_module(record), record.get("event_type"), record.get("phase")):
+            continue
+        if LEVELS.index(record_level(record)) < floor:
+            continue
+        chosen.append(record)
+    return chosen
+
+
+def summarize_records(records):
+    from collections import Counter
+    stamps = sorted(str(r["timestamp"]) for r in records if r.get("timestamp"))
+    return {
+        "records": len(records),
+        "first": stamps[0] if stamps else None,
+        "last": stamps[-1] if stamps else None,
+        "by_module": dict(Counter(record_module(r) for r in records)),
+        "by_level": dict(Counter(record_level(r) for r in records)),
+        "by_event": dict(Counter(str(r.get("event_type") or r.get("phase") or "event") for r in records)),
+        "operations": len({r["operation_id"] for r in records if r.get("operation_id")}),
+        "operations_with_errors": sorted({r["operation_id"] for r in records
+                                          if r.get("operation_id") and record_level(r) == "error"})[:20],
+    }
+
+
+def format_record(record):
+    stamp = str(record.get("timestamp") or "")[:19].replace("T", " ") or "-" * 19
+    event = str(record.get("event_type") or record.get("phase") or "event")
+    details = record.get("details") if isinstance(record.get("details"), dict) else {}
+    extra = " ".join(f"{k}={str(v)[:40]}" for k, v in list(details.items())[:4])
+    return (f"{stamp}  {record_level(record):<7} {record_module(record):<10} {event:<14} "
+            f"{str(record.get('status', ''))[:24]:<24} {str(record.get('operation_id') or '')[:8]:<8} {extra}").rstrip()
+
+
+def format_summary(summary):
+    lines = [f"{summary['records']} records from {summary['first'] or '-'} to {summary['last'] or '-'}; "
+             f"{summary['operations']} operations"]
+    for title, key in (("module", "by_module"), ("level", "by_level"), ("event", "by_event")):
+        counts = ", ".join(f"{name} {count}" for name, count in sorted(summary[key].items(), key=lambda kv: -kv[1]))
+        lines.append(f"  by {title}: {counts or '-'}")
+    if summary["operations_with_errors"]:
+        lines.append("  operations with errors: " + ", ".join(op[:8] for op in summary["operations_with_errors"]))
+    return lines
+
+
+def follow_jsonl(path, emit, stop, *, interval=0.5, from_start=False):
+    """Call emit(record) for every complete record appended to the ledger until stop() is true.
+    Survives the ledger's rotation (a new file under the same name) and never reads a torn line."""
+    import time
+    path = Path(path)
+    identity, offset, partial = None, 0, b""
+    while not stop():
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            time.sleep(interval)
+            continue
+        if identity != (info.st_dev, info.st_ino) or info.st_size < offset:
+            rotated = identity is not None
+            identity, partial = (info.st_dev, info.st_ino), b""
+            offset = 0 if (rotated or from_start) else info.st_size
+        if info.st_size > offset:
+            with path.open("rb") as stream:
+                stream.seek(offset)
+                chunk = stream.read(min(info.st_size - offset, TAIL_BYTES))
+            offset += len(chunk)
+            lines = (partial + chunk).split(b"\n")
+            partial = lines.pop()
+            for line in lines:
+                try:
+                    record = json.loads(line)
+                except (ValueError, UnicodeDecodeError):
+                    continue
+                if isinstance(record, dict):
+                    emit(record)
+            continue
+        time.sleep(interval)

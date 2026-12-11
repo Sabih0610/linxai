@@ -13,7 +13,20 @@ struct execve_event_t {
     char filename[128];
 };
 
-BPF_PERF_OUTPUT(execve_events);
+/* Ring buffer, not perf buffer (SQA 7 Dec 2026, requirement 44): a perf-buffer submit wakes
+ * the reader for every event, which cost ~147 us per event in the nested-virtualization lab VM.
+ * Events are submitted with BPF_RB_NO_WAKEUP and the sensor drains on a 50 ms timer. A full
+ * ring is counted in execve_dropped and reported as kernel loss, never hidden. */
+#ifndef __always_inline
+#define __always_inline inline __attribute__((always_inline))
+#endif
+BPF_RINGBUF_OUTPUT(execve_events, 64);
+BPF_PERCPU_ARRAY(execve_dropped, u64, 1);
+static __always_inline void execve_drop(void) {
+    int zero = 0;
+    u64 *count = execve_dropped.lookup(&zero);
+    if (count) (*count)++;
+}
 
 int trace_execve(struct pt_regs *ctx) {
 
@@ -34,6 +47,6 @@ int trace_execve(struct pt_regs *ctx) {
     bpf_probe_read_kernel(&filename_ptr, sizeof(filename_ptr), &inner->di);
     bpf_probe_read_user_str(&event.filename, sizeof(event.filename), (void *)filename_ptr);
 
-    execve_events.perf_submit(ctx, &event, sizeof(event));
+    if (execve_events.ringbuf_output(&event, sizeof(event), BPF_RB_NO_WAKEUP) != 0) execve_drop();
     return 0;
 }

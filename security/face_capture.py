@@ -46,7 +46,10 @@ def main():
     if not camera.isOpened():raise RuntimeError('Camera unavailable; password fallback required')
     frames,faces,centres=[],[],[]
     try:
-        if not enroll:time.sleep(1)  # Ordinary desktop can display the root-authored challenge.
+        # The desktop shows the root-authored challenge on its 1.5 s refresh after two socket
+        # calls; 1 s let the first third of frames be captured before the user saw which way
+        # to turn. 2.5 s still fits inside the 15 s capture deadline (analysis 6 Dec 2026).
+        if not enroll:time.sleep(2.5)
         for _ in range(30):
             ok,frame=camera.read()
             if not ok:break
@@ -55,7 +58,9 @@ def main():
             if face is not None:faces.append(face);centres.append(centre);frames.append(gray)
             time.sleep(0.08)
     finally:camera.release()
-    provider='opencv-lbph-flow-direction-v1:'+cv2.__version__+':'+hashlib.sha256(Path(__file__).read_bytes()+Path(sys.modules['executor.face_auth'].__file__).read_bytes()).hexdigest()
+    from security import face_liveness
+    # The provider hash covers every liveness source, so changed code needs a new enrollment and qualification.
+    provider='opencv-lbph-flow-direction-parallax-v2:'+cv2.__version__+':'+hashlib.sha256(Path(__file__).read_bytes()+Path(sys.modules['executor.face_auth'].__file__).read_bytes()+Path(face_liveness.__file__).read_bytes()).hexdigest()
     if len(faces)<20:raise RuntimeError('Insufficient single-face samples')
     if enroll:
         auth.recognizer.train(faces,np.array([0]*len(faces)))
@@ -68,10 +73,12 @@ def main():
         os.replace(temporary,template)
         print(json.dumps({'uid':request['uid'],'enrolled':True,'template_sha256':safe_template(),'provider':provider}));return
     live,flow=auth._check_liveness(frames)
+    planar,parallax=face_liveness.verdict(face_liveness.track(frames,cv2))
+    live=live and not planar          # a flat photo or screen moved as one plane is not live
     scores=[auth.recognizer.predict(face) for face in faces]
     match=sum(1 for label,score in scores if label==0 and score<=AUTH_CONFIDENCE_THRESHOLD)>=len(scores)*0.8
     groups=[float(np.mean(part)) for part in np.array_split(centres,3)]
     sequence=request['sequence']
     challenge=(len(sequence)==2 and all((groups[index+1]-groups[index]>0.04) if turn=='right' else (groups[index]-groups[index+1]>0.04) for index,turn in enumerate(sequence)))
     print(json.dumps({'uid':request['uid'],'nonce':request['nonce'],'template_sha256':digest,'provider':provider,
-                      'match':bool(match),'live':bool(live),'challenge':bool(challenge),'origin':'actual_camera'}))
+                      'match':bool(match),'live':bool(live),'planar':bool(planar),'parallax':parallax,'challenge':bool(challenge),'origin':'actual_camera'}))

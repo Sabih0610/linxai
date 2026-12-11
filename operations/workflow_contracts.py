@@ -62,7 +62,7 @@ class Remote:
     action:str
     parameters_json:str
 
-WORKFLOWS=frozenset({'environment.python','project.scaffold','project.node','project.go','project.cpp','project.docker','device.initialize','device.inspect','device.interface.set','device.interface.restore','remote.operation'})|iot_contracts.IOT_ACTIONS|{'device.config.read','device.config.set','device.config.restore','device.config.batch','device.config.probe','device.discover'}
+WORKFLOWS=frozenset({'environment.python','project.scaffold','project.node','project.go','project.cpp','project.docker','project.mern','project.repository','project.deploy','device.initialize','device.inspect','device.interface.set','device.interface.restore','remote.operation'})|iot_contracts.IOT_ACTIONS|{'device.config.read','device.config.set','device.config.restore','device.config.batch','device.config.probe','device.discover'}
 TYPES=(Project,Device,Interface,Restore,Remote,ConfigRead,ConfigSet,ConfigRestore,ConfigBatch,ConfigProbe,*iot_contracts.TYPES)
 
 
@@ -106,6 +106,10 @@ AGENTLESS_ACTIONS=frozenset({'disk.usage','memory.usage','ports.listen','service
 CRITICAL_REMOTE_SERVICES=frozenset({'ssh.service','sshd.service','dbus.service','polkit.service','systemd-logind.service',
                                     'systemd-networkd.service','systemd-resolved.service','NetworkManager.service','networking.service',
                                     'sshd','ssh','winrm','termservice','rpcss','lanmanserver','eventlog','mpssvc'})
+# Compared without the .service suffix and case: the registry normalizes every name to '<name>.service'
+# (so 'winrm' arrives as 'winrm.service'), and Windows service names are case-insensitive.
+def _service_base(name):return name.removesuffix('.service').lower()
+CRITICAL_REMOTE_BASES=frozenset(_service_base(s) for s in CRITICAL_REMOTE_SERVICES)
 
 
 def _agentless(registry,contract,name,asset,parameters):
@@ -127,9 +131,9 @@ def _agentless(registry,contract,name,asset,parameters):
     if 'service' in values:values={'service':values['service']}
     if parameters['action'] in {'service.start','service.stop','service.restart'}:
         service=values['service']
-        if service in CRITICAL_REMOTE_SERVICES or service.lower() in CRITICAL_REMOTE_SERVICES:
+        if _service_base(service) in CRITICAL_REMOTE_BASES:
             raise InvalidParameters('Changing '+service+' remotely could cut off access to the target; do it at the console')
-        if 'services' in asset and service not in asset['services']:
+        if 'services' in asset and service.removesuffix('.service') not in {s.removesuffix('.service') for s in asset['services']}:
             raise InvalidParameters('Service is not in this asset\'s owner-approved services list')
     encoded=json.dumps(values,sort_keys=True,separators=(',',':'),allow_nan=False)
     typed=Remote(name,parameters['action'],encoded)
@@ -175,7 +179,8 @@ def prepare(registry,identifier,parameters,contract):
     assets=json.loads(registry.assets_json)
     asset={}
     if identifier=='device.config.batch':return _batch(assets,contract,parameters)
-    if identifier in {'environment.python','project.scaffold','project.node','project.go','project.cpp','project.docker'}:
+    if identifier in {'environment.python','project.scaffold','project.node','project.go','project.cpp','project.docker','project.mern',
+                      'project.repository','project.deploy'}:
         if set(parameters)!={'path'}:raise InvalidParameters('Exact project path required')
         typed=Project(registry.relative_path(parameters['path']))
         payload={'action':identifier,'parameters':asdict(typed),'workspace':registry.permitted_workspace}
@@ -229,12 +234,14 @@ def prepare(registry,identifier,parameters,contract):
             if asset.get('platform')!='linux_ssh':raise InvalidParameters('Asset is not a configured Linux SSH peer')
             allowed={'disk.usage','memory.usage','ports.listen','service.status','file.create','directory.create','service.start','service.stop','service.restart'}
             if parameters['action'] not in allowed:raise InvalidParameters('Remote action not admitted; no recursion/raw commands')
+            # Missing asset fields are invalid parameters, not a KeyError from the code below.
+            if type(asset.get('expected_uid')) is not int or asset['expected_uid']<=0:raise InvalidParameters('Invalid SSH port/UID')
             # Validate nested parameters with a lexical remote workspace; the peer supplies its own real root.
             ActionRegistry('/remote-permitted',actor_uid=asset['expected_uid']).prepare(parameters['action'],parameters['parameters'])
             encoded=json.dumps(parameters['parameters'],sort_keys=True,separators=(',',':'),allow_nan=False)
             if len(encoded.encode())>32768:raise InvalidParameters('Remote parameters exceed bound')
             typed=Remote(name,parameters['action'],encoded)
-            peer=asset['python']
+            peer=asset.get('python')
             if not isinstance(peer,str) or not peer.startswith('/') or not re.fullmatch(r'python(?:3(?:\.[0-9]+)?)?',PurePosixPath(peer).name):raise InvalidParameters('Configured peer interpreter required')
             for field in ('host','username'):
                 if not isinstance(asset.get(field),str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,252}',asset[field]):raise InvalidParameters('Invalid configured SSH endpoint')

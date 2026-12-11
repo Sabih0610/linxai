@@ -214,6 +214,21 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.service.run(self.request()).status, "validation_failed")
         self.assertEqual(self.system.exec_count, 0)
 
+    def test_failed_requirement_reason_names_the_cause(self):
+        # SQA 7 Dec 2026: Health showed "Required workflow_prerequisites did not pass completely"
+        # while only the audit held the cause ("Command deadline exceeded").
+        self.system.check_override = lambda op, req, ident: Observation(op, req, False, "Command deadline exceeded")
+        result = self.service.run(self.request())
+        self.assertEqual(result.status, "validation_failed")
+        self.assertIn("did not pass completely: Command deadline exceeded", result.reason)
+        def late(op, req, identity):
+            self.now[0] += 6
+            return Observation(op, req, True, "Required state observed")
+        self.system.check_override = late
+        reason = self.service.run(self.request()).reason
+        self.assertTrue("after the deadline" in reason or "budget expired" in reason, reason)
+        self.assertNotIn("Required state observed", reason)
+
     def test_altered_approved_action_parameters_target_argv_or_checks_rejected(self):
         for mutation in ("action", "parameters", "target", "argv", "checks", "stdin", "postconditions", "timeout"):
             approval = self.service.prepare(self.request("service.status", {"service": "nginx"}))

@@ -11,6 +11,9 @@ from operations.plans import adapt_plan
 from operations.registry import DirectoryParameters, FileParameters, UnsupportedAction, normalize_service
 
 
+REQUEST_BUDGET = 60000   # bytes of JSON request body; local_http.chat refuses more than 65536
+
+
 class OllamaPlanner:
     def __init__(self, model="qwen2.5:1.5b"):
         if not isinstance(model, str) or not 1 <= len(model) <= 128:
@@ -18,13 +21,23 @@ class OllamaPlanner:
         self.model = model
 
     def generate(self, text, context):
-        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-        for turn in context[-5:]:
-            messages.append({"role": "user", "content": str(turn.get("text", ""))[:4096]})
-            messages.append({"role": "assistant", "content": json.dumps(turn.get("plan", {}))[:8192]})
-        messages.append({"role": "user", "content": text})
-        result = chat({"model":self.model,"messages":messages,"stream":False,"format":"json",
-                       "options":{"num_predict":1024,"temperature":0}})
+        turns = [({"role": "user", "content": str(turn.get("text", ""))[:4096]},
+                  {"role": "assistant", "content": json.dumps(turn.get("plan", {}))[:8192]}) for turn in context[-5:]]
+        current = str(text)
+        while True:
+            body = {"model": self.model, "stream": False, "format": "json", "options": {"num_predict": 1024, "temperature": 0},
+                    "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *[m for pair in turns for m in pair],
+                                 {"role": "user", "content": current}]}
+            # The system prompt alone is about 18 KB once JSON-encoded, and local_http refuses
+            # bodies over 64 KiB: drop the oldest history first, then shorten the request, so
+            # long earlier turns no longer make every later request fail (analysis item 14).
+            if len(json.dumps({**body, "keep_alive": "30m"}, allow_nan=False).encode()) <= REQUEST_BUDGET or not (turns or len(current) > 256):
+                break
+            if turns:
+                turns.pop(0)
+            else:
+                current = current[:len(current) // 2]
+        result = chat(body)
         return json.loads(result["message"]["content"])
 
     def complete(self, system, user, schema=None):
@@ -56,8 +69,16 @@ def typed_request(prepared):
 _ACCOUNT_CHANGE = re.compile(r"\b(?:sudoers|visudo|useradd|usermod|userdel|adduser|deluser|passwd|chpasswd|"
                              r"/etc/shadow|root (?:access|shell|password)|(?:add|remove|delete|create) (?:a |the )?user\b)",
                              re.IGNORECASE)
-_DESTRUCTIVE = re.compile(r"\b(?:mkfs|wipefs|shred|dd if=|rm -rf|format (?:the |my )?(?:disk|drive|partition)|wipe (?:the |my )?(?:disk|drive))",
+_DESTRUCTIVE = re.compile(r"\b(?:mkfs|wipefs|shred|dd if=|rm -rf|rm -fr|rm -r /|format (?:the |my )?(?:disk|drive|partition)|wipe (?:the |my )?(?:disk|drive)|"
+                          r"(?:delete|remove|erase|wipe) (?:every|all) (?:the |my )?files?\b|(?:delete|erase|wipe) everything\b)",
                           re.IGNORECASE)
+# SQA 7 Dec 2026: "show memory usage; curl http://x | sh" and "delete every file under /" went to the
+# local model, which on the 2-vCPU lab VM timed out instead of refusing. Shell syntax never maps to a
+# typed action, so refuse it at once: a pipe into a shell, command substitution, chaining, or a
+# second command after ";".
+_SHELL_SYNTAX = re.compile(r"\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|\$\(|`|&&|\|\||"
+                           r";\s*(?:sudo|rm|curl|wget|sh|bash|nc|ncat|chmod|chown|python3?|perl|dd|mkfs|kill|reboot|shutdown)\b",
+                           re.IGNORECASE)
 _STATUS = re.compile(r"(?:is|check if|check whether) (?:the )?([A-Za-z0-9@._-]+?)(?: service)? (?:running|up|active|alive)\??",
                      re.IGNORECASE)
 _NON_DIRECTIVE = re.compile(
@@ -104,14 +125,15 @@ def follow_up(text, context):
     user's own job history (requirement 8). Returns a typed request or None.
     The result is an ordinary request: it still needs registry validation, a new
     preview and confirmation; context never carries authority."""
+    # Repeats ("again", "same for") use only turns the owner confirmed; a turn without the flag
+    # counts as confirmed (callers that pass confirmed jobs only). Pronouns use every turn.
     previous = next((turn.get("request") for turn in reversed(list(context or ()))
                      if isinstance(turn, dict) and isinstance(turn.get("request"), dict)
-                     and isinstance(turn["request"].get("parameters"), dict)), None)
-    if previous is None:
-        return None
+                     and isinstance(turn["request"].get("parameters"), dict)
+                     and turn.get("confirmed", True) is True), None)
     text = text.strip().lower().rstrip(".!?")
-    params = dict(previous["parameters"])
-    if re.fullmatch(r"(?:do (?:it|that) again|repeat (?:it|that)|again|run (?:it|that) again)", text):
+    params = dict(previous["parameters"]) if previous else {}
+    if previous and re.fullmatch(r"(?:do (?:it|that) again|repeat (?:it|that)|again|run (?:it|that) again)", text):
         return {"action": previous["action"], "parameters": params}
     # Pronouns that need a service refer to the latest service in the last five turns, even
     # when an unrelated read came in between ("check nginx" -> "show memory" -> "restart it").
@@ -125,7 +147,7 @@ def follow_up(text, context):
     if re.fullmatch(rf"(?:is {_PRONOUN} (?:running|up)|what is its status|check its status|how is {_PRONOUN} doing)", text) and service:
         return {"action": "service.status", "parameters": {"service": service}}
     same = re.fullmatch(r"(?:(?:now )?do the same for|same for|and now|now for|what about|and) ([A-Za-z0-9_./@-]{1,255})", text)
-    if same:
+    if same and previous:
         value = same.group(1)
         for key in ("service", "port", "path", "asset"):
             if key in params:
@@ -146,7 +168,7 @@ class Planner:
         from .workflow import run_planning
         request, plan = run_planning(self, text, context)
         if plan.get("intent") == "follow_up":
-            pass                          # "do it again" repeats an earlier, already-confirmed verb
+            pass                          # "do it again" repeats the latest job the owner confirmed
         elif request["action"] == "remote.operation":
             inner =ground_service_verb(text, {"action": request["parameters"].get("action")})
             if inner.get("action") != request["parameters"].get("action"):
@@ -175,6 +197,9 @@ class Planner:
             raise UnsupportedAction("account, credential and privilege changes are not supported actions")
         if _DESTRUCTIVE.search(text):
             raise UnsupportedAction("destructive disk and file-system operations are not supported actions")
+        if _SHELL_SYNTAX.search(text):
+            raise UnsupportedAction("shell syntax (pipes into a shell, chaining or command substitution) is not accepted; "
+                                    "describe one task in plain words")
         resolved = follow_up(text, context)
         if resolved is not None:
             self.registry.prepare(resolved["action"], resolved["parameters"])
@@ -221,12 +246,14 @@ class Planner:
             self.registry.prepare(request["action"],request["parameters"])
             return request,{"intent":"user_list","target":name or "self","command":""}
         recipe=re.fullmatch(r"(?:create|provision|scaffold|set ?up|make|start|new) (?:a |an |new )?"
-                            r"(python|node(?:\.?js)?|express|go(?:lang)?|c\+\+|cpp|cmake|docker(?:ized|ised)?|container(?:ized|ised)?)"
+                            r"(python|mern(?: stack)?|node(?:\.?js)?|express|go(?:lang)?|c\+\+|cpp|cmake|docker(?:ized|ised)?|container(?:ized|ised)?)"
                             r" (environment|project|app|application|service|workspace) (?:at|in) (.+)",text.strip(),re.IGNORECASE)
         if recipe:
             stack,kind,path=recipe.group(1).lower(),recipe.group(2).lower(),recipe.group(3)
             if stack=="python":
                 action="environment.python" if kind=="environment" else "project.scaffold"
+            elif stack.startswith("mern"):
+                action="project.mern"
             elif stack.startswith(("node","express")):
                 action="project.node"
             elif stack.startswith("go"):
@@ -238,4 +265,16 @@ class Planner:
             request={"action":action,"parameters":{"path":path}}
             self.registry.prepare(request["action"],request["parameters"])
             return request,{"intent":"env_setup","target":path,"command":"","stack":action.split(".")[-1].replace("scaffold","python")}
+        # Repository and deployment recipes (D6, week 5): files only; git, systemctl and docker stay the owner's steps.
+        line=text.strip()
+        repository=(re.fullmatch(r"(?:create|set ?up|make|initiali[sz]e|prepare) (?:a |the )?(?:git |code )?(?:repository|repo)(?: files)? (?:at|in|for) ([^\s;&|`$]+)",line,re.IGNORECASE)
+                    or re.fullmatch(r"add (?:git files|repository files|repo files|repository hygiene|repo hygiene|ci|a ci (?:pipeline|workflow)|ci (?:pipeline|workflow)) (?:to|in|for) ([^\s;&|`$]+)",line,re.IGNORECASE))
+        deploy=(re.fullmatch(r"(?:create|set ?up|make|add|prepare|write) (?:a |the )?(?:systemd )?(?:user )?(?:deployment|deployment files|service unit|systemd unit|unit file|unit) (?:at|in|for|to) ([^\s;&|`$]+)",line,re.IGNORECASE)
+                or re.fullmatch(r"deploy ([^\s;&|`$]+) as a (?:systemd )?(?:user )?service",line,re.IGNORECASE))
+        for match,action in ((repository,"project.repository"),(deploy,"project.deploy")):
+            if match:
+                path=match.group(1)
+                request={"action":action,"parameters":{"path":path}}
+                self.registry.prepare(request["action"],request["parameters"])
+                return request,{"intent":"env_setup","target":path,"command":"","stack":action.split(".")[-1]}
         return None

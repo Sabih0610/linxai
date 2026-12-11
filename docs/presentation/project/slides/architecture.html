@@ -1,0 +1,27 @@
+<section id="architecture">
+<p class="eyebrow">Architecture and trust boundaries</p>
+<h2 style="margin-bottom:44px">The planner is unprivileged; root work sits behind a broker.</h2>
+<div style="display:grid;grid-template-columns:1fr 64px 1fr 64px 1fr;align-items:stretch">
+<div class="card" style="padding:32px">
+<p class="tag">Owner session · unprivileged</p>
+<h3>Desktop, CLI, voice</h3><p class="small" style="margin-bottom:22px">Requests, previews, Confirm.</p>
+<h3>Agent</h3><p class="small" style="margin-bottom:22px">Local Ollama planner, action registry (43 typed actions), jobs, audit.</p>
+<h3>Priority policy</h3><p class="small">Opt-in CPU priority lowering through a typed action.</p>
+</div>
+<div style="display:flex;align-items:center;justify-content:center;font-size:48px;color:#8F5400">→</div>
+<div class="card" style="padding:32px;border-color:#F0A63A;border-width:3px">
+<p class="tag">Root services · systemd</p>
+<h3>Broker</h3><p class="small" style="margin-bottom:22px">Re-checks each action and asks polkit for the password.</p>
+<h3>Sensor and policy</h3><p class="small" style="margin-bottom:22px">eBPF detection and BPF LSM blocks; run with the window closed.</p>
+<h3>Face service</h3><p class="small">Optional per-operation check, password fallback.</p>
+</div>
+<div style="display:flex;align-items:center;justify-content:center;font-size:48px;color:#8F5400">→</div>
+<div class="card" style="padding:32px">
+<p class="tag">Targets</p>
+<h3>This Linux host</h3><p class="small" style="margin-bottom:22px">Services, disk, memory, processes, ports, firewall, files.</p>
+<h3>Remote hosts</h3><p class="small" style="margin-bottom:22px">Agentless Linux and Windows over SSH.</p>
+<h3>Network and IoT</h3><p class="small">NETCONF (Nokia SR Linux), Modbus and MQTT devices.</p>
+</div>
+</div>
+<aside>Walk left to right. Nothing in the left column runs as root. The broker is the only path to administrative execution and checks the action again at dispatch. Detection and enforcement are separate root services, so they keep running if the model is slow or the desktop is closed.</aside>
+</section>

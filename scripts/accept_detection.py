@@ -66,6 +66,8 @@ def main(argv=None):
     parser.add_argument("--state", default=str(Path.home() / ".linxai"))
     parser.add_argument("--out", default="detection.json")
     args = parser.parse_args(argv)
+    if os.environ.get("LINXAI_TEST_KERNEL") != "1":     # it starts harmless attacker fixtures
+        print("PENDING: opt in with LINXAI_TEST_KERNEL=1 on the prepared isolated target"); return 3
     if os.getuid() == 0:
         raise PermissionError("Run as the ordinary owner")
     store = Path(args.state) / "security.sqlite"

@@ -4,8 +4,9 @@ Gate F extends the existing registry/service/jobs rather than executing legacy
 recipe command strings. The current coherent paths are repeatable Python stdlib
 project provisioning, strict authenticated SSH to a typed peer, and a persistent
 development switch with inspect/diff/apply/verify/validated restoration. This is
-partial breadth: Node/MERN/package/deployment recipes, physical vendors and broader
-resource actions remain in the requirements matrix, not silently removed.
+partial breadth: Node, Go, C++, Docker and MERN project recipes exist, plus repository and
+deployment recipes (week 5); package recipes, physical vendors and broader resource actions
+remain in the requirements matrix, not silently removed.
 
 ## Python environment / DevOps recipe
 
@@ -57,8 +58,58 @@ refused. Then:
   health check on 127.0.0.1, on a read-only filesystem, as uid 10001.
 
 Containers mount the project read-only; the official images are pulled by Docker.
+
+## Repository and deployment recipes (week 5, D6 stretch)
+
+Same fixed recipe table, same guarantees (private files, exclusive create, owner edits refused,
+every byte verified, nothing run). Both can be added to a folder that already holds another
+managed project.
+
+| Recipe | Files | Design points |
+| --- | --- | --- |
+| `project.repository` | `.github/workflows/ci.yml`, `.github/dependabot.yml`, `.editorconfig`, `.gitattributes`, `SECURITY.md`, `CONTRIBUTING.md` | none of the files another recipe writes; CI token is `contents: read`, checkout keeps no credentials, the test step picks `make test`, `npm test` or `go test ./...`; LINxAI does not run `git` |
+| `project.deploy` | `deploy/linxai-app.service`, `deploy/README.md` | systemd **user** unit (`WantedBy=default.target`, `NoNewPrivileges=yes`) running `docker compose up` in the project; the absolute project path is filled in and must use only letters, digits and `. _ - /`; LINxAI does not link, enable or start the unit |
+
+Natural language (fixed rules, the model is not asked): `create a repository in app`, `add ci to
+app`, `add repository files to app`, `create a deployment for app`, `add a systemd user unit to
+app`, `deploy app as a user service`. The path must be one word (no spaces), so a request such as
+"create a repository in app and restart ssh" is not read as a folder name.
+
+Status: offline tests (`test_workflows`: phrases, refusals, template table) and a native Linux
+test (`tests/test_native_workflows.py`). The generated CI workflow has not run on GitHub and the
+unit has not been linked on the VM; both are owner steps.
 Installing Docker, Go or CMake themselves is a package installation (root) and is not
 part of these recipes.
+
+## MERN project recipe (6 December 2026)
+
+`project.mern` uses the same recipe table and is the first recipe with subfolders. Folders
+are created parents first with mode 0700; before any file beneath an existing folder is read
+or written, that folder must be a private, owned, non-symlink directory (a symlinked or
+group/world-writable `server/` or `client/` is refused at the check step, before anything
+is written). Marker: `.linxai-mern.json`; recipe id `mern-v1`.
+
+| Part | Files | Design points |
+| --- | --- | --- |
+| API | `server/package.json`, `server/app.js`, `server/index.js`, `server/app.test.js` | Express 5 + Mongoose; listens on 127.0.0.1:5000; 10 KiB JSON limit; item names validated (1-100 characters) before the database; client errors answered as `bad request`, server errors as `internal error` without details; `npm test` (node:test) runs without a database |
+| Client | `client/package.json`, `client/vite.config.js`, `client/index.html`, `client/src/main.jsx`, `client/src/App.jsx` | React 18 + Vite 6; dev server on 127.0.0.1:5173 forwarding `/api` to the API |
+| Database | `compose.yaml` | MongoDB 7 for development, published on **127.0.0.1 only**, `no-new-privileges`, named volume; no authentication, so it is for local development only |
+| Project | `README.md`, `.gitignore` | Run order; `node_modules/`, `dist/`, `.env` ignored |
+
+LINxAI downloads nothing for this recipe: dependencies are declared in the two
+`package.json` files and installed by the owner with `npm install`, which is why the
+MongoDB/React parts are now in scope (the earlier matrix excluded them because they need
+package downloads). Natural language: `create a mern project in shop`,
+`set up a mern stack app in shop`, matched deterministically.
+
+Checks run on 6 December 2026 (Windows owner PC, Node 26.13.1, npm 11.20.0, packages
+installed with `--ignore-scripts` in a scratch copy of the exact template bytes): server
+`npm test` 2/2 (health without a database; empty, blank, 101-character and malformed JSON
+items all rejected with 400), resolved express 5.3.0 and mongoose 8.24.12; client
+`npm run build` passed with vite 6.4.6, @vitejs/plugin-react 4.7.0 and React 18.3.1. Not
+yet run: the native Linux tests in `tests/test_native_workflows.py` (WSL was not installed
+on the owner PC after the Windows reinstall), a live API against a real MongoDB, and the
+VM lab.
 
 ## Configured assets and strict SSH
 

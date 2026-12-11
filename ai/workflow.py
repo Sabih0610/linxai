@@ -18,6 +18,7 @@ from .plan_schema import validate_plan
 from operations.plans import adapt_plan
 
 MAX_STEPS = 8
+MODEL_TEXT_LIMIT = 1000
 
 
 class PlanningState(TypedDict, total=False):
@@ -45,6 +46,12 @@ def nodes(planner):
         return {"plan": classify_fast(state["text"]), "trace": ["classify_fast"]}
 
     def model(state):
+        if len(state["text"]) > MODEL_TEXT_LIMIT:
+            # SQA 7 Dec 2026: a 5,000-character request reached the model and timed out on the
+            # lab VM in one run and planned in another. A task description is never this long.
+            from operations.registry import UnsupportedAction
+            raise UnsupportedAction(f"requests the fast path cannot classify are limited to {MODEL_TEXT_LIMIT} "
+                                    "characters for the local model; describe one task briefly")
         return {"plan": planner.model.generate(state["text"], state.get("context", ())), "trace": ["model"]}
 
     def validate(state):

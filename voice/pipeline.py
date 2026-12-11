@@ -44,12 +44,17 @@ def capture(duration=10):
     return pcm
 
 
-def transcribe(pcm,model_path):
-    if not isinstance(pcm,bytes) or not 0<len(pcm)<=480000 or len(pcm)%2:raise ValueError('Bounded 16-bit PCM required')
+def load_model(model_path):
+    """Load local Whisper weights once; a serving worker keeps the result between requests."""
     path=Path(model_path)
     if not path.is_absolute() or not path.is_dir():raise ValueError('Explicit existing local Whisper model directory required; downloads disabled')
     from faster_whisper import WhisperModel
-    model=WhisperModel(str(path),device='cpu',compute_type='int8',cpu_threads=2,num_workers=1,local_files_only=True)
+    return WhisperModel(str(path),device='cpu',compute_type='int8',cpu_threads=2,num_workers=1,local_files_only=True)
+
+
+def transcribe(pcm,model_path,model=None):
+    if not isinstance(pcm,bytes) or not 0<len(pcm)<=480000 or len(pcm)%2:raise ValueError('Bounded 16-bit PCM required')
+    if model is None:model=load_model(model_path)
     data=io.BytesIO()
     with wave.open(data,'wb') as stream:
         stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(SAMPLE_RATE);stream.writeframes(pcm)

@@ -149,7 +149,7 @@ def main():
     if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or info.st_mode&0o022:raise PermissionError('Unsafe face configuration')
     config=json.loads(path.read_text());store=Store('/var/lib/linxai-face/state.sqlite',uid=0)
     authority=FaceAuthority(config,store,CameraProcess(config['owner_uid'],config['camera_index']))
-    audit=RootAudit('/var/lib/linxai-face/audit.jsonl');slots=threading.BoundedSemaphore(4)
+    audit=RootAudit('/var/lib/linxai-face/audit.jsonl',module='face');slots=threading.BoundedSemaphore(4)
     socket_path=Path('/run/linxai-face/control.sock');system._directories(socket_path.parent,0)
     import fcntl
     lock=os.open(socket_path.parent/'face.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600);fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)

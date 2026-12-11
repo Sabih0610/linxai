@@ -16,6 +16,7 @@
 # It only executes plans that CIE has already approved.
 
 import os
+import re
 import time
 import shlex
 import signal
@@ -477,6 +478,17 @@ class ExecutionController:
             return make_blocked_result(
                 intent, command,
                 forbidden_reason,
+                plan
+            )
+
+        # Retired 6 Dec 2026: the legacy terminal never runs privileged commands. Its sudo path
+        # fell back to a password prompt once the legacy face server was removed. Administrative
+        # work goes through the typed CLI, whose root broker requires polkit authorization.
+        if requires_sudo or re.search(r"(?:^|[\s;&|(`])sudo\b", command):
+            return make_blocked_result(
+                intent, command,
+                "Privileged commands are retired from the legacy terminal; use the typed "
+                "`linxai` CLI, whose root broker asks for OS authorization.",
                 plan
             )
 

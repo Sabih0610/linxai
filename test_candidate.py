@@ -29,6 +29,39 @@ class CandidateTests(unittest.TestCase):
             self.assertTrue((source/'security/enforce.c').is_file())
             self.assertFalse(list(source.rglob('*.egg-info')))
 
+    def test_installed_packages_only_import_installed_local_code(self):
+        # 6 Dec 2026: discovery/ was missing from the package list while ai/network_planner.py imports it
+        # at module level, so an installed agent failed with ModuleNotFoundError; source runs hid it.
+        import ast,fnmatch,tomllib
+        root=Path(__file__).resolve().parent
+        config=tomllib.loads((root/'pyproject.toml').read_text(encoding='utf-8'))['tool']['setuptools']
+        patterns=config['packages']['find']['include'];modules=set(config.get('py-modules',[]))
+        local={path.name for path in root.iterdir() if path.is_dir() and (path/'__init__.py').is_file()}|{path.stem for path in root.glob('*.py')}
+        installed={name for name in local if any(fnmatch.fnmatch(name,pattern) for pattern in patterns)}|modules
+        self.assertIn('discovery',installed)
+        missing=[]
+        for package in sorted(installed-modules):
+            for path in sorted((root/package).rglob('*.py')):
+                for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                    if isinstance(node,ast.Import):names=[alias.name for alias in node.names]
+                    elif isinstance(node,ast.ImportFrom) and node.level==0 and node.module:names=[node.module]
+                    else:continue
+                    missing+=[f'{path.relative_to(root)}:{node.lineno} {name}' for name in names
+                              if name.split('.')[0] in local and name.split('.')[0] not in installed]
+        self.assertEqual(missing,[])
+    def test_legacy_pam_module_and_tmp_socket_are_not_shipped(self):
+        # 6 Dec 2026: the June PAM module trusted a 0666 socket in /tmp and was installed as
+        # `auth sufficient` for sudo; any local user binding the socket first could approve sudo.
+        import tomllib
+        root=Path(__file__).resolve().parent
+        self.assertFalse((root/'executor/pam').exists())
+        data=tomllib.loads((root/'pyproject.toml').read_text(encoding='utf-8'))['tool']['setuptools'].get('package-data',{})
+        self.assertFalse([pattern for patterns in data.values() for pattern in patterns if 'pam' in pattern])
+        sources=[p for p in root.glob('*.py') if not p.name.startswith('test_')]
+        sources+=[p for d in ('ai','executor','operations','security','ui','voice') for p in (root/d).rglob('*.py')]
+        for path in sources:
+            text=path.read_text(encoding='utf-8')
+            self.assertFalse('linxai_pam.sock' in text or 'pam.d/sudo' in text,str(path))
     def test_typed_remote_metadata_does_not_import_legacy_paramiko(self):
         import subprocess
         import sys

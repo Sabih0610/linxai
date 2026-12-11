@@ -17,6 +17,7 @@ from .face_contracts import FaceParameters
 from .response_contracts import NetworkResponse, RevokeResponse
 from .workflow_contracts import Project, Device, Interface, Restore, Remote, ConfigRead, ConfigSet, ConfigRestore, ConfigBatch, ConfigProbe, TYPES as WORKFLOW_TYPES
 from .iot_contracts import IotInspect, IotSet, IotRestore
+from .firewall_contracts import FirewallQuery
 from .resource_contracts import Forecast, PathQuery, ProcessQuery, ProcessPriority, UserQuery, TYPES as RESOURCE_TYPES
 
 
@@ -66,7 +67,7 @@ class DirectoryParameters:
     relative_path: str
 
 
-Parameters = NoParameters | PortParameters | ServiceParameters | FileParameters | DirectoryParameters | NetworkResponse | RevokeResponse | Project | Device | Interface | Restore | Remote | FaceParameters | ProcessQuery | ProcessPriority | Forecast
+Parameters = NoParameters | PortParameters | ServiceParameters | FileParameters | DirectoryParameters | NetworkResponse | RevokeResponse | Project | Device | Interface | Restore | Remote | FaceParameters | ProcessQuery | ProcessPriority | Forecast | FirewallQuery
 
 
 @dataclass(frozen=True)
@@ -113,11 +114,14 @@ ACTIONS: Mapping[str, ActionContract] = MappingProxyType({
         ActionContract("project.go", Project, _UNPRIVILEGED, 30),
         ActionContract("project.cpp", Project, _UNPRIVILEGED, 30),
         ActionContract("project.docker", Project, _UNPRIVILEGED, 30),
+        ActionContract("project.mern", Project, _UNPRIVILEGED, 30),
+        ActionContract("project.repository", Project, _UNPRIVILEGED, 30),
+        ActionContract("project.deploy", Project, _UNPRIVILEGED, 30),
         ActionContract("device.initialize", Device, _UNPRIVILEGED, 10),
         ActionContract("device.inspect", Device, _UNPRIVILEGED, 30),
         ActionContract("device.interface.set", Interface, _UNPRIVILEGED, 30, recovery_supported=True),
         ActionContract("device.interface.restore", Restore, _UNPRIVILEGED, 30),
-        ActionContract("remote.operation", Remote, _UNPRIVILEGED, 30),
+        ActionContract("remote.operation", Remote, _UNPRIVILEGED, 100),  # workers keep a 95 s budget
         ActionContract("device.config.read", ConfigRead, _UNPRIVILEGED, 30),
         ActionContract("device.config.set", ConfigSet, _UNPRIVILEGED, 30, recovery_supported=True),
         ActionContract("device.config.restore", ConfigRestore, _UNPRIVILEGED, 30),
@@ -132,6 +136,7 @@ ACTIONS: Mapping[str, ActionContract] = MappingProxyType({
         ActionContract("disk.usage", NoParameters, _UNPRIVILEGED, 10),
         ActionContract("memory.usage", NoParameters, _UNPRIVILEGED, 5),
         ActionContract("ports.listen", PortParameters, _UNPRIVILEGED, 5),
+        ActionContract("firewall.inspect", FirewallQuery, _ADMIN, 20),   # root-only rules; read-only
         ActionContract("service.status", ServiceParameters, _UNPRIVILEGED, 10),
         ActionContract("service.start", ServiceParameters, _ADMIN, 30),
         ActionContract("service.stop", ServiceParameters, _ADMIN, 30),
@@ -237,6 +242,9 @@ class ActionRegistry:
             return prepare(self, identifier, parameters, contract)
         if parameter_type in RESOURCE_TYPES:
             from .resource_contracts import prepare
+            return prepare(self, identifier, parameters, contract)
+        if parameter_type is FirewallQuery:
+            from .firewall_contracts import prepare
             return prepare(self, identifier, parameters, contract)
         if parameter_type in {NetworkResponse, RevokeResponse}:
             from .response_contracts import prepare

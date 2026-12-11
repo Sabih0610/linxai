@@ -61,6 +61,24 @@ def handle(authority, uid, request, audit):
     return result
 
 
+def startup_qualify(kernel, log=print):
+    """Qualify the loaded program once per boot when the daemon starts.
+
+    Qualification is bound to the boot and the program digest, so before this every reboot
+    or program change refused all blocks until someone ran the root qualification by hand.
+    The probes use only new loopback fixtures and a 10 s policy that is removed afterwards.
+    A failure leaves the daemon unqualified (blocks refused), never partly enforcing."""
+    try:
+        if kernel.qualified():
+            return True
+        result = kernel.qualify()
+        log("linxai-policy: kernel qualification passed: " + ",".join(result.get("cases", [])), flush=True)
+        return True
+    except Exception as exc:
+        log(f"linxai-policy: kernel qualification failed ({type(exc).__name__}: {exc}); blocks stay refused", flush=True)
+        return False
+
+
 def main():
     from broker_entry import verify_bundle
     verify_bundle(Path(__file__).absolute().parent.parent)
@@ -80,9 +98,10 @@ def main():
         if not stat.S_ISSOCK(info.st_mode) or info.st_uid!=0: raise PermissionError("Unknown policy socket entry")
         socket_path.unlink()
     kernel=Kernel(store,config["owner_uid"])
+    startup_qualify(kernel)
     source=SensorClient()
     authority=Authority(config,store,kernel,lambda key:source.call("event",id=key)["event"])
-    audit=RootAudit("/var/lib/linxai-policy/audit.jsonl")
+    audit=RootAudit("/var/lib/linxai-policy/audit.jsonl", module="policy")
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as server:
         server.bind(str(socket_path));socket_path.chmod(0o666);server.listen(4);server.settimeout(0.25)
         try:

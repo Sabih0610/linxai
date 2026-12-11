@@ -67,7 +67,7 @@ that inventory and require additional acceptance criteria.
 | Linux operations | CIE checks, deterministic builders, executor and output analysis | Typed registry, independent privilege policy, final-operation validation, safe recovery |
 | DevOps | Repository installation, MERN/Python setup recipes and capability checks | Shared operation service, isolated environments, idempotency, real acceptance evidence |
 | Kernel monitoring | execve/connect/openat probes, filtering and lost-event counts | Readiness, ownership, event identity/return status, actual-kernel testing, latency/loss measurement |
-| Threat response | Optional hardcoded process termination, default disabled | Independent detector, incident correlation, AI action selection, scoped policy memory, enforcement and outcome verification |
+| Threat response | Scoped IPv4 TCP block (uid + address + port) built from kernel evidence; the model sets only its duration (30–300 s), never commands or the target. Native BPF LSM enforcement (security/enforce.c), active only after the per-boot qualification passes. Automatic response off by default (`auto_enabled`). The old process-termination responder is deleted | Run qualification with the fixed fast-open probe on the lab VM kernel 6.8.0-155 (not yet run, so no current kernel prevention evidence); native first-incident, recurrence, restart and reboot evidence; measured latency and false positives (H) |
 | SOC workflows | Security alerts, JSONL records, explanations and some context feedback | Incident lifecycle, evidence collection, triage, operator controls and scoped response playbooks |
 | Networking | Local ports, interfaces, firewall-oriented intents; generic SSH module | Explicit Linux network actions, inventory and vendor/device adapters, configuration diff/rollback/verification |
 | VPS | Standalone Paramiko manager | Main routing, host identity verification, unified policy/configuration and output/deadline repair |
@@ -76,8 +76,9 @@ that inventory and require additional acceptance criteria.
 | Voice | Installer and documentation | Recover or implement missing source, integrate input and measure microphone WER |
 | Resources/audit | Renicing, metrics, JSONL and SQLite | Stable process identity, measured benefit, storage ownership/retention and shared operation IDs |
 
-The current threat responder is not an AI response engine. Sending a signal after
-an alert is not proof that the triggering file access or network operation was denied.
+The model does not choose response actions or commands; it only sets the duration of
+a bounded block. An installed policy denies only future connects in its exact scope,
+and only on a boot where qualification passed. See RESPONSE_POLICIES.md.
 
 ## Foundation fixes prepared and applied in this change
 
@@ -139,12 +140,16 @@ incidents; unavailable monitoring is reported; the detector remains responsive u
 
 ### 4 Implement adaptive response and enforcement
 
-Define typed response actions and owner-configured automatic-action limits. The AI
-consumes bounded incident evidence and proposes a structured response; independent
-policy checks validate it. Verify actual outcome before storing any reusable policy.
+Define typed response actions and owner-configured automatic-action limits. The
+response target comes from the kernel evidence; the AI only sets the duration of the
+bounded response (30–300 s) and never supplies commands. Independent root policy
+checks validate it. Automatic response is off by default (`auto_enabled`). Verify
+actual outcome before storing any reusable policy.
 Policies carry conditions, asset scope, action, provenance, version, expiry and revocation.
-Use appropriate supported enforcement hooks for denial rather than confusing a
-post-event process signal with prevention. Keep persistent policy memory separate
+Enforcement is native: a BPF LSM program on socket_connect and socket_sendmsg. It
+is active only after the per-boot qualification passes, including the v4mapped,
+mptcp and fastopen bypass probes. Do not confuse a post-event process signal with
+prevention. Keep persistent policy memory separate
 from conversation history and command cache.
 Done when: an unfamiliar lab incident gets a verified bounded response; a repeated
 matching incident is blocked through an installed policy without waiting for the

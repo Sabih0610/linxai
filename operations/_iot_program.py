@@ -123,6 +123,7 @@ try:
             print(json.dumps({'revision': current, 'before': value[point], 'after': wanted})); raise SystemExit(0)
         if mode == 'apply':
             if not transactions.exists(): transactions.mkdir(mode=0o700)
+            prune_transactions(transactions)
             if sum(1 for _ in transactions.iterdir()) >= 1000: raise ValueError('Transaction retention full; archive before mutation')
             atomic(transaction, encoded({'schema': 1, 'asset': params['asset'], 'uid': uid, 'point': point, 'prior': value[point],
                                          'value': wanted, 'created': time.time(), 'state': 'captured',

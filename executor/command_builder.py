@@ -25,6 +25,13 @@ SERVICE_ALIASES = {
     "apache": "apache2",
     "httpd": "apache2",
 }
+# Tools whose `--version` may be shown (6 Dec 2026). The model names a target; it must never
+# choose an arbitrary binary or path to execute.
+VERSION_TOOLS = frozenset({
+    "python3", "python", "pip3", "pip", "node", "npm", "git", "docker", "nginx", "apache2",
+    "java", "go", "gcc", "g++", "cmake", "make", "curl", "openssl", "ssh", "bash", "mysql",
+    "psql", "redis-server", "php", "ruby", "perl", "rustc", "cargo", "kubectl", "terraform",
+})
 
 
 def build(intent: str, slots) -> str:
@@ -182,8 +189,8 @@ def _build_port_check(slots: dict) -> str:
     if port:
         slots["port"] = port
         return f'ss -tlnp "sport = :{port}"'
-    command = str(slots.get("command", "")).strip()
-    return command or "ss -tlnp"
+    # 6 Dec 2026: never fall back to the model's `command` text (see build()).
+    return "ss -tlnp"
 
 
 def _build_network_info(slots: dict) -> str:
@@ -196,13 +203,13 @@ def _build_network_info(slots: dict) -> str:
         return "hostnamectl --static"
     if target in {"os", "distro", "os_version", "ubuntu_version"}:
         return "lsb_release -d"
-    return str(slots.get("command", "")).strip()
+    return ""
 
 
 def _build_service_status(slots: dict) -> str:
     target = _clean_service_target(str(slots.get("target", "")).strip())
     if not target:
-        return _strip_systemctl_user(str(slots.get("command", "")).strip())
+        return ""
     slots["target"] = target
     return f"systemctl status {shlex.quote(target)}"
 
@@ -223,7 +230,7 @@ def _package_targets(slots: dict) -> list[str]:
 def _build_package_install(slots: dict) -> str:
     packages = _package_targets(slots)
     if not packages:
-        return str(slots.get("command", "")).strip()
+        return ""
     quoted = " ".join(shlex.quote(pkg) for pkg in packages)
     return f"apt install -y {quoted}"
 
@@ -249,11 +256,11 @@ def _build_system_query(intent: str, slots: dict) -> str:
         return "whoami"
     if target == "who":
         return "who"
-    if query == "version" and target:
-        return f"{shlex.quote(target)} --version"
+    if query == "version" and target in VERSION_TOOLS:
+        return f"{target} --version"
     if target in {"os", "os_version", "ubuntu_version", "distro"}:
         return "lsb_release -d"
-    return str(slots.get("command", "")).strip() or "uname -a"
+    return "uname -a"
 
 
 def _expand_create_path(path: str) -> str:
@@ -543,7 +550,7 @@ def _build_file_create(slots: dict) -> str:
         return f"printf '%s\\n' {shlex.quote(msg)} >&2; false"
 
     if not path:
-        return str(slots.get("command", "")).strip()
+        return ""
 
     is_directory = _requested_directory(slots, path)
     slots["target"] = path
@@ -563,18 +570,6 @@ def _build_file_create(slots: dict) -> str:
             f"printf '%s\\n' {shlex.quote(content)} > {quoted_path}"
         )
     return f"mkdir -p {quoted_parent} && touch {quoted_path}"
-
-
-def _strip_systemctl_user(command: str) -> str:
-    if not command:
-        return ""
-    parts = _shell_parts(command)
-    if not parts:
-        return command.strip()
-    cleaned = [part for part in parts if part != "--user"]
-    if cleaned != parts:
-        return " ".join(shlex.quote(part) for part in cleaned)
-    return command.strip()
 
 
 def _clean_service_target(target: str) -> str:
@@ -622,7 +617,7 @@ def _build_service_command(intent: str, slots: dict) -> str:
             action,
         )
     if not target:
-        return _strip_systemctl_user(str(slots.get("command", "")).strip())
+        return ""
 
     slots["target"] = target
     return f"systemctl {action} {shlex.quote(target)}"

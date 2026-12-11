@@ -1,0 +1,25 @@
+{
+  "pid": 195561,
+  "lower": {
+    "status": "succeeded",
+    "verified": true,
+    "nice_after": 10
+  },
+  "refusals": {
+    "above_floor": "refused: InvalidParameters"
+  },
+  "restore": {
+    "operation_id": "d73d4702-5e3b-4238-8f6c-af83831a604a",
+    "status": "succeeded",
+    "reason": "All required postconditions verified",
+    "fingerprint": "fd9327a403f065ecf2aca89252d0882c293b6a2933b122dbedaf37f8a3ced375",
+    "executed": true,
+    "verified": true,
+    "stdout": "{\"verified\": true, \"pid\": 195561, \"start_ticks\": 11434498, \"prior_nice\": 10, \"nice\": 0, \"threads_changed\": 1, \"threads_failed\": 0}\n",
+    "stderr": "",
+    "recovery": "unsupported",
+    "audit_complete": true,
+    "restoration": null
+  },
+  "nice_final": 0
+}

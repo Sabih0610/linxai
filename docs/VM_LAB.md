@@ -6,19 +6,58 @@ not booted to check it (no VirtualBox on the host at the time). Every fact cites
 source; anything not recorded is listed under [Unknowns](#9-unknowns-check-these-in-the-vm).
 Where this file and an evidence README disagree, the evidence README is the record.
 
+**Update 6 December 2026 (after a Windows reinstall that changed drive letters):** the VM
+is at `F:\LinxAI\LINxAI\` and the WSL disk at `G:\WSL\Ubuntu-24.04\ext4.vhdx`. Both were
+registered in place (`VBoxManage registervm`, `wsl --import-in-place`) with VirtualBox
+7.1.12 and WSL 3.0.5. VirtualBox must be installed under `C:\Program Files`, because its
+installer rejects other target folders. Files from the old install were owned by the old
+account and needed `takeown`. SSH from Windows uses the key `%USERPROFILE%\.ssh\id_ed25519`.
+The VM's `authorized_keys` also holds two older keys. The VM was checked read-only the same
+day: kernel 6.8.0-147 with `bpf` in the LSM list, the trusted bundle of 13 Nov, and no PAM
+module or `/etc/pam.d` change. The legacy units were then disabled (section 7). 122 updates
+are pending and unattended-upgrades is still enabled.
+
+**Lab kit from 7 December 2026 (use this, not the November scripts).** The scripts in
+`docs/evidence/*/lab-scripts/` are the historical record of the November runs and are stale:
+`deploy-sensor.sh` always extracted `linxai-trusted-lf.tar` whatever it was given,
+`gate-e-2-qualify.sh` hard-coded the dev tar and `src-dev`, `run-acceptance.sh` ran the old
+f3519e8 source, and the WSL scripts used `/mnt/e` and `/home/sabih`. The maintained kit is:
+
+| Step | Where | Command |
+| --- | --- | --- |
+| Build one bundle folder (trusted tar, source tar, kit, `BUNDLE.json`) | Windows | `python scripts/lab/build_lab_bundle.py` (commit; add `--worktree` for an uncommitted dev build, marked dirty) |
+| Copy it | Windows | `scp -P 2222 -r dist/lab/<label> linxai@127.0.0.1:~/linxai-lab/` |
+| Install and start broker, sensor, policy (policy qualifies the kernel itself) | VM console | `sudo bash ~/linxai-lab/<label>/deploy.sh` |
+| Status (units, sockets, BPF programs, qualification) | VM SSH | `sudo bash ~/linxai-lab/<label>/status.sh` |
+| Gate E evidence file | VM console | `sudo bash ~/linxai-lab/<label>/qualify.sh` |
+| Polkit runners | VM console | `bash ~/linxai-lab/<label>/console-run.sh accept_broker.py` (also `accept_restore.py`; `LINXAI_TEST_REDTEAM=1 ... redteam_block.py --duration 120 --restart-policy`) |
+| Remove everything | VM console | `sudo bash ~/linxai-lab/<label>/uninstall.sh [--purge]` |
+| Copy the checkout into WSL | WSL | `bash scripts/lab/wsl/sync-src.sh` (`LINXAI_DEV=~/other` for another folder) |
+| NETCONF / IoT root prep | WSL | `sudo bash scripts/lab/wsl/netconf-root-prep.sh`, `sudo bash scripts/lab/wsl/iot-root-prep.sh` |
+
+Every acceptance result lands in `~/linxai-lab/<label>/runs/`, next to the bundle it tested.
+
+**Host load (observed 6 Dec 2026).** With WSL2 installed, Hyper-V is on and VirtualBox runs the VM
+through it (`VBox.log`: "HM: HMR3Init: Attempting fall back to NEM: VT-x is not available"). With
+the Windows CPU at 100% from other jobs, the guest stalled for about 20 minutes during
+`apt-get full-upgrade` (console: `rcu_preempt self-detected stall`, `task systemd:1 blocked for
+more than 1099 seconds`), then recovered without a reset. Keep the host quiet during VM runs,
+above all the Gate E qualification, red-team timing checks and the 24 h soak. Do not reset the
+VM during a dpkg run; if it was reset, run `sudo dpkg --configure -a` first.
+
 Two labs were used, not one:
 
 | Lab | Where it lives | What it ran |
 | --- | --- | --- |
-| **VirtualBox VM `LINxAI`** | `D:\LinxAI\LINxAI\` on the owner's Windows PC | Broker, kernel sensor, policy daemon, monitor; Gates B, D, E; red team; remote/agentless Linux; integrated acceptance and soak |
-| **WSL2 `Ubuntu-24.04`** | `E:\WSL\Ubuntu-24.04\ext4.vhdx` (9.5 GB) | Nokia SR Linux NETCONF lab (Docker), IoT lab (Mosquitto + Modbus simulator), Go/C++/Docker recipe validation, knowledge base build (probably) |
+| **VirtualBox VM `LINxAI`** | `F:\LinxAI\LINxAI\` on the owner's Windows PC (was `D:` before Dec 2026) | Broker, kernel sensor, policy daemon, monitor; Gates B, D, E; red team; remote/agentless Linux; integrated acceptance and soak |
+| **WSL2 `Ubuntu-24.04`** | `G:\WSL\Ubuntu-24.04\ext4.vhdx` (9.5 GB; was `E:` before Dec 2026) | Nokia SR Linux NETCONF lab (Docker), IoT lab (Mosquitto + Modbus simulator), Go/C++/Docker recipe validation, knowledge base build (probably) |
 
 `docs/SETUP.md` describes an **older** Multipass VM (`linxai-dev`, Ubuntu 22.04). It is
 historical and does not describe either lab above.
 
 ## 1. The VM itself
 
-From `D:\LinxAI\LINxAI\LINxAI.vbox` (VirtualBox settings format 1.19) and
+From `F:\LinxAI\LINxAI\LINxAI.vbox` (VirtualBox settings format 1.19) and
 `docs/evidence/vm-lab-2026-11-08/README.md`, `environment.txt`, `gate-e/environment.txt`.
 
 | Item | Value |
@@ -28,7 +67,7 @@ From `D:\LinxAI\LINxAI\LINxAI.vbox` (VirtualBox settings format 1.19) and
 | Snapshot | `before-broker-acceptance-2026-11-08` ("Clean state before LINxAI Gate B broker deployment"), 2026-11-08 03:10 UTC. Restoring it discards all lab work since |
 | Hardware now | 2 vCPU, 4096 MB RAM (the snapshot recorded 5 vCPU / 8000 MB), VMSVGA 16 MB, SATA AHCI disk, Intel 82540EM NIC |
 | Network | NAT; port forward `SSH`: host `127.0.0.1:2222` → guest `10.0.2.15:22`. From the guest, the Windows host is `10.0.2.2` |
-| Install media | `ubuntu-24.04.4-live-server-amd64.iso` (Ubuntu **Server**), was at `E:\downloads\` (no longer there) |
+| Install media | `ubuntu-24.04.4-live-server-amd64.iso` (Ubuntu **Server**), was at `E:\downloads\` before the Dec 2026 reinstall (no longer there) |
 | Guest OS | Ubuntu 24.04.4 LTS, hostname `linxai`, root on LVM (`/dev/mapper/ubuntu--vg-ubuntu--lv`, about 47 GiB) |
 | Kernel | 6.8.0-124-generic on 8 Nov; unattended-upgrades installed **6.8.0-147-generic** on 9 Nov, running from the Gate E reboot through the 13 Nov red team |
 | Boot | `lsm=lockdown,capability,landlock,yama,apparmor,bpf` (BPF LSM added for Gate E, section 3) |
@@ -61,7 +100,8 @@ caused lockups of up to 115 s and restarted the sensor (`docs/VERIFICATION.md` 5
 
 `scripts/setup_dev.py` (the locked uv environment) was **never** run on the VM; tests ran
 with the OS `/usr/bin/python3`, so two `linux`-group tests that need the locked setup
-fail there (`VERIFICATION.md` 537–539).
+fail there (`VERIFICATION.md` 537–539). From 7 Dec 2026, use the bundle's own venv
+(`setup_dev.py`) for runners that import the project; see section 10.
 
 ## 3. Kernel change: BPF LSM (Gate E)
 
@@ -106,6 +146,10 @@ the services must be started again):
 | `/etc/linxai/response.json` | `{"owner_uid":1000,"targets":[{"address":"127.0.0.1","port":4444}],"max_duration":300,"max_active":16,"auto_enabled":false}` (mode 0644) |
 | `/var/lib/linxai-{broker,sensor,policy}/` | daemon state (removed by the uninstall scripts with `--purge`) |
 
+The table above describes the November deploy scripts. On 7 Dec 2026 the units were
+installed with `scripts/install_system.py ... --enable`, which enables broker, sensor and
+policy at boot (section 10).
+
 **Monitor.** Runs as the ordinary owner, not as root, as a transient user unit (from
 `lake/lake_demo.sh`; run from the source tree):
 
@@ -114,8 +158,12 @@ systemd-run --user -q --unit=linxai-monitor-lab --working-directory="$PWD" \
   /usr/bin/python3 -B -c 'import sys; sys.path.insert(0, "."); from security.monitor import main; main()'
 ```
 
-It must be started through `main()` (the module has no `__main__`). Its database is
+The command above calls `main()` directly; `python3 -m security.monitor` works too, since the
+module now has a `__main__` block. Its database is
 `~/.linxai/security.sqlite`.
+
+Start this unit from the console (`tty1`) login, not over SSH: a `systemd-run --user` unit
+stops when the SSH login that started it ends (section 10).
 
 ### Rebuild order
 
@@ -161,8 +209,15 @@ Opt-in variables keep these out of the normal test suites (`scripts/test.py` gro
 | 9 Nov | Gate E (console) | `gate-e-1`, reboot, `gate-e-2` (`LINXAI_TEST_KERNEL=1 accept_policy.py`) | PASS |
 | 9 Nov | end to end | `LINXAI_TEST_INTEGRATED=1 scripts/accept_integrated.py` | 13/13 |
 | 13 Nov | red team | `LINXAI_TEST_REDTEAM=1 scripts/redteam_detect.py`; `redteam_block.py` at the console | 7/14, then 14/14 after widening; block 8/8 |
+| 7 Dec | Gate E (console) | kernel qualification, then again at boot after `install_system.py ... --enable` and a reboot | 11 cases pass |
+| 7 Dec | broker, restore (console) | `console-run.sh accept_broker.py`, `accept_restore.py` | PASS, PASS |
+| 7 Dec | red-team block (console) | `LINXAI_TEST_REDTEAM=1 ... redteam_block.py` | 14/14 |
+| 7 Dec | agentless Windows, multi-host, NETCONF, live MERN | see `docs/VERIFICATION.md` (7–8 Dec section) | 9/9, 10/10, 11/11, 10/10 |
+| 7–8 Dec | eBPF in-kernel cost (44) | `sudo LINXAI_TEST_KERNEL=1 python3 -I -B scripts/bench_ebpf_kernel.py` | failed target before the ring-buffer change, within target after |
+| 8 Dec | detection | `LINXAI_TEST_KERNEL=1 .venv/bin/python -B scripts/accept_detection.py` | 4/4 fixtures, three runs |
 
-Results: `docs/evidence/vm-lab-2026-11-08/`, `docs/evidence/qa-2026-11-13/`, `docs/QA_2026-11-13.md`.
+Results: `docs/evidence/vm-lab-2026-11-08/`, `docs/evidence/qa-2026-11-13/`, `docs/QA_2026-11-13.md`;
+for 7–8 Dec, `~/linxai-lab/<label>/runs/` and `docs/VERIFICATION.md`.
 
 ## 6. Remote and agentless targets (on the VM)
 
@@ -183,8 +238,10 @@ Results: `docs/evidence/vm-lab-2026-11-08/`, `docs/evidence/qa-2026-11-13/`, `do
 
 ## 7. Legacy June components on the VM
 
-`linxai-core` and `linxai-ebpf` (from `/opt/linxai`) are still installed and
-`linxai-core` is **enabled at boot**. It runs model text with `shell=True` and the eBPF
+**Done 6 December 2026:** both units are disabled and stopped (verified with
+`systemctl is-enabled`/`is-active`; no `/opt/linxai` process running). `/opt/linxai` itself
+is still on disk. Before that, `linxai-core` and `linxai-ebpf` were still installed and
+`linxai-core` was **enabled at boot**. It runs model text with `shell=True` and the eBPF
 daemon auto-kills processes. Every deploy script only stops them for the run. Disable
 them once:
 
@@ -197,12 +254,12 @@ the VM user, so the installed unit files differ from the repo.
 
 ## 8. The WSL2 lab (network devices, IoT)
 
-Distro `Ubuntu-24.04`, user `sabih`, source copied from `/mnt/e/FYP/code 2/linxai` to
-`~/linxai-dev` (the drive letter was E: then). The disk survives at
-`E:\WSL\Ubuntu-24.04\ext4.vhdx`; after installing WSL, re-register it without copying:
+Distro `Ubuntu-24.04`, user `sabih`, source copied (in November) from `/mnt/e/FYP/code 2/linxai` (now `/mnt/f/...`, use `scripts/lab/wsl/sync-src.sh`) to
+`~/linxai-dev` (the drive letter was E: then). Since the Dec 2026 reinstall the disk is at
+`G:\WSL\Ubuntu-24.04\ext4.vhdx`; after installing WSL, re-register it without copying:
 
 ```powershell
-wsl --import-in-place Ubuntu-24.04 E:\WSL\Ubuntu-24.04\ext4.vhdx
+wsl --import-in-place Ubuntu-24.04 G:\WSL\Ubuntu-24.04\ext4.vhdx
 ```
 
 **Nokia SR Linux** (`docs/evidence/netconf-lab-2026-11-09/lab-scripts/`, `netconf-lab-2026-11-10/`):
@@ -236,7 +293,7 @@ pinned host key; the password sits in an owner-written private file named by the
 
 **Knowledge base**: `python3 -m discovery.kb --root ~/kb-data --out ~/kb-data/linxai-kb.sqlite`
 from clones of YangModels/yang, Juniper/yang, Huawei/yang (layout in `discovery/kb.py`);
-1,306 platform releases. ntc-templates are at `D:\FYP\kb-data\ntc-templates` on Windows.
+1,306 platform releases. ntc-templates are at `F:\FYP\kb-data\ntc-templates` on Windows (checked 6 Dec 2026).
 Clone commands, revisions and which machine holds `~/kb-data` are not recorded.
 
 **Recipes**: Go (`golang:1.22-alpine`), C++ (Alpine CMake, host g++) and Docker recipes
@@ -246,15 +303,24 @@ were validated in WSL with `LINXAI_TEST_RECIPES=1` (`docs/WORKFLOWS.md`).
 
 Not recorded anywhere in the repository. Boot the VM and fill these in:
 
-* SSH login method from Windows (password or key, which key).
+* SSH login method from Windows (password or key, which key). **Resolved 6 Dec 2026:** key
+  login with `%USERPROFILE%\.ssh\id_ed25519` (see the update note at the top).
 * apt commands for BCC, headers, bpftool, Node, nc, perl; whether Ollama and which models
-  are installed on the VM.
+  are installed on the VM. **Partly resolved 8 Dec 2026:** checked on the VM: `ollama.service`
+  is active (`/usr/local/bin/ollama serve`, listening on `127.0.0.1:11434`) with
+  `qwen2.5:1.5b` installed; the lab agent's model route uses it (section 10). The apt commands
+  are still not recorded.
 * Path of the LangGraph test venv.
 * Which bundle is currently in `/usr/lib/linxai-trusted` (compare
   `usr/share/doc/linxai/broker-manifest.json` with a fresh `package_trusted.py` build),
-  and whether `/etc/linxai/*.json` still match section 4.
+  and whether `/etc/linxai/*.json` still match section 4. **Resolved 8 Dec 2026:** the
+  trusted tree is the one from the in-place upgrade with `install_system.py`, which kept
+  `/etc/linxai/broker.json` and `response.json` (section 10, last lesson).
 * Which LINxAI and legacy units are enabled (`systemctl list-unit-files 'linxai*'`), the
-  installed legacy unit files, and the nginx config on 4444.
+  installed legacy unit files, and the nginx config on 4444. **Partly resolved:** the
+  legacy units were disabled on 6 Dec (section 7); on 7 Dec `install_system.py ... --enable`
+  enabled the LINxAI units at boot, and Gate E passed again after a reboot (section 10).
+  The legacy unit files and the nginx config are still not recorded.
 * Files in `~/linxai-lab/` that exist only in the VM (scripts edited there, `runs/` output).
 * Where the Windows-lab private key and asset file live; where the Cisco password file is.
 * srl2's `docker run` line; the knowledge-base clone commands and revisions.
@@ -269,3 +335,66 @@ ls -la /etc/linxai /usr/lib/linxai-trusted ~/linxai-lab ~/.linxai ~/.linxai-peer
 command -v ollama && ollama list
 ls /etc/nginx/sites-enabled; grep -rn 4444 /etc/nginx 2>/dev/null
 ```
+
+## 10. Lessons from the 7–8 December 2026 lab session
+
+Each lesson says what happened, why, and what to do. Results of the session are in
+`docs/VERIFICATION.md` (section "Lab session — VM and WSL, 7–8 December 2026").
+
+**User services and SSH.** The monitor and agent, started with `systemd-run --user` over
+SSH, stopped when that SSH login ended. The lab account has no lingering, so the user
+manager and its units end with the last session of that login. Start the monitor and agent
+from the console (`tty1`) login, or keep the `tty1` session logged in. The red-team runner
+now refuses to start unless the monitor status is `ready` and less than 15 s old.
+
+**WSL idles out.** The SR Linux container stopped (exit 143). WSL shuts down when no
+session is open, and that stops its containers. Keep a session open during network-lab
+work, for example a background `wsl.exe -d Ubuntu-24.04 -- sleep infinity`. Save the device
+configuration (`commit save`) so that a restart keeps it.
+
+**Docker compose plugin missing in WSL.** `docker compose` is not installed in the WSL
+distro. `scripts/validate_mern_live.py` now falls back to `docker run` with the settings
+declared in the generated compose file. No action is needed; install the plugin if you
+want the compose path.
+
+**`bpftool` does not show owning pids.** `bpftool prog show` may not list the owning pids
+on this kernel, so the benchmark could not find the daemons' programs that way.
+`scripts/bench_ebpf_kernel.py` now falls back to `/proc/<pid>/fdinfo` (the `prog_id:`
+lines) to find them.
+
+**VM clock.** The VM clock was about 6 h slow until time sync corrected it around
+16:12 UTC on 7 Dec. Evidence timestamps from before that time are off by about 6 h. Check
+`timedatectl` before a timed run.
+
+**Umask 002.** The VM's umask 002 made test archives group-writable. The trusted-archive
+check refuses group-writable members, which is correct. The tests now set mode 0644
+explicitly.
+
+**System Python.** The console launcher and `operations.remote_peer` failed under the
+system Python, because the project and its locked dependencies are not installed there.
+Use the bundle's own venv (`setup_dev.py`) for runners that import the project.
+
+**Git Bash and `wsl.exe`.** Git Bash expands `$` in the command line and rewrites
+paths before `wsl.exe` sees them. Put the commands in a script file and run
+`MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash /mnt/c/.../script.sh`.
+
+**VirtualBox NAT addresses.** From the VM, `10.0.2.2` is the Windows host's loopback; the
+Windows agentless asset uses it. WSL in NAT mode cannot reach Windows `127.0.0.1:2222`, so
+it cannot reach the VM through that port forward.
+
+**The local model on the 2-vCPU VM.** The model route (30 s timeout, 18 KB system prompt)
+timed out. Ollama keeps processing abandoned requests, which loads the CPU. During that
+load the vm Health check's `workflow_prerequisites` step exceeded its 25 s deadline twice.
+The failure message now includes the cause ("Command deadline exceeded"). Expect model
+timeouts on this VM, and do not read Health deadline failures during model load as product
+faults without checking the cause.
+
+**Agent assets and Health policy.** The agent reads `~/.linxai/assets.json` only at start.
+Restart the agent after editing assets. A Health policy needs `"schema": 1` and
+`"enabled": true`.
+
+**Upgrading in place.** On 8 Dec, `scripts/install_system.py install --trusted <new tar>
+--block-target 127.0.0.1:4444 --service linxai-lab-acceptance.service --enable` over an
+existing install exited with rc 0. It stopped the daemons, swapped the trusted tree, kept
+`/etc/linxai/broker.json` and `response.json`, and restarted broker, sensor and policy. Use
+this to upgrade; an uninstall first is not needed.

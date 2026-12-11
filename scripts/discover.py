@@ -1,6 +1,6 @@
 """Discover a registered NETCONF device and build its gold capability profile.
 
-    python3 -B scripts/discover.py --assets assets.json --asset core1 --state ~/.linxai/discovery \
+    python3 -B scripts/discover.py --assets assets.json --asset core1 --state ~/.linxai \
         [--kb ~/kb-data/linxai-kb.sqlite] [--probe] [--out core1-gold.json]
 
 1. First contact: which management ports answer and what SSH announces (registered host only).
@@ -36,7 +36,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", required=True)
     parser.add_argument("--asset", required=True)
-    parser.add_argument("--state", required=True)
+    # The agent reads <state>/discovery.sqlite from ~/.linxai, so that is the default.
+    parser.add_argument("--state", default="~/.linxai")
     parser.add_argument("--kb")
     parser.add_argument("--probe", action="store_true")
     parser.add_argument("--out")

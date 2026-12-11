@@ -13,6 +13,14 @@ WINDOWS_CODE = r'''
 import base64, re as _re, subprocess
 asset = request['asset']
 nested, nparams = params['action'], json.loads(params['parameters_json'])
+# One time budget for the whole run, inside the supervisor's limit (25 s for check/verify,
+# 100 s for apply). Each ssh call used to have its own 20-90 s timeout, so a slow restart
+# outlived the outer kill and ended as an unreconcilable review_required job.
+BUDGET_END = time.monotonic() + (95 if mode == 'apply' else 23)
+def remaining(limit):
+    left = BUDGET_END - time.monotonic()
+    if left < 1: raise TimeoutError('Remote operation time budget exhausted')
+    return min(limit, left)
 def ps(script, timeout=40):
     wrapped = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; try { " + script + " } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }"
     encoded = base64.b64encode(wrapped.encode('utf-16-le')).decode()
@@ -22,7 +30,7 @@ def ps(script, timeout=40):
             '-o', 'ClearAllForwardings=yes', '-o', 'PermitLocalCommand=no', '-o', 'ControlMaster=no', '-o', 'ConnectTimeout=5',
             '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'UserKnownHostsFile=' + asset['known_hosts'], '-i', asset['key_path'],
             '-p', str(asset['port']), '--', asset['username'] + '@' + asset['host'], command]
-    result = subprocess.run(full, capture_output=True, timeout=timeout)
+    result = subprocess.run(full, capture_output=True, timeout=remaining(timeout))
     if result.returncode == 255: raise ConnectionError('SSH failed (host key, reachability or login): ' + result.stderr.decode(errors='replace')[-200:])
     out, err = result.stdout.decode(errors='replace').strip(), result.stderr.decode(errors='replace')[-400:]
     if result.returncode != 0:
@@ -71,7 +79,7 @@ if nested in ('service.start', 'service.stop', 'service.restart'):
     if mode == 'apply':
         verb = {'service.start': 'Start-Service', 'service.stop': 'Stop-Service', 'service.restart': 'Restart-Service'}[nested]
         ps(verb + " -Name '" + name + "'", timeout=90)
-        deadline = time.monotonic() + 20; after = service_state(name)
+        deadline = min(time.monotonic() + 20, BUDGET_END - 1); after = service_state(name)
         while time.monotonic() < deadline and after['ActiveState'] in ('Start Pending', 'Stop Pending'):
             time.sleep(0.5); after = service_state(name)
         if nested == 'service.restart' and after['ServiceType'] == 'Own Process' and after['ProcessId'] == before['ProcessId']:

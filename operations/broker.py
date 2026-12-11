@@ -19,7 +19,8 @@ SERVICE_ADMIN = frozenset({"service.start", "service.stop", "service.restart"})
 RESPONSE_ADMIN = frozenset({"response.network.block", "response.policy.revoke"})
 FACE_ADMIN = frozenset({"auth.face.enroll", "auth.face.revoke"})
 PROCESS_ADMIN = frozenset({"process.priority.restore"})
-ADMIN = SERVICE_ADMIN | RESPONSE_ADMIN | FACE_ADMIN | PROCESS_ADMIN
+FIREWALL_ADMIN = frozenset({"firewall.inspect"})      # read-only, but the rules are root-only
+ADMIN = SERVICE_ADMIN | RESPONSE_ADMIN | FACE_ADMIN | PROCESS_ADMIN | FIREWALL_ADMIN
 
 
 @dataclass(frozen=True)
@@ -79,9 +80,12 @@ class Polkit:
         if prepared.contract.identifier in FACE_ADMIN:target=f"account UID {peer.uid}"
         if prepared.contract.identifier in PROCESS_ADMIN:
             target = f"process {prepared.parameters.pid} (start {prepared.parameters.start_ticks}) to nice {prepared.parameters.nice}"
+        if prepared.contract.identifier in FIREWALL_ADMIN:
+            target = f"read firewall rules for {prepared.parameters.protocol} port {prepared.parameters.port}"
         action_id = ("org.linxai.response.manage" if prepared.contract.identifier in RESPONSE_ADMIN else
                      "org.linxai.face.manage" if prepared.contract.identifier in FACE_ADMIN else
-                     "org.linxai.process.manage" if prepared.contract.identifier in PROCESS_ADMIN else "org.linxai.service.manage")
+                     "org.linxai.process.manage" if prepared.contract.identifier in PROCESS_ADMIN else
+                     "org.linxai.firewall.read" if prepared.contract.identifier in FIREWALL_ADMIN else "org.linxai.service.manage")
         argv = ("/usr/bin/pkcheck", "--action-id", action_id, "--process",
                 f"{peer.pid},{peer.start},{peer.uid}", "--allow-user-interaction",
                 "--detail", "action", prepared.contract.identifier,
@@ -169,6 +173,15 @@ class BrokerSystem(SupervisedLinuxAdapter):
                 return Observation(op_id, required, reply["verified"] is True, "Independent kernel containment/revocation verification", json.dumps(reply, sort_keys=True))
             except Exception as exc:
                 return Observation(op_id, required, False, type(exc).__name__)
+        if required.identifier == "firewall_report_observed":
+            args = dict(required.arguments)
+            try:
+                report = json.loads(execution.stdout)
+                ok = (report.get("port") == args["port"] and report.get("protocol") == args["protocol"]
+                      and bool(report.get("backends")) and isinstance(report.get("verdict"), str) and report["verdict"] != "")
+                return Observation(op_id, required, ok, "Firewall rules for the port read without change", execution.stdout[:4096])
+            except Exception as exc:
+                return Observation(op_id, required, False, type(exc).__name__)
         if required.identifier == "service_active_state":
             args = dict(required.arguments)
             try:
@@ -181,9 +194,9 @@ class BrokerSystem(SupervisedLinuxAdapter):
 
 
 class BrokerService(OperationService):
-    def __init__(self, request_id, request, peer, owner_uid, services, system, authorizer, audit):
+    def __init__(self, request_id, request, peer, owner_uid, services, system, authorizer, audit, *, interactive=True):
         super().__init__(ActionRegistry(actor_uid=peer.uid), system, None, audit)
-        self.id, self.request, self.peer = request_id, request, peer
+        self.id, self.request, self.peer, self.interactive = request_id, request, peer, interactive is not False
         self.owner_uid, self.services, self.authorizer = owner_uid, frozenset(services), authorizer
         self.grant = None
 
@@ -208,6 +221,8 @@ class BrokerService(OperationService):
                                  and proof.get("operation_id") == self.id and proof.get("digest") == digest)
                 except Exception:
                     automatic = False
+            if not automatic and not self.interactive:
+                raise _Stop("authorization_denied", "Automatic policy refused and interactive authorization was not requested")
             if not automatic and self.authorizer.authorize(self.peer, operation) is not True:
                 raise _Stop("authentication_authorization_required", "Trusted OS authorization or independently configured automatic policy required")
             source=getattr(self.authorizer,"last_method","trusted_authorizer")
@@ -233,8 +248,12 @@ class Broker:
         from uuid import uuid4
         operation_id, result = str(uuid4()), None
         try:
-            if set(envelope) != {"version", "request_id", "request"} or envelope["version"] != 1 or type(envelope["version"]) is not int:
+            # "interactive": False is the only optional field, and it can only remove a way to
+            # authorize (no OS prompt); it never grants anything.
+            if (set(envelope) - {"interactive"} != {"version", "request_id", "request"} or envelope["version"] != 1
+                    or type(envelope["version"]) is not int or envelope.get("interactive", False) is not False):
                 raise ValueError("Unsupported broker envelope")
+            interactive = "interactive" not in envelope
             operation_id = ipc.request_id(envelope["request_id"])
             identity = peer.validate()
             if identity.uid != self.owner_uid:
@@ -253,7 +272,7 @@ class Broker:
             self.store.put("broker_request", operation_id, {"uid": identity.uid, "state": "admitted"}, replace=False, limit=10000)
             system = self.system_factory(peer)
             service = BrokerService(operation_id, request, peer, self.owner_uid, self.services, system,
-                                    self.authorizer_factory(system), self.audit)
+                                    self.authorizer_factory(system), self.audit, interactive=interactive)
             result = service.run(request)
             self.store.put("broker_request", operation_id, asdict(result), limit=10000)
             return asdict(result)
@@ -274,7 +293,7 @@ class BrokerClient:
     def __init__(self, path="/run/linxai/broker.sock"):
         self.path = path
 
-    def run(self, request, *, operation_id=None):
+    def run(self, request, *, operation_id=None, interactive=True):
         from uuid import uuid4
         operation_id = operation_id or str(uuid4())
         try:
@@ -287,7 +306,10 @@ class BrokerClient:
                 sock.connect(self.path)
                 if ipc.credentials(sock)[1] != 0:
                     raise PermissionError("Broker peer is not root")
-                ipc.send(sock, {"version": 1, "request_id": operation_id, "request": request})
+                envelope = {"version": 1, "request_id": operation_id, "request": request}
+                if interactive is False:
+                    envelope["interactive"] = False
+                ipc.send(sock, envelope)
                 value = ipc.receive(sock, timeout=160)
             if value.get("operation_id") != operation_id:
                 raise ValueError("Uncorrelated broker response")
@@ -312,7 +334,7 @@ def main():
     if set(config) != {"owner_uid", "services"}:
         raise ValueError("Unknown broker configuration fields")
     broker = Broker(config["owner_uid"], config["services"], Store("/var/lib/linxai-broker/state.sqlite", uid=0),
-                    RootAudit("/var/lib/linxai-broker/audit.jsonl"))
+                    RootAudit("/var/lib/linxai-broker/audit.jsonl", module="broker"))
     path = Path("/run/linxai/broker.sock")
     system._directories(path.parent, 0)
     slots = threading.BoundedSemaphore(4)

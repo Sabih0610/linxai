@@ -1,9 +1,47 @@
-"""Private, durable, bounded JSONL ledger; failures block operation admission."""
+"""Private, durable, bounded JSONL ledger; failures block operation admission.
+
+Every record carries the standard fields of requirement 59 (SRS FR-30): timestamp, session_id,
+host, module, event_type, level (severity) and the writer's own payload (`details`). The writer
+adds them, so no module can forget one; a field the writer already set is kept.
+"""
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import socket
 import stat
 import threading
+from uuid import uuid4
+
+SESSION_ID = uuid4().hex                 # one per process: an agent run, a CLI call, a daemon start
+HOST = socket.gethostname()[:255] or "unknown"
+ERROR_STATUSES = {"failed", "error", "denied", "refused", "rejected", "timed_out", "timeout"}
+WARNING_STATUSES = {"cancelled", "review_required", "unknown", "expired", "unsupported", "not_connected",
+                    "interrupted", "interrupted_before_dispatch"}
+
+
+def severity(status):
+    """Map the many module status words onto error / warning / info."""
+    status = str(status or "").lower()
+    if status in ERROR_STATUSES or status.endswith(("_failed", "_denied", "_invalid", "_refused")):
+        return "error"
+    if status in WARNING_STATUSES or status.endswith(("_expired", "_required", "_unavailable", "_changed", "_cancelled")):
+        return "warning"
+    return "info"
+
+
+def standard(record, module):
+    """The record with every standard field present; existing values win."""
+    if not isinstance(record, dict):
+        raise TypeError("Audit record must be an object")
+    out = dict(record)
+    out.setdefault("timestamp", datetime.now(timezone.utc).isoformat())
+    out.setdefault("session_id", SESSION_ID)
+    out.setdefault("host", HOST)
+    out.setdefault("module", module)
+    out.setdefault("event_type", str(record.get("phase") or "event"))
+    out.setdefault("level", severity(record.get("status")))
+    return out
 
 
 class JsonlAudit:
@@ -11,8 +49,9 @@ class JsonlAudit:
     GENERATIONS = 3
     MAX_RECORD = 65536
 
-    def __init__(self, path):
+    def __init__(self, path, module="operations"):
         self.path = Path(path).expanduser().absolute()
+        self.module = module
         self._lock = threading.RLock()
 
     def _writer_uid(self):
@@ -37,7 +76,7 @@ class JsonlAudit:
                 raise PermissionError("Audit directory chain is unsafe")
         if parent.stat().st_uid != uid or parent.stat().st_mode & 0o077:
             raise PermissionError("Audit parent must be private and owned by the account")
-        line = (json.dumps(record, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+        line = (json.dumps(standard(record, self.module), sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
         if len(line) > min(self.MAX_RECORD, self.MAX_BYTES):
             raise ValueError("Audit record exceeds retained-data budget")
         with self._lock:

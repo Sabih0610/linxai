@@ -1,0 +1,77 @@
+{
+  "target": "127.0.0.1:4444",
+  "block": {
+    "operation_id": "783caa6f-2927-4cb7-9b20-173fcdc93a39",
+    "status": "succeeded",
+    "reason": "All required postconditions verified",
+    "fingerprint": "10c5b553452aec3768c777ed61b051580ca6fb3a738de04ece7d35403e84cbcd",
+    "executed": true,
+    "verified": true,
+    "stdout": "{\"status\": \"ok\", \"result\": {\"schema\": 1, \"id\": \"023abc18-b16e-4e81-92e1-bf235c48b103\", \"version\": 1, \"uid\": 1000, \"address\": \"127.0.0.1\", \"port\": 4444, \"event_id\": \"32717326-7ea3-4e70-9da4-490d80811f9a\", \"expires_ns\": 1429058488232, \"expires_wall\": 1796637800.848665, \"state\": \"installed\", \"operation_id\": \"783caa6f-2927-4cb7-9b20-173fcdc93a39\", \"provenance\": {\"owner_uid\": 1000, \"config\": \"2c854dfe804395eafabd3fa44d5a198a7aa088389fa50aa0372afcc4f04414e3\", \"event_id\": \"32717326-7ea3-4e70-9da4-490d80811f9a\", \"event_subject\": \"b5097cc6ba8c9e9abb24181e2e7c52f712ae4b01470da5edd734d568fe5a7150\", \"kernel\": \"a1e2c1a34211858bf89c769e956a880b9e6877ec19c0ad3ec30180c9f165bfbd\", \"boot\": \"495ae436-6e7c-40b0-b5c7-69d70a5f51d6\", \"active\": 0, \"scope\": [\"127.0.0.1\", 4444]}, \"verification_origin\": \"native_kernel\", \"validation\": \"owner scope + qualified hook contract\"}}\n",
+    "stderr": "",
+    "recovery": "unsupported",
+    "audit_complete": true,
+    "restoration": null
+  },
+  "steps": {
+    "monitor is running and fresh before the attack": {
+      "ok": true,
+      "state": "ready",
+      "age_s": 0.2
+    },
+    "attacker reaches C2 before any response": {
+      "ok": true
+    },
+    "monitor raised an incident for the reverse shell": {
+      "ok": true,
+      "rule": "shell_network_connection",
+      "seconds": 0.33
+    },
+    "response proposed for exactly the evidenced target": {
+      "ok": true,
+      "origin": "evidence; model unavailable (TimeoutError)",
+      "duration": 120
+    },
+    "root broker installed and verified the kernel policy": {
+      "ok": true,
+      "status": "succeeded",
+      "reason": "All required postconditions verified",
+      "seconds_from_attack": 15.2
+    },
+    "attacker bash reverse shell retry is blocked": {
+      "ok": true,
+      "result": "EPERM (blocked)"
+    },
+    "attacker python retry is blocked": {
+      "ok": true,
+      "result": "EPERM (blocked)"
+    },
+    "adjacent port 4443 still connects (scope)": {
+      "ok": true,
+      "result": "connected"
+    },
+    "attacker v4mapped retry is blocked": {
+      "ok": true,
+      "result": "EPERM (blocked)"
+    },
+    "attacker mptcp retry is blocked": {
+      "ok": true,
+      "result": "EPERM (blocked)"
+    },
+    "attacker fastopen retry is blocked": {
+      "ok": true,
+      "result": "EPERM (blocked)"
+    },
+    "policy daemon restarted while the block is active": {
+      "ok": true
+    },
+    "block survives the policy daemon restart": {
+      "ok": true,
+      "result": "EPERM (blocked)"
+    },
+    "block expired by itself in the kernel; target reachable again": {
+      "ok": true,
+      "waited_s": 136.6
+    }
+  }
+}

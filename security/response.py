@@ -10,6 +10,7 @@ from .policy_daemon import PolicyClient
 
 DEFAULT_DURATION = 120          # seconds; the root config's max_duration still bounds it
 MODEL_BUDGET_S = 10            # the model only refines the duration, so it never delays containment
+PENDING_SCAN = 1000            # incidents read per tick: the monitor's whole retained set
 
 
 def block_request(event, model=None):
@@ -45,10 +46,13 @@ class Responses:
     def __init__(self, registry, jobs, model=None):
         self.registry, self.jobs, self.model = registry, jobs, model or OllamaPlanner()
 
-    def propose(self, incident):
+    def propose(self, incident, *, interactive=False):
+        """interactive=False (the default, used by the automatic worker) is restriction-only.
+        The owner's own "Preview bounded incident response" passes interactive=True, so the
+        broker may ask for OS authorization like any other confirmed operation."""
         request, origin = block_request(incident["evidence"], self.model)
         self.registry.prepare(request["action"],request["parameters"])
-        preview = self.jobs.preview(request,text=f"Scoped incident response for {incident['id']} ({origin})")
+        preview = self.jobs.preview(request,text=f"Scoped incident response for {incident['id']} ({origin})",interactive=interactive)
         return preview
 
 
@@ -68,13 +72,18 @@ class ResponseWorker:
         self.health = {"state":"ready"}
         store=self.store_factory()
         try:
-            for incident in reversed(store.list("incident",8)):
-                if incident.get("response_job"):
+            # Read every retained incident (the monitor keeps at most 1000) and act on the pending
+            # ones, oldest first. Only 8 were read before, and finished incidents were rewritten
+            # every second, so a burst of more than 8 left the older ones without a response.
+            for incident in reversed(store.list("incident",PENDING_SCAN)):
+                if incident.get("response")=="proposed" and incident.get("response_job"):
                     row=self.responses.jobs.store.get("job",incident["response_job"])
                     if row and row["state"]=="succeeded" and row.get("result",{}).get("verified"):
                         incident.update(state="contained",response="verified_scoped_containment",policy_id=row["request"]["parameters"]["policy_id"])
                     elif row and row["state"] in {"failed","unknown","review_required"}:
                         incident.update(state="escalated",response="review_required")
+                    else:
+                        continue  # still running: nothing changed, nothing written
                     store.put("incident",incident["id"],incident)
                     continue
                 if incident.get("response") not in {"none","retry_pending"} or incident["evidence"]["kind"]!="network_connect" or incident["evidence"].get("protocol")!="tcp":continue
@@ -90,6 +99,8 @@ class ResponseWorker:
                     attempts=incident.get("response_attempts",0)+1
                     incident.update(response_attempts=attempts,next_attempt=time.time()+min(60,2**attempts))
                     try:
+                        # interactive=False: if root refuses the automatic path, the broker must
+                        # refuse too, never fall back to a password or face prompt nobody asked for.
                         preview=self.responses.propose(incident)
                         self.responses.jobs.confirm(preview["id"],preview["digest"])
                         incident.update(response_job=preview["id"],response="proposed",state="response_proposed")

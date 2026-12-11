@@ -51,7 +51,10 @@ class ConflictTests(unittest.TestCase):
         result = run("service.start", firewall=True, ports={8080, 8081}, service="web.service", port_free=8080)
         codes = {f["code"] for f in result["findings"]}
         self.assertEqual(codes, {"firewall_enabled", "port_occupied"})
-        self.assertEqual([a["request"]["parameters"]["port_free"] for a in result["alternatives"]], [8082, 8083, 8084])
+        requests = [a["request"] for a in result["alternatives"]]
+        # Week 2 (requirement 19): with ufw on, the first alternative is the read-only firewall read for the port.
+        self.assertEqual(requests[0], {"action": "firewall.inspect", "parameters": {"port": 8080}})
+        self.assertEqual([r["parameters"]["port_free"] for r in requests[1:]], [8082, 8083, 8084])
         self.assertEqual(free_ports(65534, set(), 3), [65535])
 
     def test_clean_and_non_service_actions_approve(self):

@@ -11,7 +11,17 @@ from .registry import Privilege
 from .service import Approval
 
 READS = frozenset({"disk.usage", "memory.usage", "ports.listen", "service.status", "process.list", "resource.forecast",
-                   "path.inspect", "user.lookup", "iot.inspect", "device.config.read", "device.discover"})
+                   "path.inspect", "user.lookup", "iot.inspect", "device.config.read", "device.discover", "device.inspect", "firewall.inspect"})
+REMOTE_READS = frozenset({"disk.usage", "memory.usage", "ports.listen", "service.status"})
+
+
+def is_read(request):
+    """Read-only jobs can be cancelled and an unverified read is a failed read, not a change to review.
+    A remote.operation is a read when its nested typed action is one."""
+    if request["action"] in READS:
+        return True
+    parameters = request.get("parameters") or {}
+    return request["action"] == "remote.operation" and parameters.get("action") in REMOTE_READS
 TERMINAL = frozenset({"succeeded", "failed", "cancelled", "unknown", "review_required", "interrupted_before_dispatch"})
 # Never retired: work in flight and outcomes the owner still has to review.
 RETAINED = frozenset({"queued", "validating", "approved", "dispatching", "cancelling", "unknown", "review_required"})
@@ -59,7 +69,9 @@ class Jobs:
         row["updated"] = self.clock()
         self.store.put("job", row["id"], row)
 
-    def preview(self, request, *, text="", plan=None):
+    def preview(self, request, *, text="", plan=None, interactive=True):
+        """interactive=False (automatic response jobs) is restriction-only: the broker may then
+        use the root automatic policy or refuse, never an OS password or face prompt."""
         prepared = self.registry.prepare(request["action"], request["parameters"])
         request = json.loads(json.dumps(request, allow_nan=False))
         target = {"account_uid": self.uid, "workspace": self.registry.permitted_workspace}
@@ -74,6 +86,8 @@ class Jobs:
                "privilege": prepared.contract.privilege.value,
                "mandatory_checks": [r.identifier for r in prepared.mandatory_checks],
                "postconditions": [r.identifier for r in prepared.postconditions], "recovery": "unsupported"}
+        if interactive is False:
+            row["interactive"] = False
         row.update(self._security_context(prepared))
         if self.conflicts is not None:
             try:
@@ -84,6 +98,9 @@ class Jobs:
         now = self.clock()                 # without retention the 1000-record cap stopped all previews for good
         self.store.retire("job", lambda old: old.get("state") not in RETAINED
                           and not (old.get("state") == "preview" and old.get("expires", 0) > now))
+        # Progress tails are display-only; they were never retired and, once 1000 existed,
+        # every later progress write failed silently (analysis 6 Dec 2026, item 11).
+        self.store.retire("progress", lambda old: True)
         self.save(row)
         return row
 
@@ -131,7 +148,7 @@ class Jobs:
                 row["state"] = "cancelled"
                 self.save(row)
                 return row
-            if row["state"] in {"validating", "approved", "dispatching"} and row["request"]["action"] in READS and key in self.cancels:
+            if row["state"] in {"validating", "approved", "dispatching"} and is_read(row["request"]) and key in self.cancels:
                 self.cancels[key].set()
                 row["state"] = "cancelling"
                 self.save(row)
@@ -155,7 +172,10 @@ class Jobs:
                 row.update(state="dispatching", operation_id=key)
                 self.save(row)  # Durable intent before sending a privileged request.
                 dispatching = True
-                result = self.broker.run(row["request"], operation_id=key)
+                if row.get("interactive") is False:
+                    result = self.broker.run(row["request"], operation_id=key, interactive=False)
+                else:
+                    result = self.broker.run(row["request"], operation_id=key)
             else:
                 service = self.service_factory(event)
                 service_prepared = service.registry.prepare(row["request"]["action"], row["request"]["parameters"])
@@ -178,7 +198,7 @@ class Jobs:
             state = "succeeded" if result.status == "succeeded" else "failed"
             if result.executed is None:
                 state = "unknown"
-            elif result.executed and not result.verified and row["request"]["action"] not in READS:
+            elif result.executed and not result.verified and not is_read(row["request"]):
                 state = "review_required"
             elif event.is_set() and "Cancelled" in result.reason:
                 state = "cancelled"
@@ -210,6 +230,12 @@ class Jobs:
                         for required in prepared.postconditions if required.identifier != "exit_code"]
             observation = {"current_postconditions_match": all(o.ok for o in observed),
                            "checks": [asdict(o) for o in observed], "original_dispatch": "unknown"}
+        elif request["action"] == "remote.operation" and request["parameters"].get("action", "").startswith("service."):
+            # Agentless/remote service change that timed out: read the same unit on the same asset.
+            nested = json.loads(json.dumps(request["parameters"]["parameters"]))
+            result = service.run({"action": "remote.operation", "parameters": {"asset": request["parameters"]["asset"],
+                                  "action": "service.status", "parameters": {"service": nested["service"]}}})
+            observation = {"current_state": asdict(result), "original_dispatch": "unknown; this read does not prove the original execution"}
         else:
             raise ValueError("No validated read-only reconciliation for this action")
         row["reconciliation"] = observation

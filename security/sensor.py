@@ -18,7 +18,29 @@ from operations.store import Store
 from operations.supervised import SupervisedLinuxAdapter
 from .events import admit, normalize
 
-EVIDENCE_LIMIT = 2000   # root event evidence rows
+EVIDENCE_LIMIT = 2000   # root event evidence rows (exec, file and other kinds)
+# Response policies accept only network_connect evidence received in the last 120 s. Kept
+# apart from the much busier exec/file rows, so a build or compile burst cannot evict the
+# connection a manual or automatic block must cite (analysis 6 Dec 2026).
+NETWORK_EVIDENCE_LIMIT = 4000
+EVIDENCE_KINDS = {"event": EVIDENCE_LIMIT, "network_event": NETWORK_EVIDENCE_LIMIT}
+
+
+def evidence_kind(event):
+    return "network_event" if event.get("kind") == "network_connect" else "event"
+
+
+def stored_event(store, key):
+    """The root evidence row for an event id, wherever it is kept."""
+    return store.get("network_event", key) or store.get("event", key)
+
+
+def capture_stopped(thread, stop):
+    """True when the capture thread died while the sensor is meant to keep running.
+
+    The socket server keeps the process alive, so without this check systemd never saw a
+    failure and never restarted a sensor whose probes had stopped."""
+    return not stop.is_set() and not thread.is_alive()
 STALE_AFTER = 3.0       # seconds without a capture-loop iteration
 LOSS_WINDOW = 10.0      # seconds a capture loss keeps health degraded
 
@@ -71,8 +93,9 @@ class Buffer:
             return
         if self.store:
             try:
-                self.store.write_batch([("event", e["id"], e, False, EVIDENCE_LIMIT) for e in events],
-                                       prune={"event": max(0, EVIDENCE_LIMIT - len(events))})
+                kinds = [evidence_kind(e) for e in events]
+                self.store.write_batch([(kind, e["id"], e, False, EVIDENCE_KINDS[kind]) for kind, e in zip(kinds, events)],
+                                       prune={kind: max(0, EVIDENCE_KINDS[kind] - kinds.count(kind)) for kind in set(kinds)})
             except Exception:
                 # Root evidence persistence failed; live transport still delivers
                 # the events so detection continues, and health reports the loss.
@@ -135,8 +158,9 @@ def capture(buffer, stop):
 
 def _capture(buffer, stop):
     # Reuse existing probes/callback decoding; bypass the legacy unbounded log writer.
-    from ebpf.daemon import eBPFDaemon
-    incoming = queue.Queue(maxsize=1024)
+    from ebpf.daemon import DRAIN_INTERVAL_S, drain, eBPFDaemon
+    # The rings are drained every 50 ms, so one drain can deliver a burst; room for 8192 admitted events.
+    incoming = queue.Queue(maxsize=8192)
     class Collector(eBPFDaemon):
         def _write_event(self, event_type, payload):
             record = {"event_type": event_type, "payload": payload}
@@ -147,27 +171,35 @@ def _capture(buffer, stop):
                 incoming.put_nowait(record)
             except queue.Full:
                 buffer.loss("queue_dropped")
-        def _on_lost(self, cpu, lost=None):
-            buffer.loss("kernel_lost", cpu if lost is None else lost)
+        def _on_lost(self, lost):
+            buffer.loss("kernel_lost", lost)
     collector = Collector("/var/lib/linxai-sensor/unused.jsonl", filter_noise=False)
     probes = []
     try:
         for loader in (collector._load_execve, collector._load_connect, collector._load_openat):
             probes.append(loader())
-        buffer.status.update(state="ready", hooks=["execve", "connect", "openat"])
+        buffer.status.update(state="ready", hooks=["execve", "connect", "openat"], delivery="ringbuf-timed")
+        last_drops = 0.0
         while not stop.is_set():
-            for probe in probes: probe.perf_buffer_poll(timeout=50)
-            batch = []
-            for _ in range(256):
-                try: batch.append(incoming.get_nowait())
-                except queue.Empty: break
-            try:
-                buffer.publish_many(batch)
-            except Exception:
-                buffer.loss("invalid", len(batch))
-            finally:
-                for _ in batch: incoming.task_done()
+            drain(probes)
+            while True:
+                batch = []
+                for _ in range(256):
+                    try: batch.append(incoming.get_nowait())
+                    except queue.Empty: break
+                if not batch: break
+                try:
+                    buffer.publish_many(batch)
+                except Exception:
+                    buffer.loss("invalid", len(batch))
+                finally:
+                    for _ in batch: incoming.task_done()
+            if time.monotonic() - last_drops >= 1.0:
+                collector.account_drops(probes)
+                last_drops = time.monotonic()
             with buffer.lock: buffer.status["last_poll"] = buffer.clock()
+            stop.wait(DRAIN_INTERVAL_S)
+        collector.account_drops(probes)          # drops in the final second are reported too
     except BaseException as exc:
         buffer.status.update(state="unavailable", error=type(exc).__name__)
     finally:
@@ -212,6 +244,8 @@ def main():
         server.settimeout(0.25)
         try:
             while not stop.is_set():
+                if capture_stopped(thread, stop):
+                    raise RuntimeError("Capture thread stopped: " + str(buffer.status.get("error", "unknown")))
                 try: conn, _ = server.accept()
                 except socket.timeout: continue
                 with conn:
@@ -225,7 +259,7 @@ def main():
                         if request.get("method") == "poll" and set(request) == {"version", "method", "cursor", "epoch"}:
                             result = buffer.poll(request["cursor"], request["epoch"])
                         elif request.get("method") == "event" and set(request) == {"version", "method", "id"}:
-                            result = {"event": state.get("event", ipc.request_id(request["id"]))}
+                            result = {"event": stored_event(state, ipc.request_id(request["id"]))}
                         else: raise ValueError("Unsupported sensor request")
                         ipc.send(conn, result)
                     except Exception:

@@ -37,14 +37,14 @@ class RegistryContractTests(OfflineRegistryTest):
     def test_all_actions_have_bounded_complete_contracts(self):
         requests = {
             "auth.face.enroll":{}, "auth.face.revoke":{},
-            "environment.python":{"path":"project"},"project.scaffold":{"path":"project"},"project.node":{"path":"project"},"project.go":{"path":"project"},"project.cpp":{"path":"project"},"project.docker":{"path":"project"},"path.inspect":{"path":"/etc"},"user.lookup":{"user":"root"},
+            "environment.python":{"path":"project"},"project.scaffold":{"path":"project"},"project.node":{"path":"project"},"project.go":{"path":"project"},"project.cpp":{"path":"project"},"project.docker":{"path":"project"},"project.mern":{"path":"project"},"project.repository":{"path":"project"},"project.deploy":{"path":"project"},"path.inspect":{"path":"/etc"},"user.lookup":{"user":"root"},
             "device.initialize":{"asset":"switch"},"device.inspect":{"asset":"switch"},
             "device.interface.set":{"asset":"switch","interface":"port1","enabled":True,"expected_revision":"0"*64,"transaction_id":"00000000-0000-4000-8000-000000000003"},
             "device.interface.restore":{"asset":"switch","expected_revision":"0"*64,"transaction_id":"00000000-0000-4000-8000-000000000003"},
             "remote.operation":{"asset":"lab","action":"memory.usage","parameters":{}},
             "response.network.block": {"policy_id": "00000000-0000-4000-8000-000000000001", "event_id": "00000000-0000-4000-8000-000000000002", "address": "127.0.0.1", "port": 4444, "duration": 60},
             "response.policy.revoke": {"policy_id": "00000000-0000-4000-8000-000000000001"},
-            "disk.usage": {}, "memory.usage": {}, "ports.listen": {},
+            "disk.usage": {}, "memory.usage": {}, "ports.listen": {}, "firewall.inspect": {"port": 443},
             "service.status": {"service": "nginx"},
             "process.list": {}, "process.priority.lower": {"pid": 4321, "start_ticks": 99, "nice": 10},
             "process.priority.restore": {"pid": 4321, "start_ticks": 99, "nice": 0}, "resource.forecast": {},
@@ -74,7 +74,9 @@ class RegistryContractTests(OfflineRegistryTest):
                 prepared = self.registry.prepare(identifier, parameters)
                 self.assertIsInstance(prepared.parameters, prepared.contract.parameter_type)
                 self.assertGreater(prepared.contract.timeout_s, 0)
-                self.assertLessEqual(prepared.contract.timeout_s, 30)
+                # remote.operation runs ssh plus a confirming read on another host inside one
+                # 95 s worker budget (6 Dec 2026); the supervisor itself caps every run at 120 s.
+                self.assertLessEqual(prepared.contract.timeout_s, 100 if identifier == "remote.operation" else 30)
                 self.assertEqual(prepared.contract.recovery_supported, identifier in {"device.interface.set", "process.priority.lower", "iot.point.set", "device.config.set"})
                 self.assertFalse(prepared.execution_supported)
                 self.assertIsInstance(prepared.argv, tuple)

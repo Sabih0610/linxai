@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -70,6 +71,65 @@ class NativeWorkflowTests(unittest.TestCase):
             self.assertFalse(blocked.executed);self.assertEqual(target.read_text(),'owner edit')
         compose=(self.workspace/'box/compose.yaml').read_text()
         self.assertIn('"127.0.0.1:8000:8000"',compose)                    # published on loopback only
+    def test_real_repository_and_deploy_recipes_join_a_project(self):
+        # D6 week 5: repository files and a systemd user unit added to a managed Docker project.
+        self.assertEqual(self.action('project.docker',{'path':'app'}).status,'succeeded')
+        for action in ('project.repository','project.deploy'):
+            first=self.action(action,{'path':'app'})
+            self.assertEqual(first.status,'succeeded',(action,first))
+            self.assertTrue(first.verified)
+            self.assertEqual(self.action(action,{'path':'app'}).status,'succeeded',action)      # idempotent
+        project=self.workspace/'app'
+        ci=project/'.github/workflows/ci.yml'
+        self.assertEqual(ci.stat().st_mode&0o777,0o600)
+        self.assertEqual((project/'.github').stat().st_mode&0o777,0o700)
+        unit=(project/'deploy/linxai-app.service').read_text()
+        self.assertIn(f'WorkingDirectory={project}\n',unit)                     # absolute project path filled in
+        self.assertNotIn('@PROJECT@',unit)
+        self.assertTrue((project/'compose.yaml').exists())                      # the Docker recipe is untouched
+        (project/'deploy/linxai-app.service').write_text(unit+'ExecStartPost=/bin/true\n')
+        blocked=self.action('project.deploy',{'path':'app'})
+        self.assertEqual(blocked.status,'validation_failed');self.assertFalse(blocked.executed)
+        spaced=self.action('project.deploy',{'path':'my app'})
+        self.assertNotEqual(spaced.status,'succeeded')
+        self.assertFalse((self.workspace/'my app'/'deploy').exists())
+    def test_real_mern_project_creates_private_folders_and_preserves_nested_edits(self):
+        # 6 Dec 2026: the first recipe with subfolders (server/, client/, client/src/).
+        first=self.action('project.mern',{'path':'shop'})
+        self.assertEqual(first.status,'succeeded',first)
+        project=self.workspace/'shop'
+        for folder in ('server','client','client/src'):
+            info=(project/folder).lstat()
+            self.assertTrue(stat.S_ISDIR(info.st_mode),folder);self.assertEqual(info.st_mode&0o777,0o700,folder)
+        app=project/'client/src/App.jsx'
+        self.assertEqual(app.stat().st_mode&0o777,0o600)
+        self.assertIn('"127.0.0.1:27017:27017"',(project/'compose.yaml').read_text())     # MongoDB on loopback only
+        self.assertIn('"127.0.0.1"',(project/'server/index.js').read_text())
+        self.assertEqual(json.loads((project/'server/package.json').read_text())['scripts']['test'],'node --test')
+        self.assertTrue((project/'.linxai-mern.json').is_file())
+        self.assertEqual(self.action('project.mern',{'path':'shop'}).status,'succeeded')
+        for node in ('/usr/bin/node','/usr/local/bin/node'):
+            if Path(node).is_file():
+                for source in ('server/app.js','server/index.js','server/app.test.js','client/vite.config.js'):
+                    check=subprocess.run([node,'--check',str(project/source)],capture_output=True,text=True,timeout=10)
+                    self.assertEqual(check.returncode,0,(source,check.stderr))
+                break
+        app.write_text('owner edit')                                        # nested owner edit is never overwritten
+        blocked=self.action('project.mern',{'path':'shop'})
+        self.assertEqual(blocked.status,'validation_failed',blocked)
+        self.assertFalse(blocked.executed);self.assertEqual(app.read_text(),'owner edit')
+    def test_mern_refuses_symlinked_or_unsafe_subfolders(self):
+        outside=self.root/'outside';outside.mkdir(mode=0o700)
+        linked=self.workspace/'linked';linked.mkdir(mode=0o700)
+        (linked/'server').symlink_to(outside,target_is_directory=True)
+        blocked=self.action('project.mern',{'path':'linked'})
+        self.assertEqual(blocked.status,'validation_failed',blocked)
+        self.assertFalse(blocked.executed);self.assertEqual(list(outside.iterdir()),[])
+        shared=self.workspace/'shared';shared.mkdir(mode=0o700);(shared/'client').mkdir()
+        os.chmod(shared/'client',0o777)                                     # group/world-writable subfolder
+        blocked=self.action('project.mern',{'path':'shared'})
+        self.assertEqual(blocked.status,'validation_failed',blocked)
+        self.assertFalse(blocked.executed);self.assertEqual(list((shared/'client').iterdir()),[])
     def test_development_device_diff_apply_verified_restore_and_replay_denial(self):
         self.assertEqual(self.action('device.initialize',{'asset':'switch'}).status,'succeeded')
         inspected=self.action('device.inspect',{'asset':'switch'});revision=json.loads(inspected.stdout)['revision']

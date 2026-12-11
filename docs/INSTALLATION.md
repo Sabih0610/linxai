@@ -33,7 +33,15 @@ separate in DEVELOPMENT_ENVIRONMENT.md; routine installation selects none.
 
 Runtime system tools are **OS supplied**, not pip dependencies: /usr/bin/df
 (coreutils), /usr/bin/free (procps), /usr/bin/ss (iproute2), /usr/bin/systemctl
-(systemd), and /usr/bin/python3 for the fixed isolated file-creation worker.
+(systemd), and /usr/bin/python3. /usr/bin/python3 is not only for file creation.
+Each fixed local worker program runs as `/usr/bin/python3 -I -c PROGRAM ...`. The
+root broker runs all of its worker programs this way: face enrollment/revocation,
+response block/revoke, firewall inspection and process priority restore. Broker
+service start/stop/restart call /usr/bin/systemctl directly. Unprivileged
+workers use the same interpreter: file/directory creation, the project, device,
+IoT and agentless remote workflow worker, and the resource worker (process list,
+path, user, forecast and priority lowering). The typed SSH peer route calls
+/usr/bin/ssh directly.
 Linux procfs and a running systemd manager plus a loaded fixture service are
 needed for their respective actions. Service status does not require a service
 to be active. Exact OS package versions belong in the lab capability record.
@@ -112,6 +120,39 @@ no automatic in-place upgrade or rollback; remove/reinstall a reviewed candidate
 Historical /opt/linxai deployments need a separate reviewed migration; the new
 uninstaller never disables their services or edits PAM.
 
+## Root components (broker, sensor, policy, face)
+
+The application above never needs root. The protected components do, and install with
+`scripts/install_system.py` (requirements 63–65). Build the trusted archive as the owner from a
+reviewed checkout, then install it with the OS Python in isolated mode:
+
+```sh
+python3 -I scripts/package_trusted.py linxai-trusted.tar
+sudo /usr/bin/python3 -I scripts/install_system.py install --trusted linxai-trusted.tar     --block-target 127.0.0.1:4444 --components broker,sensor,policy [--service web.service] [--enable]
+sudo /usr/bin/python3 -I scripts/install_system.py status
+sudo /usr/bin/python3 -I scripts/install_system.py uninstall [--purge] [--keep-config]
+```
+
+- Components: `broker` (polkit-backed service mechanism), `sensor` (BCC capture), `policy`
+  (response policies and the BPF LSM enforcer) and `face` (camera provider; face as the primary
+  method stays off). Dependencies are added automatically; a later `install --components face`
+  keeps what is already installed.
+- Every archive file is checked against its manifest before anything changes. The trusted code
+  goes to `/usr/lib/linxai-trusted` root-owned and read-only, swapped in whole.
+- `/etc/linxai/*.json` is written only when absent and never overwritten; automatic response
+  (`auto_enabled`) is written as false. `--block-target` lists the only addresses the policy may
+  block; `--service` lists the only units the broker may start, stop or restart.
+- Units start in dependency order. They start at boot only with `--enable`.
+- Nothing is installed from the network. A missing prerequisite (polkit, `python3-bpfcc`, kernel
+  headers, OpenCV contrib for face) stops the install and names the package to add; `bpf`
+  missing from the active LSM list is a warning, because the policy daemon then refuses blocks.
+- The installer records what it installed in `/var/lib/linxai-install/installed.json` and logs to
+  `install.jsonl` there. Uninstall removes exactly the recorded files and the config it created;
+  `--purge` also deletes the components' state in `/var/lib`.
+- `scripts/lab/vm/deploy.sh` stays the lab-VM path (it adds a test fixture service and the
+  source tree for the acceptance runners). Status: offline tests under a fake root only; not
+  yet run on the VM.
+
 ## Reproduce lab evidence
 
 ```sh
@@ -147,8 +188,11 @@ this explicit lab step on hosted Ubuntu; a new run is pending publication.
 
 ## Sensor and future integration boundary
 
-App package data includes ebpf/probes/*.c and executor/pam source; inclusion is not
-permission to load it. The BCC sensor uses its OS /usr/bin/python3 and distro
+App package data includes ebpf/probes/*.c and security/*.c; inclusion is not
+permission to load it. The June executor/pam module was removed on 6 December 2026 (it
+trusted a world-writable /tmp socket for sudo); a host that ran its install_pam.sh still has
+`auth sufficient pam_linxai_face.so` in /etc/pam.d/sudo and must restore the backup at
+/etc/pam.d/sudo.linxai_backup or delete that line. The BCC sensor uses its OS /usr/bin/python3 and distro
 bindings separately (requirements/sensor-os.json), never PyPI bcc or an app venv
 with system-site-packages. Historical systemd units are documented here as templates and
 are not installed/enabled. Their /opt paths, hard-coded ubuntu identity and model

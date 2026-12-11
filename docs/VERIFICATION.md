@@ -257,8 +257,14 @@ post-dispatch storage-failure regression. Deployment tar built, never installed.
 See APPLICATION.md. Existing fast paths/schema/adapt_plan now drive the agent and
 desktop through preview/confirmation and durable jobs. Strict ordinary-user IPC,
 exact target/digest binding, bounded admission/output, cancellation and unknown
-crash recovery are implemented. Privileged work only uses the Gate B broker; no
-raw-shell fallback is reachable from this installed route. Original requirements
+crash recovery are implemented. Privileged work on this host only uses the Gate B
+broker; no raw-shell fallback is reachable from this installed route. Exception
+(later agentless workflows, see AGENTLESS.md and operations/_agentless_program.py):
+agentless system `service.*` actions (start/stop/restart) run on the target over SSH
+with the target's own `sudo -n`. That is non-interactive: they fail if the target
+needs a password, and LINxAI never sees or types one. User-scope services use
+`systemctl --user` without sudo. Locally these actions are unprivileged
+(`remote.operation`) and do not use the broker. Original requirements
 1–9, 15–26, 58–62 and 63–70 advance partially. Other original IDs remain required.
 Actual Windows suite: 144 run, 141 passed, 3 skipped (1.906 s). Native WSL: 168
 run, 160 passed, 8 skipped (20.292 s), including real agent IPC/execution, client
@@ -566,10 +572,12 @@ failed. PASS. Evidence: `restore/restore-acceptance.json`.
 Detection (38, 39): new model-free rules `shell_network_connection` (shell or raw
 network tool opening an outbound TCP connection), `attack_tool_execution` and a
 wider backdoor-port list. `scripts/accept_detection.py` on the real kernel with the
-deployed sensor and monitor: bash `/dev/tcp` reverse-shell shape 0.32 s, `nc` 0.23 s,
-port 31337 0.26 s, `nmap`-named exec 0.55 s — all with `kernel_start_identity`;
+deployed sensor and monitor: bash `/dev/tcp` reverse-shell shape 0.63 s, `nc` 0.54 s,
+port 31337 0.57 s, `nmap`-named exec 0.55 s — all with `kernel_start_identity`;
 benign controls (curl, python connect, `bash -c true`, ls) raised no incident.
-PASS (`detection-network.json`). A first run reported the fixture's own incident as
+PASS (`detection-network.json`; the later lineage run gave 0.28, 0.33, 0.37 and 0.38 s,
+`detection-lineage.json`). Corrected 7 Dec 2026: this paragraph had listed 0.32/0.23/0.26 s,
+which no saved run contains. A first run reported the fixture's own incident as
 a false alarm because the control window overlapped it by its 1 s slack; the window
 was fixed, not the rule. The monitor was restarted once (≈10 s) during the 24 h soak
 to load the new rules.
@@ -650,3 +658,85 @@ sockets created by the qualification itself. Exit code 0.
 - 29 (custom PAM) is intentionally not migrated: authentication decisions stay
   with polkit and the root broker; changing system PAM stacks on the target is
   outside the safety model. 27/28 and 10–12 still need a camera/microphone.
+
+## Lab session — VM and WSL, 7–8 December 2026
+
+Unless stated otherwise, runs were on the lab VM: Ubuntu, kernel 6.8.0-155-generic,
+2 vCPU. Lab notes from this session (SSH and user services, WSL idle shutdown, VM clock,
+upgrade in place) are in `docs/VM_LAB.md` section 10. VM timestamps before about
+16:12 UTC on 7 Dec are about 6 h slow.
+
+**Test groups.**
+
+- Offline suite, Windows: 420 run, 0 failures, 25 skipped; 424 run, 0 failures, 26 skipped
+  after the SQA fixes (8 Dec); 429 run, 0 failures, 26 skipped after the desktop coverage
+  additions (10 Dec, `docs/SQA_TEST_REPORT_2026-12-07.md` section 3.4); 430 run, 0 failures,
+  27 skipped after SQA-16. VM on 10 Dec: offline 430 run, 0 failures, 7 skipped; desktop Qt and
+  render tests 25 run, 0 failures; live desktop session D01–D26 26/26
+  (`docs/evidence/sqa-2026-12-07/desktop-20261210/`).
+- Offline suite, VM: 422 run, 0 failures, 7 skipped.
+- Unprivileged Linux group (`scripts/test.py linux`), VM: 31 run, 0 failures. The two
+  November failures (console launcher absent, remote peer interpreter) did not recur.
+
+**New opt-in runners.**
+
+| Runner | Opt-in | What it proves | Result |
+| --- | --- | --- | --- |
+| `LINXAI_TEST_DESKTOP=1 QT_QPA_PLATFORM=offscreen .venv/bin/python -B scripts/sqa_desktop_session.py --out <dir>` | `LINXAI_TEST_DESKTOP=1` | Drives the real desktop window against the running agent through cases D01–D18. Saves a PNG per case and `sqa-desktop.json` | 18/18 after fixes |
+| `LINXAI_TEST_RECIPES=1 python3 -B scripts/validate_mern_live.py --out mern-live.json` (in WSL with Docker) | `LINXAI_TEST_RECIPES=1` | Generates the MERN project, starts MongoDB, runs the server tests and the real API, builds the client | 10/10 |
+
+The desktop run is offscreen Qt against the real agent. It is not a physical-display or
+hardware test.
+
+**eBPF in-kernel cost (44).** Command:
+`sudo LINXAI_TEST_KERNEL=1 python3 -I -B scripts/bench_ebpf_kernel.py`. It measures a
+30 s idle window and a 30 s workload window and reports the probes' in-kernel time as a
+share of total CPU capacity. Target: ≤ 2 %.
+
+| Sensor | Idle | Workload | Target |
+| --- | --- | --- | --- |
+| Before: perf buffer, wakeup per event | 0.0751 % | 8.8769 % | FAIL |
+| After: BPF ring buffers, `BPF_RB_NO_WAKEUP`, drained every 50 ms | 0.0036 % | 0.1607 % | within target |
+
+Per-invocation cost under workload:
+
+| Program | Before | After |
+| --- | --- | --- |
+| `trace_execve` | 190 249.9 ns | 2 227.6 ns |
+| `trace_connect` | 174 744.2 ns | 1 941.6 ns |
+| `openat` tracepoint | 78 955.3 ns | 1 976.2 ns |
+
+Events dropped because the ring is full are counted in a per-CPU counter and reported as
+`kernel_lost`. During the burst workload `kernel_lost` was 20. The November figure
+(0.93 % of one vCPU) was the user-space sensor process only; this benchmark measures the
+in-kernel part that the November run did not separate.
+
+**Detection after the ring-buffer change.** Command:
+`LINXAI_TEST_KERNEL=1 .venv/bin/python -B scripts/accept_detection.py`. Three runs, each
+4/4 fixtures detected and 0 false alarms. The first run came directly after the burst
+benchmark, while the monitor was still draining the backlog: latency 0.53–1.64 s. Two
+runs on a quiet system: 0.20–0.77 s. November baseline: 0.28–0.63 s.
+
+**Other lab acceptance results, 7 Dec 2026.**
+
+- Gate E kernel qualification: 11 cases pass. It passed again at boot after
+  `scripts/install_system.py ... --enable` and a reboot.
+- Broker acceptance (`accept_broker.py`, console): PASS.
+- Restore acceptance (`accept_restore.py`, console): PASS.
+- Red-team block (`redteam_block.py`, console): 14/14. Detection 0.33 s, block 15.2 s.
+  The model timed out and the evidence fallback was used. This run used the sensor
+  before the ring-buffer change.
+- Windows agentless (`accept_windows_agentless.py`): 9/9.
+- Multi-host: 10/10 sequential (33.3 s wall) and 10/10 concurrent (14.7 s).
+- NETCONF (WSL, SR Linux): 11/11.
+- Live MERN (WSL, Docker): 10/10.
+- Health: automatic polling and Check-now both ran; the `winpc` asset raised a warning at
+  88 % memory.
+
+**Limits.**
+
+- The 2-vCPU VM runs under nested virtualization (VirtualBox on Hyper-V). Absolute
+  timings are not representative of bare metal.
+- The local model on this VM times out on the model route (`docs/VM_LAB.md` section 10).
+- PENDING, not passed: the red-team block re-run on the ring-buffer sensor; hardware voice
+  and face trials; the 24 h soak; the installer uninstall test.

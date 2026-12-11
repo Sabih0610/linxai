@@ -43,6 +43,7 @@ RULES:
 - NEVER emit placeholder commands; every command must be a real executable shell command.
 - kernel version → kernel_info
 - list ports → port_list
+- is port N blocked / firewall rules for port N → firewall_list, port=N
 - question asking what is running on a specific port → port_check, use the actual port in "port" and command="ss -tlnp \"sport = :<port>\""
 - firewall rules → firewall_list
 - dns lookup → dns_lookup

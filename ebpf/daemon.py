@@ -6,8 +6,7 @@
 #   - connect kprobe → every outbound network connection
 #   - openat tracepoint → every file access
 #
-# Events flow: kernel → BPF perf buffer → Python consumer → audit log
-# CPU overhead: <2% at 1000 syscalls/second
+# Events flow: kernel → BPF ring buffer (no per-event wakeup) → timed drain → audit log
 # Requires: root, kernel 5.15+, BCC installed
 #
 # Run: sudo python3 ebpf/daemon.py
@@ -65,9 +64,23 @@ NOISE_PROCESSES = {
 # Extensions to always skip in openat — shared libraries, not interesting
 NOISE_EXTENSIONS = (".so", ".so.1", ".so.2", ".cache", ".conf")
 
-# Yield briefly after draining perf buffers so Ollama inference keeps CPU time
-# during event bursts.
-POLL_YIELD_S = 0.005
+# Events reach user space through BPF ring buffers submitted without a per-event wakeup
+# (SQA 7 Dec 2026, requirement 44: perf-buffer wakeups cost ~147 us per event in the lab VM;
+# a no-wakeup ring-buffer submit cost 308 ns). The reader drains every ring on this timer,
+# so detection waits at most one interval longer.
+DRAIN_INTERVAL_S = 0.05
+
+
+def drain(probes):
+    """Consume every pending event from each loaded probe's ring buffer, without blocking."""
+    for bpf in probes:
+        bpf.ring_buffer_consume()
+
+
+def dropped_count(bpf) -> int:
+    """Events the probe could not submit because its ring was full (summed over CPUs)."""
+    counts = bpf[bpf.linxai_drop_table]
+    return int(counts.sum(counts.Key(0)).value)
 
 
 def _now() -> str:
@@ -130,6 +143,7 @@ class eBPFDaemon:
         self._lock          = threading.Lock()
         self._event_count   = {"execve": 0, "connect": 0, "openat": 0}
         self._lost_samples  = 0
+        self._dropped_seen  = 0
 
         os.makedirs(os.path.dirname(self.log_path), exist_ok=True)
 
@@ -168,7 +182,15 @@ class eBPFDaemon:
     # ── BPF program loaders ───────────────────────────────────────────────────
 
     def _on_lost(self, lost: int):
-        self._lost_samples += int(cpu if lost is None else lost)
+        self._lost_samples += int(lost)
+
+    def account_drops(self, probes):
+        """Report ring-full drops since the last call as kernel loss (never silently)."""
+        total = sum(dropped_count(bpf) for bpf in probes)
+        delta, self._dropped_seen = total - self._dropped_seen, total
+        if delta > 0:
+            self._on_lost(delta)
+        return delta
 
     def _load_execve(self):
         """Load execve kprobe BPF program."""
@@ -193,11 +215,8 @@ class eBPFDaemon:
             self._event_count["execve"] += 1
             self._write_event("process_exec", payload)
 
-        bpf["execve_events"].open_perf_buffer(
-            handle_execve,
-            page_cnt=64,
-            lost_cb=self._on_lost,
-        )
+        bpf["execve_events"].open_ring_buffer(handle_execve)
+        bpf.linxai_drop_table = "execve_dropped"
         logger.info("eBPF execve kprobe loaded")
         return bpf
 
@@ -240,11 +259,8 @@ class eBPFDaemon:
             self._event_count["connect"] += 1
             self._write_event("network_connect", payload)
 
-        bpf["connect_events"].open_perf_buffer(
-            handle_connect,
-            page_cnt=64,
-            lost_cb=self._on_lost,
-        )
+        bpf["connect_events"].open_ring_buffer(handle_connect)
+        bpf.linxai_drop_table = "connect_dropped"
         logger.info("eBPF connect kprobe loaded")
         return bpf
 
@@ -286,18 +302,15 @@ class eBPFDaemon:
             self._event_count["openat"] += 1
             self._write_event("file_open", payload)
 
-        bpf["openat_events"].open_perf_buffer(
-            handle_openat,
-            page_cnt=128,
-            lost_cb=self._on_lost,
-        )
+        bpf["openat_events"].open_ring_buffer(handle_openat)
+        bpf.linxai_drop_table = "openat_dropped"
         logger.info("eBPF openat tracepoint loaded")
         return bpf
 
     # ── Main loop ─────────────────────────────────────────────────────────────
 
     def _run(self):
-        """Main polling loop — drains all perf buffers continuously."""
+        """Main loop: drains every ring buffer on a fixed timer."""
         logger.info("eBPF daemon running — execve, connect, openat")
         logger.info(f"eBPF writing to: {self.log_path}")
 
@@ -305,12 +318,9 @@ class eBPFDaemon:
 
         while self.running:
             try:
-                if self._bpf_execve:
-                    self._bpf_execve.perf_buffer_poll(timeout=50)
-                if self._bpf_connect:
-                    self._bpf_connect.perf_buffer_poll(timeout=50)
-                if self._bpf_openat:
-                    self._bpf_openat.perf_buffer_poll(timeout=50)
+                probes = [b for b in (self._bpf_execve, self._bpf_connect, self._bpf_openat) if b]
+                drain(probes)
+                self.account_drops(probes)
 
                 now = time.time()
                 if now - last_stats >= 30:
@@ -324,7 +334,7 @@ class eBPFDaemon:
                     )
                     last_stats = now
 
-                time.sleep(POLL_YIELD_S)
+                time.sleep(DRAIN_INTERVAL_S)
 
             except Exception as e:
                 if self.running:

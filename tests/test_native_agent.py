@@ -1,4 +1,5 @@
 """Native authenticated agent, actual operations and durable restart; no model/GUI."""
+import json
 import os
 from pathlib import Path
 import socket
@@ -74,3 +75,31 @@ class NativeAgentTests(unittest.TestCase):
             self.agent.handle(self.agent.uid + 1, {"version": 1, "method": "jobs"})
         with self.assertRaises(ValueError):
             self.client.call("preview", text="memory usage", authenticated=True)
+        with self.assertRaises(ValueError):        # "source" labels voice only; nothing else is accepted
+            self.client.call("preview", text="memory usage", source="web")
+
+    def ledger(self):
+        import json
+        path = self.state / "operations.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_agent_audits_start_voice_and_stop_with_standard_fields(self):
+        # Requirement 59 (standard fields) and SRS FR-10 (voice, startup and shutdown records).
+        preview = self.client.call("preview", text="show memory usage", source="voice")
+        self.assertEqual(preview["state"], "preview")
+        self.stop.set(); self.thread.join(timeout=4)
+        records = self.ledger()
+        events = [(r["event_type"], r["status"]) for r in records]
+        self.assertIn(("agent", "started"), events)
+        self.assertIn(("voice", "transcribed"), events)
+        self.assertEqual(events[-1], ("agent", "stopped"))
+        voice = next(r for r in records if r["event_type"] == "voice")
+        self.assertEqual(voice["details"], {"characters": 17, "words": 3})
+        self.assertNotIn("memory", json.dumps(voice))           # the transcript is not copied into the ledger
+        for record in records:
+            for field in ("timestamp", "session_id", "host", "module", "event_type", "level", "details"):
+                self.assertIn(field, record)
+            # The opt-in priority policy (D3) writes its own records to the same ledger.
+            expected = next((m for m in ("priority", "health") if str(record["event_type"]).startswith(m)), "operations")
+            self.assertEqual(record["module"], expected, record["event_type"])
+            self.assertEqual(record["session_id"], records[0]["session_id"])

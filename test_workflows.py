@@ -4,13 +4,42 @@ import unittest
 from unittest.mock import Mock
 from uuid import uuid4
 from ai.local_planner import Planner
-from operations.registry import ActionRegistry
+from operations.registry import ActionRegistry, UnsupportedAction
 
 
 def configured_assets(path='/srv/work/switch.json'):
     return {'switch':{'platform':'development_file','path':path,'ports':['port1','Ethernet1/1']},
             'lab':{'platform':'linux_ssh','host':'example.invalid','username':'owner','port':22,'expected_uid':1000,
                    'python':'/home/owner/.local/share/linxai/venv/bin/python','key_path':'/home/owner/.ssh/key','known_hosts':'/home/owner/.ssh/known_hosts'}}
+
+
+def recipe_table():
+    """The fixed RECIPES literal from the worker program, without running the worker."""
+    from operations._workflow_program import WORKFLOW_PROGRAM
+    start=WORKFLOW_PROGRAM.index('RECIPES={')+len('RECIPES=')
+    end=WORKFLOW_PROGRAM.index('\nif action in RECIPES:')
+    return eval(WORKFLOW_PROGRAM[start:end],{})
+
+
+class RecipeTableTests(unittest.TestCase):
+    def test_repository_recipe_can_join_any_project_recipe(self):
+        table=recipe_table()
+        own=set(table['project.repository'][4])
+        for action,(_,_,_,_,templates) in table.items():
+            if action!='project.repository':self.assertFalse(own&set(templates),action)   # no file another recipe writes
+        ci=table['project.repository'][4]['.github/workflows/ci.yml'].decode()
+        self.assertIn('permissions:\n  contents: read',ci)                  # least-privilege token
+        self.assertIn('persist-credentials: false',ci)
+        self.assertNotIn('secrets.',ci)
+        markers=[entry[2] for entry in table.values()]
+        self.assertEqual(len(markers),len(set(markers)))
+
+    def test_deploy_unit_is_a_user_unit_bound_to_the_project(self):
+        unit=recipe_table()['project.deploy'][4]['deploy/linxai-app.service'].decode()
+        self.assertIn('WorkingDirectory=@PROJECT@\n',unit)
+        self.assertIn('WantedBy=default.target',unit)                         # user scope, not multi-user.target
+        self.assertIn('NoNewPrivileges=yes',unit)
+        self.assertNotIn('User=',unit); self.assertNotIn('sudo',unit)
 
 
 class WorkflowTests(unittest.TestCase):
@@ -30,7 +59,26 @@ class WorkflowTests(unittest.TestCase):
                             ('make a container service in svc','project.docker')):
             request,plan=planner.propose(text)
             self.assertEqual(request,{'action':action,'parameters':{'path':'svc'}},text)
-        for action in ('project.go','project.cpp','project.docker'):
+        # MERN recipe (6 Dec 2026), also deterministic.
+        for text in ('create a mern project in shop','set up a mern stack app in shop','scaffold a MERN application in shop'):
+            request,plan=planner.propose(text)
+            self.assertEqual(request,{'action':'project.mern','parameters':{'path':'shop'}},text)
+            self.assertEqual(plan['stack'],'mern',text)
+        # Repository and deployment recipes (D6, week 5), deterministic too.
+        for text,action in (('create a repository in svc','project.repository'),('set up a git repo in svc','project.repository'),
+                            ('add ci to svc','project.repository'),('add a ci pipeline to svc','project.repository'),
+                            ('add repository files to svc','project.repository'),
+                            ('create a deployment for svc','project.deploy'),('add a systemd user unit to svc','project.deploy'),
+                            ('set up deployment files in svc','project.deploy'),('deploy svc as a user service','project.deploy')):
+            request,plan=planner.propose(text)
+            self.assertEqual(request,{'action':action,'parameters':{'path':'svc'}},text)
+            self.assertEqual(plan['stack'],action.split('.')[1],text)
+        for text in ('add a printer','create file report.txt','deploy svc','add files to svc','make a deployment',
+                     'create a repository in svc and restart ssh','add ci to svc; reboot'):
+            try:found=planner.deterministic(text)
+            except UnsupportedAction:continue                # refused outright (shell chaining, SQA 7 Dec 2026)
+            self.assertFalse(found and found[0]['action'] in {'project.repository','project.deploy'},text)
+        for action in ('project.go','project.cpp','project.docker','project.mern','project.repository','project.deploy'):
             for bad in ('../escape','/etc/x'):
                 with self.assertRaises(ValueError,msg=(action,bad)):self.registry.prepare(action,{'path':bad})
         request,_=planner.propose('on lab show memory usage')
@@ -116,6 +164,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(json.loads(prepared.parameters.parameters_json),{'service':'Spooler.service'})
         self.assertIn('-EncodedCommand',prepared.argv[3]); self.assertIn("windows_agentless",prepared.argv[3])
         compile(prepared.argv[3],'workflow','exec')
+        # 6 Dec 2026: the registry turns 'winrm' into 'winrm.service', so the Windows names in the
+        # critical list never matched and WinRM/RDP/RPC/firewall could be stopped remotely.
+        for service in ('winrm','WinRM','TermService','RpcSs','LanmanServer','EventLog','MpsSvc','sshd','winrm.service'):
+            for action in ('service.stop','service.restart','service.start'):
+                with self.assertRaises(ValueError,msg=(service,action)):
+                    registry.prepare('remote.operation',{'asset':'win','action':action,'parameters':{'service':service}})
+        registry.prepare('remote.operation',{'asset':'win','action':'service.status','parameters':{'service':'WinRM'}})
+        # The owner-approved list may name services with or without the .service suffix.
+        listed=ActionRegistry('/srv/work',actor_uid=1000,assets_json=json.dumps({'win':dict(asset,services=['Spooler'])}))
+        listed.prepare('remote.operation',{'asset':'win','action':'service.restart','parameters':{'service':'Spooler'}})
+        with self.assertRaises(ValueError):
+            listed.prepare('remote.operation',{'asset':'win','action':'service.restart','parameters':{'service':'W32Time'}})
         for action,params in (('service.status',{'service':"Spooler'; Stop-Computer"}),('service.status',{'service':'Print Spooler'}),
                               ('file.create',{'path':'x'})):
             with self.assertRaises(ValueError,msg=params):registry.prepare('remote.operation',{'asset':'win','action':action,'parameters':params})

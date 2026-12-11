@@ -6,6 +6,8 @@ alternative suggestions. "block" is reserved for outcomes that are certain to
 fail (missing or masked unit, missing required dependency); confirmation is then
 refused. Firewall rules are root-only; an ordinary account can only learn
 whether ufw is enabled, which is reported as a warning, never guessed further.
+The warning offers the read-only `firewall.inspect` action, which reads the rules for
+the port through the broker after administrator authorization.
 """
 import difflib
 import re
@@ -112,10 +114,15 @@ def analyze(action, parameters, *, runner=None, firewall=ufw_enabled, ports=list
             if (_props(other, runner) or {}).get("ActiveState") == "active":
                 findings.append({"level": "warn", "code": "conflicting_unit_active",
                                  "detail": f"starting {unit} will stop the active conflicting unit {other}"})
+        wanted = parameters.get("port_free")
         if firewall():
             findings.append({"level": "warn", "code": "firewall_enabled",
-                             "detail": "ufw is enabled; inbound access to this service may be blocked (rules are readable only by an administrator)"})
-        wanted = parameters.get("port_free")
+                             "detail": "ufw is enabled; inbound access to this service may be blocked. "
+                                       "firewall.inspect reads the rules for a port (administrator authorization)"})
+            port = wanted if isinstance(wanted, int) else parameters.get("port_occupied")
+            if isinstance(port, int):
+                alternatives.append({"reason": "read the firewall rules for this port first (read-only, administrator)",
+                                     "request": {"action": "firewall.inspect", "parameters": {"port": port}}})
         if isinstance(wanted, int):
             occupied = ports()
             if wanted in occupied:

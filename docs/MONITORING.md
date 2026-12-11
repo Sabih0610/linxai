@@ -29,11 +29,51 @@ alone is never a reusable process authorization key. The existing x86_64 syscall
 wrapper exec argument handling was corrected; other architectures are unverified.
 Kernel start-time reads and BCC attachment still require actual target compilation.
 
-Deterministic rules identify non-root sensitive-file attempts and temporary-path
-execution attempts. They create warning incidents, not proof of malicious intent.
-Near-matches and root reads are tested benign. Current probes observe syscall
-entry, so return/outcome is explicitly unknown; capture is not prevention. Model
-output and event text cannot mutate the system through the detector.
+## Detection rules
+
+`detect()` in security/events.py has 9 deterministic rules. An incident is
+deterministic suspicion, not proof of malicious intent. Rules are checked in the
+order below; the first match wins, so one event makes at most one incident.
+Severity is `warning` unless the table says otherwise.
+
+Some rules use procfs facts (security/procfacts.py). The monitor reads them only
+for real-kernel events. It reads metadata only: fd links, the TCP inode tables,
+`stat`, `status` and the executable's bytes. A PID whose start time does not match
+the event gives no facts. Any read failure gives no facts, and the other rules
+still run.
+
+| # | Rule | Event kind | Fires when | Severity | Exclusions |
+|---|---|---|---|---|---|
+| 1 | `remote_shell_socket_stdio` | process_exec | A shell, interpreter or network tool (sh, bash, python, perl, nc, socat and others) starts with stdin/stdout/stderr on a TCP socket. The same holds if its parent is such a program with stdio on TCP. | critical | Terminals, pipes and SSH sessions do not use a TCP socket for stdio. |
+| 2 | `masqueraded_tool_execution` | process_exec | The executable is byte-identical (size + SHA-256) to a known tool installed on this host (nc, ncat, socat, telnet, nmap, masscan, hydra, chisel, openssl and others) but runs under another name. | high | Running the tool under one of its own names does not fire. |
+| 3 | `masqueraded_tool_connection` | network_connect | The same renamed-tool check, for the process making the connection. | high | As rule 2. |
+| 4 | `persistence_write_attempt` | file_open | Open with write intent (write, create, truncate or append) of a persistence location: shell start-up files (.bashrc, .profile, .zshrc and others), `~/.ssh/authorized_keys`, cron, `/etc/systemd/system/`, user systemd and autostart folders, `/etc/profile.d/`, `/etc/init.d/`, `/etc/rc.local`, `/etc/ld.so.preload`, `/etc/environment`, `/etc/update-motd.d/`. | warning | Read-only opens never fire. For root (UID 0) only `/etc/ld.so.preload` and `authorized_keys` count, because package upgrades write the other system paths. |
+| 5 | `sensitive_file_attempt` | file_open | A non-root account opens `/etc/shadow`, `/etc/gshadow`, `/etc/sudoers` or a file under `/etc/sudoers.d/`. | warning | Root (UID 0) does not fire. A setuid-root program (effective UID 0, for example sudo checking the owner's password) is not a non-root credential read. |
+| 6 | `temporary_executable_attempt` | process_exec | A program is executed from `/tmp/`, `/dev/shm/` or `/var/tmp/`. | warning | None. |
+| 7 | `attack_tool_execution` | process_exec | The executed file name is a known offensive tool (nmap, masscan, hydra, john, hashcat, msfconsole, msfvenom, sqlmap, nikto, ncat, nc.traditional, socat, chisel, mimipenguin, linpeas.sh). | warning | Advisory: administrators may use some of these tools. |
+| 8 | `shell_network_connection` | network_connect | A shell or raw network tool (sh, bash, dash, zsh, ksh, fish, nc variants, socat, telnet) makes a non-UDP outbound connection. | warning | UDP connects do not fire. |
+| 9 | `unusual_connection_attempt` | network_connect | Any process connects to port 1337, 4444, 5554, 6666, 6667, 9999, 12345 or 31337. | warning | Other ports do not fire. |
+
+Paths are canonicalized first, so `/tmp//x` or `/etc/./shadow` cannot step around
+a rule. An IPv4-mapped IPv6 destination (`::ffff:a.b.c.d`) is judged as its IPv4
+address. Before queuing, the sensor drops file opens that no rule can use and
+connects without a real port.
+
+Current probes observe syscall entry, so return/outcome is explicitly unknown.
+Observation is not prevention: capture is not prevention, and an incident does
+not block anything. Model output and event text cannot mutate the system through
+the detector.
+
+## Learned anomalies (advisory)
+
+security/lake.py keeps a local per-account behaviour baseline. `score()` runs only
+for real-kernel events that matched no rule, once the account has at least 200
+events of that kind. It flags a behaviour key the account has never shown when
+that key is rare enough (at least 6 bits). The result is an `anomaly` record with
+severity `info`. Anomalies are never incidents and never response triggers. They
+do not enter approval digests and grant no authority. Training excludes simulated
+events, incomplete kernel identity and events that matched a rule. Nothing leaves
+the host.
 
 The ordinary-user monitor polls independently, validates bounded records,
 deduplicates event IDs, preserves cursor/epoch and records state. UI closure and a

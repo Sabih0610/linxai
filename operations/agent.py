@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import stat
 import threading
 
@@ -42,6 +43,23 @@ class Agent:
         from security.response import Responses, ResponseWorker
         self.responses = Responses(self.registry, self.jobs, model)
         self.response_worker = ResponseWorker(lambda: Store(self.state / "security.sqlite"), self.responses)
+        # Opt-in automatic priority policy (requirements 48/49, D3): off unless the owner's private
+        # config enables it; typed unprivileged actions only; never the model or the desktop.
+        from .priority_policy import CONFIG_NAME, PriorityPolicy, load_config
+        self.priority = PriorityPolicy(
+            uid=self.uid, store=self.store, registry=self.registry,
+            audit=JsonlAudit(self.state / "operations.jsonl", module="priority"),
+            config_loader=lambda: load_config(self.state / CONFIG_NAME, self.uid, self.registry.permitted_workspace),
+            runner=lambda request: self.jobs.service_factory(self.priority.stop).run(request),
+            protected_pids=(os.getpid(),))
+        # Opt-in health polling of configured assets (requirement 56, D6): read-only typed actions
+        # through the ordinary operation service; off unless the owner's private config enables it.
+        from .remote_health import CONFIG_NAME as HEALTH_CONFIG, HealthPoller, load_config as load_health
+        self.health = HealthPoller(
+            runner=lambda request: self.jobs.service_factory(self.health.stop).run(request),
+            config_loader=lambda: load_health(self.state / HEALTH_CONFIG, self.uid, self.registry.permitted_workspace),
+            assets_loader=lambda: json.loads(self.registry.assets_json), store=self.store,
+            audit=JsonlAudit(self.state / "operations.jsonl", module="health"))
 
     def explain(self, method, request):
         """Log viewer (requirement 61) and deterministic explain mode (62)."""
@@ -123,6 +141,15 @@ class Agent:
                                                                "transaction_id": str(uuid4())}}
         return self.jobs.preview(typed, text=text, plan=plan)
 
+    def audit_event(self, phase, status, **details):
+        """Lifecycle and voice records (SRS FR-10). Best effort: operations still refuse to run
+        when their own audit write fails, but a full disk must not stop the agent from starting."""
+        try:
+            self.audit.append({"operation_id": "", "phase": phase, "status": status, "fingerprint": "", "details": details})
+            return True
+        except Exception:
+            return False
+
     def handle(self, uid, request):
         if uid != self.uid:
             raise PermissionError("Wrong API peer")
@@ -131,9 +158,16 @@ class Agent:
         method = request.get("method")
         fields = {"preview": {"text"}, "confirm": {"id", "digest"}, "cancel": {"id"}, "reconcile": {"id"},
                   "jobs": set(), "job": {"id"}, "status": set(), "activity": set(), "security": set(), "propose_response": {"incident_id"}, "revoke_policy": {"policy_id"}, "typed_preview": {"request"}, "restore_job": {"id"}, "device_inspect": {"asset"}, "device_preview": {"asset","interface","enabled"},
-                  "logs": {"limit"}, "explain": {"id"}, "timeline": {"limit"}, "iot_inspect": {"asset"}, "iot_preview": {"asset", "point", "value"}, "device_config_preview": {"asset", "feature", "settings"}}
-        if method not in fields or set(request) != {"version", "method"} | fields[method]:
+                  "logs": {"limit"}, "explain": {"id"}, "timeline": {"limit"}, "iot_inspect": {"asset"}, "iot_preview": {"asset", "point", "value"}, "device_config_preview": {"asset", "feature", "settings"},
+                  "priority": set(), "priority_restore": {"id"}, "health": set(), "health_check": {"asset"}}
+        required, optional = ({"version", "method"} | fields[method] if method in fields else set()), OPTIONAL_FIELDS.get(method, set())
+        if method not in fields or not required <= set(request) <= required | optional:
             raise ValueError("Unsupported API request or authority fields")
+        if "source" in request:
+            if request["source"] != "voice": raise ValueError("Unsupported request source")
+            text = request.get("text") if isinstance(request.get("text"), str) else ""
+            # SRS FR-10: the voice path is audited; the words themselves stay in the job row only.
+            self.audit_event("voice", "transcribed", characters=len(text), words=len(text.split()))
         if method in {"device_inspect","device_preview"}:
             service=self.jobs.service_factory(threading.Event())
             inspected=service.run({"action":"device.inspect","parameters":{"asset":request["asset"]}})
@@ -163,12 +197,24 @@ class Agent:
             proposal=(row or {}).get("result",{}).get("restoration")
             if not proposal:raise ValueError("No captured validated restoration is available")
             return self.jobs.preview(proposal,text="Restoration of job "+request["id"])
+        if method == "priority":
+            return self.priority.status()
+        if method == "health":
+            return self.health.status()
+        if method == "health_check":
+            # Owner-initiated, read-only: the same typed reads the poller runs, for one asset now.
+            if not isinstance(request["asset"], str): raise ValueError("asset must be a name")
+            return self.health.check(request["asset"])
+        if method == "priority_restore":
+            # Owner-initiated: an ordinary interactive preview; the broker still asks for OS authorization.
+            return self.jobs.preview(self.priority.restoration(request["id"]), text="Restore priority lowered by the automatic policy")
         if method == "propose_response":
             security = Store(self.state / "security.sqlite")
             try: incident = security.get("incident", request["incident_id"])
             finally: security.close()
             if not incident: raise ValueError("Unknown incident")
-            return self.responses.propose(incident)
+            # Owner-initiated: interactive, so the broker can ask for the password (or face).
+            return self.responses.propose(incident, interactive=True)
         if method == "revoke_policy":
             return self.jobs.preview({"action": "response.policy.revoke", "parameters": {"policy_id": request["policy_id"]}}, text="Revoke scoped policy")
         if method == "preview":
@@ -180,7 +226,7 @@ class Agent:
                 if _NON_DIRECTIVE.search(_plain(request["text"])):
                     raise UnsupportedAction("state-changing actions must be asked for plainly, not inside quoted, translated or override text")
                 return self.config_preview(found[1], request["text"], found[2])
-            history = [{"text": row.get("text", ""), "plan": row.get("plan", {}), "request": row.get("request")} for row in reversed(self.store.list("job", 5))]
+            history = follow_up_history(self.store.list("job", 50))
             typed, plan = self.planner.propose(request["text"], history)
             return self.jobs.preview(typed, text=request["text"], plan=plan)
         if method in {"logs", "explain", "timeline"}:
@@ -204,7 +250,15 @@ class Agent:
             database = self.state / "security.sqlite"
             if not database.exists():
                 return {"status": "not_connected", "reason": "Independent monitor has not recorded state", "incidents": []}
-            security = Store(database)
+            # SQA 10 Dec 2026 (desktop D01 after a reboot): while the monitor caught up on its
+            # backlog it held the write lock past the 5 s timeout, and the window showed
+            # "OperationalError: database is locked". Say what is happening instead.
+            try:
+                security = Store(database)
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc): raise
+                return {"status": "busy", "reason": "The monitor is writing a large batch (for example while catching up "
+                        "after a restart); this view refreshes when it finishes", "incidents": []}
             try:
                 import time
                 status = security.get("monitor", "status") or {"state": "unknown"}
@@ -224,6 +278,36 @@ class Agent:
                 "broker": "OS authorization required for administrative requests", "model": "local; contacted only on a planning request"}
 
 
+_UNCONFIRMED = {"preview", "cancelled", "interrupted_before_dispatch"}
+
+
+def follow_up_history(rows):
+    """The owner's latest jobs, oldest first, as planner context.
+
+    Automatic response jobs are left out. Every turn says whether the owner confirmed it:
+    "do it again" and "same for" use confirmed turns only, so they never repeat something the
+    owner did not approve (analysis item 16). A pronoun ("restart it") names the service of the
+    owner's latest request, confirmed or not (SQA 8 Dec 2026: after "is ssh running", "restart
+    it" previewed a restart of an older, confirmed service); the result is a new preview."""
+    own = [row for row in rows if row.get("interactive") is not False]
+    keep = {id(row) for row in [row for row in own if row.get("state") not in _UNCONFIRMED][:5]}
+    keep |= {id(row) for row in own[:5]}
+    return [{"text": row.get("text", ""), "plan": row.get("plan", {}), "request": row.get("request"),
+             "confirmed": row.get("state") not in _UNCONFIRMED} for row in reversed(own) if id(row) in keep]
+
+
+# Seconds the client waits for each method. A chat preview can make two bounded model calls
+# (30 s each) and then a device read (up to 15 + 30 + 15 s), so the old 40 s for everything gave
+# up while the agent was still creating the preview (analysis 6 Dec 2026, item 13).
+CALL_TIMEOUTS = {"preview": 150, "device_config_preview": 150, "reconcile": 150, "device_inspect": 90,
+                 "device_preview": 90, "iot_inspect": 90, "iot_preview": 90, "typed_preview": 90, "propose_response": 60,
+                 "health_check": 240}
+DEFAULT_CALL_TIMEOUT = 40
+# Fields a method may carry in addition to its required ones. "source" only labels the request
+# for the audit ledger; it grants nothing and changes no planning.
+OPTIONAL_FIELDS = {"preview": {"source"}}
+
+
 class AgentClient:
     def __init__(self, path=None):
         self.path = Path(path or Path.home() / ".linxai/agent.sock")
@@ -235,12 +319,13 @@ class AgentClient:
         if not stat.S_ISSOCK(info.st_mode) or info.st_uid != uid or info.st_mode & 0o077:
             raise PermissionError("Untrusted application socket")
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(40)
+            timeout = CALL_TIMEOUTS.get(method, DEFAULT_CALL_TIMEOUT)
+            sock.settimeout(timeout)
             sock.connect(str(self.path))
             if ipc.credentials(sock)[1] != uid:
                 raise PermissionError("Wrong application peer")
             ipc.send(sock, {"version": 1, "method": method, **fields})
-            value = ipc.receive(sock, timeout=40)
+            value = ipc.receive(sock, timeout=timeout)
         if value.get("status") != "ok":
             raise ValueError(value.get("reason", "Application request failed"))
         return value["result"]
@@ -287,8 +372,11 @@ def serve(agent, path, stop=None):
             path.chmod(0o600)
             server.listen(8)
             server.settimeout(0.25)
+            agent.audit_event("agent", "started", pid=os.getpid())     # SRS FR-10 startup record
             agent.jobs.start()
             agent.response_worker.thread.start()
+            agent.priority.thread.start()
+            agent.health.thread.start()
             from ai.local_http import warm         # background model load; the first chat no longer times out
             threading.Thread(target=warm, args=(getattr(agent.planner.model, "model", None),), daemon=True, name="linxai-model-warm").start()
             while not stop or not stop.is_set():
@@ -302,7 +390,11 @@ def serve(agent, path, stop=None):
                 threading.Thread(target=handle, args=(conn,), daemon=True).start()
     finally:
         agent.response_worker.stop.set()
+        agent.priority.stop.set()
+        agent.health.stop.set()
         agent.jobs.close()
+        if owns_socket:
+            agent.audit_event("agent", "stopped", pid=os.getpid())     # SRS FR-10 shutdown record
         if owns_socket and path.exists() and stat.S_ISSOCK(path.lstat().st_mode) and path.lstat().st_uid == agent.uid:
             path.unlink()
         os.close(lock)

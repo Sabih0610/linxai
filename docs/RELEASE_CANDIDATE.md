@@ -1,52 +1,109 @@
 # Integrated development candidate and continuation
 
-Current status: **PARTIAL**. B–G now have integrated production paths for their
-bounded supported workflows. H supplies reproducible packaging and installed
-acceptance tooling. This is a development candidate, not an accepted full-scope
-release. No gate is PASS solely from mocks, WSL or source presence.
+Current status: **PARTIAL**. This is a development candidate, not an accepted
+full-scope release. No gate is PASS only from mocks, WSL or the presence of source.
+Acceptance gates are A–H. Original inventory items **1–72** stay in
+REQUIREMENTS_TRACEABILITY.md with their evidence and gaps. Older completion claims
+in other documents are historical.
 
-The complete Linux desktop outcome remains natural-language administration,
-provisioning/DevOps, remote Linux operations, router/switch/port management, SOC,
-independent deterministic monitoring, AI-proposed bounded containment, validated
-recurring enforcement, account-bound face/password authentication and voice.
-Original inventory items **1–72** remain in REQUIREMENTS_TRACEABILITY.md with
-current evidence and remaining gaps. REQUIREMENTS_INVENTORY.md preserves original
-descriptions/source labels; unavailable original PDFs and unknown identifiers have
-not been reconstructed. The architecture review is a historical starting point.
+This page was rewritten on 7 December 2026 against the code on branch
+`feat/mern-recipe` (uncommitted work included). Each statement below was checked
+against the named source or evidence file.
 
-## Components and supported workflow
+## Typed actions
 
-The ordinary-user CLI and Qt desktop use the authenticated user agent and existing
-OperationService/registry. Twenty typed actions cover the original disk/memory,
-ports/services/files/directories, scoped TCP response/revocation, Python project
-provisioning, strict typed SSH peers, development-device transactions/restoration
-and protected face enrollment/revocation. Model commands/privilege flags confer
-no authority. Unsupported plans fail explicitly. Administrative work requires
-the independent root broker and polkit or a qualified protected face proof.
+`operations/registry.py` defines **43** `ActionContract` entries. 9 need
+authenticated administrative authorization through the root broker. 34 run as
+the ordinary user. Model command text and model privilege flags give no authority.
+An action that is not in the registry is refused.
 
-The protected sensor, ordinary deterministic monitor, protected kernel policy
-authority and protected face mechanism are separately supervised templates.
-Monitoring/policy logic does not depend on desktop/model lifecycle. Root code is
-packaged separately, verified before imports and never loaded from user-owned
-source/venvs. Neither app installation nor startup enables any privileged service,
-PAM module, BPF hook, camera/microphone or model. See BROKER.md, MONITORING.md,
-RESPONSE_POLICIES.md and AUTHENTICATION_VOICE.md for their lab procedures.
+| Area | Actions | Privilege |
+| --- | --- | --- |
+| Host reads | `disk.usage`, `memory.usage`, `ports.listen`, `service.status`, `process.list`, `path.inspect`, `user.lookup`, `resource.forecast` | user |
+| Workspace files | `file.create`, `directory.create` | user |
+| Services | `service.start`, `service.stop`, `service.restart` | admin (broker) |
+| Firewall | `firewall.inspect` (read-only) | admin (broker) |
+| Process priority | `process.priority.lower` | user |
+| | `process.priority.restore` | admin (broker) |
+| Projects and environments | `environment.python`, `project.scaffold`, `project.node`, `project.go`, `project.cpp`, `project.docker`, `project.mern`, `project.repository`, `project.deploy` (week 5) | user |
+| Network devices | `device.initialize`, `device.inspect`, `device.interface.set`, `device.interface.restore`, `device.config.read`, `device.config.set`, `device.config.restore`, `device.config.batch`, `device.config.probe`, `device.discover` | user |
+| IoT (MQTT, Modbus/TCP) | `iot.inspect`, `iot.point.set`, `iot.point.restore` | user |
+| Remote hosts | `remote.operation` (typed SSH peer, agentless Linux, agentless Windows) | user |
+| Incident response | `response.network.block`, `response.policy.revoke` | admin (broker) |
+| Face authorization | `auth.face.enroll`, `auth.face.revoke` | admin (broker) |
 
-The independent root owner configuration bounds response UID/target/duration and
-automatic reuse. Automatic response defaults off until target qualification.
-Known active policies do not need AI to match/enforce; novel incidents can only
-be contained after analysis/authorization. No universal or first-event prevention
-claim is made. Storage/queues/process output/retries are bounded. Audit generations
-rotate under a shared private writer lock; four 8 MiB generations are retained.
-Replays/capacity exhaustion fail closed. Recovery requires captured prior state
-and an independently validated new restoration operation; uncertain jobs are not
-replayed automatically.
+The `device.interface.*` actions work on a development switch file or a NETCONF
+asset. The `device.config.*` and `device.discover` actions need a NETCONF asset.
+The development-file adapter is not a vendor compatibility claim.
+
+## What is implemented
+
+**Project recipes.** Node.js, Go, C++, Docker and MERN recipes share one fixed
+recipe table in `operations/_workflow_program.py`. Each writes only its own
+template files, records a marker, refuses if the owner edited a recipe file and
+verifies the bytes. LINxAI downloads, builds and runs nothing for them. Go, C++
+and Docker came with commit 801a954. MERN (`project.mern`, recipe `mern-v1`) adds
+an Express 5 + Mongoose API, a React 18 + Vite 6 client and a loopback-only
+MongoDB 7 compose file. See WORKFLOWS.md for files and checks.
+
+**Resource forecast.** `resource.forecast` samples `/proc/stat` and
+`/proc/meminfo` (5–40 samples, 0.5 s apart). It fits a least-squares trend and
+an EWMA level, and predicts CPU and memory use 10–600 s ahead. It flags expected
+CPU (≥80 %) or memory (≥90 %) pressure. It may list up to five of the owner's own
+background processes as candidates. Lowering one still needs a separate
+`process.priority.lower` preview. Forecast accuracy has not been measured.
+
+**Model warm-up.** When `linxai-agent` starts, it sends one background load
+request to the local Ollama endpoint (127.0.0.1:11434) with an empty message
+list (`ai/local_http.warm`, called from `operations/agent.py`). It waits up to
+180 s and ignores failure. Each chat request asks Ollama to keep the model loaded
+for 30 minutes (`keep_alive`). Nothing is downloaded or pulled. The default
+planner model name is `qwen2.5:1.5b`. Deterministic plans work with no model.
+
+**Firewall inspection (new this week).** `firewall.inspect` takes one port and
+tcp or udp. Firewall rules are root-only, so it goes through the broker with the
+polkit action `org.linxai.firewall.read` (`auth_admin`). The root worker reads the
+nftables ruleset and `ufw status`, changes nothing and returns a bounded report.
+There is no firewall-change action.
+
+**Standard audit records (new this week).** `operations/audit.py` adds
+`timestamp`, `session_id`, `host`, `module`, `event_type` and `level`
+(error/warning/info from the status word) to every record. A value the writer
+already set is kept. Ledgers that use it: operations (agent and CLI), remote,
+broker, face and policy. A ledger rotates at 8 MiB and keeps three older
+generations.
+
+**Log viewer and status (new this week).** `linxai --logs N` (1–200) reads the
+owner's `~/.linxai/operations.jsonl` directly, so it works while the agent is
+stopped. `--module`, `--level`, `--summary` and `--follow` work only with
+`--logs`. Root daemon ledgers are not shown. `linxai --status` reports core,
+broker, eBPF, policy, face, voice, model, remote and logging. Each check runs on
+its own, so one broken part shows as unavailable without hiding the others. It
+starts or authorizes nothing (`operations/status.py`).
+
+## Components and boundaries
+
+The ordinary-user CLI and the Qt desktop (Assistant, Operations, Assets, Security
+and Activity tabs) use the authenticated user agent and the existing
+OperationService and registry. The local service refuses every administrative
+action. Administrative work needs the separate root broker and polkit, or a
+qualified protected face proof. The broker accepts only the 9 admin actions.
+
+The sensor, the deterministic monitor, the kernel policy daemon and the face
+daemon are separate supervised services. Monitoring and policy logic do not
+depend on the desktop or the model. Root code is packaged separately and verified
+before it is loaded. App installation and startup enable no privileged service,
+BPF hook, camera, microphone or model.
+
+**Automatic response stays off by default.** `deployment/response.example.json`
+sets `auto_enabled: false`, and automatic reuse runs only when that value is
+exactly `true` and the kernel is qualified. Face as the primary method is off by
+default (`deployment/face.example.json`, `primary_enabled: false`).
 
 ## Install and use as an ordinary Linux account
 
-Use native Linux storage and CPython 3.11–3.13; 3.12 is the actual local lab runtime.
-Keep BCC and protected camera bindings in their OS interpreter. Root/container
-capabilities do not establish a dedicated usable kernel or device.
+Use native Linux storage and CPython 3.11–3.13 (`pyproject.toml`). Keep BCC and
+protected camera bindings in their OS interpreter. Never use sudo for these steps.
 
 ```sh
 python3 scripts/setup_dev.py
@@ -62,99 +119,76 @@ mkdir -m 700 "$HOME/linxai-workspace"
 # linxai-desktop --voice-model /absolute/existing/whisper-model
 ```
 
-Describe `show memory usage`, `show listening ports`, `create a python project in
-demo` or a supported explicit file request. Preview, inspect mandatory checks and
-confirm. Inspect Operations/Activity for IDs, progress, failures and reconciliation.
-The Assets view supports configured development-device diff/apply/verify/restore;
-Security shows independent monitor health/incidents/policies and response previews.
-Face enrollment/revocation use the Security preview buttons and OS password prompt.
-Unavailable monitoring/broker/model/hardware is displayed as unavailable, never
-assumed successful. A frozen preview binds the full registry-prepared target/parameters/checks; queued
-work and the execution service are checked again, and restart expires previews. Editing input
-invalidates asynchronous results. Voice creates a preview and never confirms it.
+Ask for things like `show memory usage`, `show listening ports`, `create a mern
+project in shop` or `is port 22 open in the firewall`. Review the preview and
+its mandatory checks, then confirm. Voice creates a preview and never confirms it.
 
-`linxai --ask 'show memory usage'`, `--confirm ID --digest DIGEST` and `--jobs`
-provide the same agent workflow. Direct typed read/create CLI requests use the
-service; direct administrative CLI requests retain explicit broker-required
-refusal. Use the agent preview workflow for administrative dispatch.
+CLI: `linxai --ask '...'`, `--confirm ID --digest DIGEST`, `--jobs`, `--logs N`,
+`--explain ID`, `--timeline N` and `--status`. A direct typed CLI action uses the
+local service, so a direct administrative action is refused. Use the agent
+preview workflow for administrative actions.
 
-The optional Ollama loopback endpoint is contacted only on a planning request
-that needs it. No model is warmed/downloaded by setup/startup. Existing aliases
-and deterministic plans work with no model. Configure assets in private 0600
-`~/.linxai/assets.json` before starting the agent; see WORKFLOWS.md. SSH requires
-verified known-hosts, a private key and an ordinary remote typed peer installation.
-The development-file adapter is not a vendor compatibility claim.
+Installation refuses an existing prefix. For upgrades, install to a new
+`--prefix`, verify it, then switch. `sh uninstall.sh --prefix ...` removes only
+that install and keeps configuration and audit. See INSTALLATION.md.
 
-Installation refuses an existing prefix. For upgrades, stage a new dedicated
-`--prefix`, verify it, then deliberately switch your launcher/user-unit path.
-Keep old install/data until reconciled; do not overwrite running state. Managed
-uninstall (`sh uninstall.sh --prefix ...`) removes only the dedicated install and
-preserves configuration/audit. New wheel builds use a temporary clean source tree
-and preserve historical checkout build output, preventing stale `build/lib` reuse.
-User systemd/desktop templates are in deployment/; configure/enable them only on a
-prepared target. This development task has not installed operational services.
-
-## Automated candidate and artifact commands
+## Candidate and artifact commands
 
 ```sh
-# Cache initial setup first; --offline forbids package downloads.
 .venv/bin/python -B scripts/run_candidate.py --offline --desktop --report candidate-acceptance.json
-# Exit 3 = implemented ordinary-user checks passed, target acceptance still pending.
-QT_QPA_PLATFORM=offscreen LINXAI_TEST_DESKTOP=1 .venv/bin/python -B -m unittest tests.test_desktop -v
+# Exit 3 = ordinary-user checks passed; lab acceptance still pending.
 .venv/bin/python -B scripts/soak.py --seconds 30 --report soak-report.json
-# After reviewing and committing all source/tests/docs:
+# After reviewing and committing all changes:
 .venv/bin/python -B scripts/package_candidate.py --offline --output dist/candidate-COMMIT
 .venv/bin/python -B scripts/verify_candidate.py dist/candidate-COMMIT --desktop --report artifact-acceptance.json
 ```
 
-The candidate runner performs actual isolated installed-wheel imports, a
-natural-language agent job, real Python project creation, optional installed Qt
-offscreen window, CLI memory read and managed uninstall. Tests never mutate real
-services. Reports distinguish each executed step. A short read/audit soak is not
-the required 24-hour full-system stress test. For that lab, run all accepted
-components with representative measured loads and benign/adversarial fixtures for
-24 hours, record loss/backpressure/memory/availability/latencies and retain bounded
-evidence. `soak.py --seconds 86400` supplies only the operations/audit workload.
+`package_candidate.py` refuses a dirty Git tree. It writes `source.tar`, the
+application wheel, a separate `trusted-components.tar` and `manifest.json` with
+the repository, branch, commit and SHA-256 hashes. It does not install, publish,
+sign or enable anything. This is not a signed supply-chain attestation.
+`soak.py` covers only the operations/audit workload. It is not the 24-hour
+full-system stress test.
 
-Packaging requires a clean committed Git tree, rejects symlink/generated/sensitive
-source members and builds from canonical committed bytes in fresh temporary
-storage. Artifacts are an application wheel, `source.tar`, separate protected
-`trusted-components.tar` and a SHA256 manifest with repository/branch/commit and
-every source hash. The verifier checks every artifact hash, wheel package bytes and protected component
-bytes against the committed source archive, then installs the exact hashed wheel in
-a disposable ordinary-user prefix and runs the real agent/project workflow. This
-prevents passing source tests from masking a stale or mismatched packaged registry.
-The source archive includes lockfile, tests, user/service
-templates and documentation. Dependencies remain locked in uv.lock; weights,
-credentials, environments and biometric material are excluded. Artifact generation
-does not install, publish, sign, merge or enable anything. Verify hashes before
-reviewed lab extraction; this is not a signed supply-chain attestation.
+## Checks run for this rewrite
 
-Linux CI runs ordinary checks and packaging on hosted Ubuntu. New CI/Cloud results
-remain pending until the owner publishes the local commits and runs an accessible
-environment. No Cloud execution is inferred from WSL or historical CI results.
+- Windows, 7 December 2026, `.venv-windows`, `scripts/test.py offline`: first run
+  345 run, 0 failures, 1 error, 17 skipped. The error was a 5 s subprocess timeout
+  in a typed SSH metadata import check. The immediate rerun: 345 run, 0 failures,
+  0 errors, 17 skipped. Linux-only tests are among the skips.
+- No Linux or VM run was made for this rewrite. Earlier results are in
+  PROGRESS.md and VERIFICATION.md.
 
-## Remaining implementation and target acceptance
+## What is not proven
 
-| Area | Implementation still partial | Exact next evidence |
+- **Kernel enforcement.** The Gate E qualification passed on 9 November 2026 on
+  kernel 6.8.0-147 (`docs/evidence/vm-lab-2026-11-08/gate-e/`). That run had no
+  alternate-path cases. On 7 December, on kernel 6.8.0-155, the new qualification
+  failed at the TCP Fast Open baseline before installing anything. The probe was
+  fixed the same day. The rerun with the fixed probe has not happened yet.
+- **Face authorization.** No real camera or repeated spoof evidence exists. The
+  liveness heuristic is unqualified and primary face use stays off.
+- **Hardware.** Physical display, input, audio and camera accuracy are not measured.
+- **New this week, on Linux.** `firewall.inspect` has not yet run through the
+  broker and polkit on the VM. The MERN native Linux tests
+  (`tests/test_native_workflows.py`) and a live API against MongoDB have not run.
+- **Load.** The integrated soak stopped at 8.9 h. There is no 24-hour result.
+
+## Remaining work
+
+| Area | Still partial | Next evidence |
 | --- | --- | --- |
-| AI/planning | LangGraph graph is not established; nuanced follow-ups/model evaluation remain | Deterministic multi-step/follow-up contracts, existing real-model opt-in, compare original unknown source requirements |
-| CIE/DevOps | Firewall/dependency alternatives, Node/MERN/repository/deployment recipes not migrated; unsupported actions are rejected | Add typed recipes to operations/workflow_contracts.py and fixed workers; idempotency/edit/failure/native tests |
-| Resources | Legacy reactive monitor/renicing remains outside installed trusted operations; prediction/benefit unimplemented/unmeasured | Stable host/boot/PID/start identity contracts, prior priority capture, independently authorized bounded mutations/restoration, five-load lab |
-| Kernel/SOC | Limited heuristics, entry-attempt evidence; broader outcomes/correlation/incident-aware future warnings partial | `LINXAI_TEST_KERNEL=1 python -B scripts/accept_monitor.py`; actual overload/lifecycle/benign suite on target |
-| Adaptive response | Only scoped IPv4 TCP enforcement; native LSM qualification unrun | Protected `accept_policy.py` lab, real first-response/near-match/recurrence/revoke/expiry with desktop/model stopped |
-| Auth | Root deployment/polkit unrun; camera heuristic unproven; legacy custom PAM still unmigrated | `LINXAI_TEST_BROKER_LAB=1 python -B scripts/accept_broker.py`; controlled `accept_face.py` and repeated spoof/account tests; keep primary off |
-| Remote/devices | Typed SSH production path, only local peer pipes tested; no selected vendor | Real pinned-host SSH/multi-host lab; select platform and add adapter/commit-confirm acceptance through same contract |
-| Voice/desktop | Bounded paths implemented; physical display/input/audio/camera accuracy not measured | Opt-in desktop/hardware groups, `accept_voice.py` with local model/known reference; corpus and equipment report |
-| Release | Original full eight-module breadth, 24-hour load, target fresh install/upgrade and owner acceptance incomplete | Current matrix plus dedicated full target runner/procedures; no PASS until all required criteria have evidence |
+| AI/planning | Intent accuracy 83/99 on the 7 Dec per-label set (`docs/evidence/intents-2026-12-07/`); nuanced follow-ups | More corpus runs with the real local model |
+| DevOps | No repository, package or deployment recipes; no firewall-change action | Typed recipes in `operations/workflow_contracts.py` with native tests |
+| Resources | Forecast accuracy and lowering benefit unmeasured | Forecast error on recorded samples; five-load lab |
+| Kernel/SOC | Alternate-path qualification not yet passed on 6.8.0-155 | `qualify.sh` on the VM with the fixed probe, then red-team block, daemon restart and reboot checks |
+| Adaptive response | Scoped IPv4 TCP (and IPv4-mapped IPv6) only; automatic mode off | Gate E rerun, then first-response/near-match/recurrence/revoke/expiry with desktop and model stopped |
+| Auth | Camera heuristic unproven | Controlled `accept_face.py` with repeated spoof and account tests; keep primary off |
+| Remote/devices | Lab hosts only; no separate physical hosts | Real multi-host lab |
+| Voice/desktop | Physical accuracy not measured | Opt-in desktop/hardware groups, `accept_voice.py` with a local model |
+| Release | 24-hour load, target fresh install/upgrade and owner acceptance | Full target run; no PASS until every criterion has evidence |
 
-Legacy main.py, ExecutionController setup/export/retry shortcuts, old VPS raw
-commands, automatic renicing and PAM installers remain unmigrated compatibility
-source, outside the supported installed agent/desktop route. They must not be
-reintroduced as a fallback. Historical README instructions are preserved separately
-under docs/history/README_PRE_CANDIDATE.md and are not current startup guidance.
-
-Continuation starts with the remaining typed provisioning/resource workflows
-above, not another architecture. Reuse registry.py/service.py/broker.py/jobs.py,
-preserve exact-operation binding and original tests, and rerun installed candidate
-acceptance after any change. Current local commits are not automatically on GitHub.
+Legacy `main.py` and the legacy executor stay outside the supported agent and
+desktop route and must not come back as a fallback. Continue in
+`operations/registry.py` and `operations/service.py`; do not add a competing
+backend. Local commits are not on GitHub until the owner pushes them.

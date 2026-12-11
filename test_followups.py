@@ -35,6 +35,29 @@ class FollowUpTests(unittest.TestCase):
         context = [turn("disk.usage"), turn("memory.usage")]
         self.assertEqual(follow_up("do it again", context), {"action": "memory.usage", "parameters": {}})
 
+    def test_pronoun_follows_the_latest_request_even_unconfirmed(self):
+        # SQA 8 Dec 2026 (integrated acceptance on the lab VM): "is ssh running" (a preview the
+        # owner did not confirm) then "restart it" previewed a restart of an older confirmed
+        # service. The pronoun now names the latest request; repeats stay confirmed-only.
+        older = {**turn("service.restart", service="linxai-lab-acceptance.service"), "confirmed": True}
+        latest = {**turn("service.status", service="ssh.service"), "confirmed": False}
+        self.assertEqual(follow_up("restart it", [older, latest]),
+                         {"action": "service.restart", "parameters": {"service": "ssh.service"}})
+        self.assertEqual(follow_up("restart it", [latest]),                              # no confirmed turn at all
+                         {"action": "service.restart", "parameters": {"service": "ssh.service"}})
+        self.assertEqual(follow_up("do it again", [older, latest]),
+                         {"action": "service.restart", "parameters": {"service": "linxai-lab-acceptance.service"}})
+        self.assertIsNone(follow_up("do it again", [latest]))                           # never repeats an unconfirmed preview
+        self.assertIsNone(follow_up("do the same for nginx", [latest]))
+
+    def test_agent_history_feeds_the_pronoun_from_an_unconfirmed_preview(self):
+        from operations.agent import follow_up_history
+        rows = [{"state": "preview", "text": "is ssh running", "request": {"action": "service.status", "parameters": {"service": "ssh.service"}}},
+                {"state": "failed", "text": "restart linxai-lab-acceptance",
+                 "request": {"action": "service.restart", "parameters": {"service": "linxai-lab-acceptance.service"}}}]
+        request, _ = self.planner.propose("restart it", follow_up_history(rows))
+        self.assertEqual(request, {"action": "service.restart", "parameters": {"service": "ssh.service"}})
+
     def test_no_context_or_unrelated_text_falls_through(self):
         self.assertIsNone(follow_up("restart it", []))
         self.assertIsNone(follow_up("restart it", [turn("memory.usage")]))      # no service to refer to

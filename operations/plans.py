@@ -17,6 +17,8 @@ _INTENTS = {
     "file_create": "file.create",
     # Read-only resource views (requirements 46, 50); the model often says cpu_usage.
     "process_list": "process.list", "cpu_usage": "process.list", "resource_forecast": "resource.forecast",
+    # Root-only rules read through the broker; read-only (requirement 19).
+    "firewall_list": "firewall.inspect",
 }
 _SLOTS = {"target", "port", "protocol", "path", "location", "content", "kind",
           "file_create_kind", "name", "filename", "query", "stack", "repo_url"}
@@ -118,6 +120,17 @@ def adapt_plan(plan: dict, registry: ActionRegistry) -> PreparedAction:
         elif values:
             raise InvalidParameters("use port_check for a specific port")
         if "protocol" in plan:
+            parameters["protocol"] = plan["protocol"]
+    elif action == "firewall.inspect":
+        used.update(("port", "target", "protocol"))
+        values = [plan[key] for key in ("port", "target") if plan.get(key, "") != ""]
+        if not values:
+            raise InvalidParameters("firewall_list requires an explicit port")
+        ports = {_port(v) for v in values}
+        if len(ports) != 1:
+            raise InvalidParameters("conflicting port fields")
+        parameters["port"] = ports.pop()
+        if plan.get("protocol", "") != "":
             parameters["protocol"] = plan["protocol"]
     elif intent == "file_create":
         used.update(("path", "target", "name", "filename", "location", "kind", "file_create_kind", "content"))

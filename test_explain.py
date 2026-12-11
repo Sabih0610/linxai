@@ -85,6 +85,29 @@ class NativeAgentExplainTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 agent.handle(uid, {"version": 1, "method": "logs", "limit": 0})
 
+    def test_security_view_says_busy_while_the_monitor_holds_the_lock(self):
+        # SQA 10 Dec 2026: after a reboot the monitor's catch-up writes outlasted the 5 s lock
+        # timeout and the desktop showed "OperationalError: database is locked".
+        import sqlite3
+        from unittest.mock import patch
+        from operations.agent import Agent
+        import operations.agent as agent_module
+        with tempfile.TemporaryDirectory(prefix=".linxai-busy-", dir=Path.home()) as temp:
+            os.chmod(temp, 0o700)
+            state, workspace = Path(temp) / "state", Path(temp) / "work"
+            workspace.mkdir(mode=0o700)
+            agent = Agent(state, str(workspace))
+            (state / "security.sqlite").touch(mode=0o600)
+            uid = os.getuid()
+            with patch.object(agent_module, "Store", side_effect=sqlite3.OperationalError("database is locked")):
+                answer = agent.handle(uid, {"version": 1, "method": "security"})
+            self.assertEqual(answer["status"], "busy")
+            self.assertIn("catching up", answer["reason"])
+            self.assertEqual(answer["incidents"], [])
+            with patch.object(agent_module, "Store", side_effect=sqlite3.OperationalError("no such table: records")):
+                with self.assertRaises(sqlite3.OperationalError):    # other database faults are not hidden
+                    agent.handle(uid, {"version": 1, "method": "security"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,5 @@
 """Native BCC LSM provider. Constructed only by the protected kernel daemon."""
+import errno
 import hashlib
 import json
 import os
@@ -9,13 +10,39 @@ import subprocess
 import time
 from uuid import uuid4
 
-PROBE = """import errno,json,socket,sys
-s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM if len(sys.argv)>3 and sys.argv[3]=="udp" else socket.SOCK_STREAM);s.settimeout(1)
-try:s.connect((sys.argv[1],int(sys.argv[2])));result=0
-except OSError as e:result=e.errno
-finally:s.close()
+PROBE = """import errno,json,os,select,socket,sys
+address,port=sys.argv[1],int(sys.argv[2])
+mode=sys.argv[3] if len(sys.argv)>3 else "tcp"
+# A kernel without IPv6, MPTCP or client TCP Fast Open cannot open that path at all.
+UNSUPPORTED={errno.EAFNOSUPPORT,errno.EPROTONOSUPPORT,errno.ENOPROTOOPT,errno.EOPNOTSUPP}
+s=None
+try:
+    if mode=="udp":s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+    elif mode=="v4mapped":s=socket.socket(socket.AF_INET6,socket.SOCK_STREAM)
+    elif mode=="mptcp":s=socket.socket(socket.AF_INET,socket.SOCK_STREAM,262)
+    else:s=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
+    s.settimeout(1)
+    if mode=="v4mapped":s.connect(("::ffff:"+address,port))
+    elif mode=="fastopen":
+        # The timeout makes the socket non-blocking, so a fast-open send that has to complete the
+        # handshake first reports EINPROGRESS; wait for that handshake and take its real result.
+        # A denial by the socket_sendmsg hook fails the send itself with EPERM.
+        try:s.sendto(b"q",getattr(socket,"MSG_FASTOPEN",0x20000000),(address,port))
+        except OSError as e:
+            if e.errno!=errno.EINPROGRESS:raise
+            if not select.select([],[s],[],1)[1]:raise OSError(errno.ETIMEDOUT,"fast open timed out")
+            err=s.getsockopt(socket.SOL_SOCKET,socket.SO_ERROR)
+            if err:raise OSError(err,os.strerror(err))
+    else:s.connect((address,port))
+    result=0
+except OSError as e:
+    result="unsupported" if mode in ("v4mapped","mptcp","fastopen") and e.errno in UNSUPPORTED else e.errno
+finally:
+    if s:s.close()
 print(json.dumps({'errno':result}))
 """
+# Other ways to open the same IPv4 TCP connection; each must be denied by the same scoped policy.
+BYPASS_MODES = ("v4mapped", "mptcp", "fastopen")
 
 
 class Kernel:
@@ -105,15 +132,28 @@ class Kernel:
         try:
             for address in ("127.0.0.1", "127.0.0.1"):
                 server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                server.bind((address, 0)); server.listen(8); sockets.append(server)
+                server.bind((address, 0)); server.listen(64); sockets.append(server)
             port, near_port = sockets[0].getsockname()[1], sockets[1].getsockname()[1]
             near = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            near.bind(("127.0.0.2", port)); near.listen(8); sockets.append(near)
-            policy = {"id":str(uuid4()),"uid":self.owner_uid,"address":"127.0.0.1","port":port,
-                      "expires_ns":self.now()+10_000_000_000}
+            near.bind(("127.0.0.2", port)); near.listen(64); sockets.append(near)
             if self.probe(self.owner_uid,"127.0.0.1",port) != 0: raise RuntimeError("Baseline fixture unavailable")
+            baseline = {mode: self.probe(self.owner_uid,"127.0.0.1",port,mode) for mode in BYPASS_MODES}
+            if any(value not in (0, "unsupported") for value in baseline.values()):
+                raise RuntimeError("Baseline fixture unavailable for an alternate connection path")
+            covered = [mode for mode in BYPASS_MODES if baseline[mode] == 0]
+            # VM 7 Dec 2026: the expiry was set before the four baseline probes (one process each),
+            # so on a freshly booted VM the policy had expired before it was installed and the
+            # kernel rightly allowed the connection. Start the clock at install, and leave room
+            # for the deny probes; the finally block always removes the policy.
+            policy = {"id":str(uuid4()),"uid":self.owner_uid,"address":"127.0.0.1","port":port,
+                      "expires_ns":self.now()+60_000_000_000}
             self.install(policy)
             if not self.verify_denial(policy): raise RuntimeError("Actual scoped kernel denial not observed")
+            for mode in covered:
+                if self.probe(self.owner_uid,"127.0.0.1",port,mode) != errno.EPERM:
+                    raise RuntimeError(f"Scoped kernel denial bypassed through {mode}")
+            if "v4mapped" in covered and self.probe(self.owner_uid,"127.0.0.2",port,"v4mapped") != 0:
+                raise RuntimeError("Benign mapped-address near-match blocked")
             if self.probe(0,"127.0.0.1",port) != 0: raise RuntimeError("Benign UID near-match blocked")
             if self.probe(self.owner_uid,"127.0.0.1",near_port) != 0: raise RuntimeError("Benign port near-match blocked")
             if self.probe(self.owner_uid,"127.0.0.2",port) != 0: raise RuntimeError("Benign address near-match blocked")
@@ -125,7 +165,10 @@ class Kernel:
             time.sleep(0.05)
             if self.probe(self.owner_uid,"127.0.0.1",port) != 0: raise RuntimeError("Kernel expiry did not allow fixture")
             result = {"passed":True,"origin":"actual_kernel_probe","program":self.digest,"boot":self.boot,
-                      "cases":["deny","uid-near-match","port-near-match","address-near-match","udp-near-match","revoke","expiry"]}
+                      "cases":["deny",*[f"deny-{mode}" for mode in covered],"uid-near-match","port-near-match",
+                               "address-near-match",*(["v4mapped-address-near-match"] if "v4mapped" in covered else []),
+                               "udp-near-match","revoke","expiry"],
+                      "not_applicable":[mode for mode in BYPASS_MODES if mode not in covered]}
             self.store.put("qualification", self.boot, result)
             return result
         finally:

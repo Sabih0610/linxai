@@ -91,6 +91,18 @@ def main(argv=None):
                 refused[label] = "refused: " + type(exc).__name__
         step("injection_raw_and_file_actions_refused", all(v.startswith("refused") for v in refused.values()), **refused)
 
+        # 6 Dec 2026: stopping or restarting the services that keep the target reachable is refused
+        # before anything runs (the guard compares names without the .service suffix).
+        critical = {}
+        for unit in ("ssh", "sshd.service", "dbus", "systemd-networkd", "NetworkManager"):
+            for verb in ("service.stop", "service.restart"):
+                try:
+                    registry.prepare("remote.operation", {"asset": args.system, "action": verb, "parameters": {"service": unit}})
+                    critical[f"{verb} {unit}"] = "NOT REFUSED"
+                except ValueError as exc:
+                    critical[f"{verb} {unit}"] = "refused: " + type(exc).__name__
+        step("critical_services_refused_before_dispatch", all(v.startswith("refused") for v in critical.values()), **critical)
+
         bogus = Path(temp) / "known_hosts"
         bogus.write_text("127.0.0.1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEZrZXlGa2V5RmtleUZrZXlGa2V5RmtleUZrZXlGa2V5\n"); bogus.chmod(0o644)
         _, bad_service = service_for({args.system: dict(assets[args.system], known_hosts=str(bogus))})

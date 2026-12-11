@@ -22,4 +22,9 @@
     <message>OS password authentication is required for account enrollment changes</message>
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
   </action>
+  <action id="org.linxai.firewall.read">
+    <description>Read the firewall rules that apply to one port</description>
+    <message>Authentication is required to read the firewall rules for this port</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+  </action>
 </policyconfig>

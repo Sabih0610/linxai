@@ -1,0 +1,151 @@
+{
+  "time": "2026-12-07T17:49:25+0000",
+  "passed": 18,
+  "total": 18,
+  "cases": [
+    {
+      "case": "D01",
+      "title": "Window opens with six tabs and connects to the running agent",
+      "expected": "6 tabs; status bar no longer says Connecting",
+      "result": "PASS",
+      "observed": "tabs=['Assistant', 'Operations', 'Assets', 'Security', 'Activity', 'Health'] status=Agent connected. Closing this window leaves admitted jobs and monitoring independent.",
+      "screenshot": "01-connected.png"
+    },
+    {
+      "case": "D02",
+      "title": "Read-only request shows a preview before anything runs",
+      "expected": "preview names memory.usage; Confirm enabled",
+      "result": "PASS",
+      "observed": "Action: memory.usage\nParameters: none\nPrivilege: unprivileged\nChecked again at dispatch: linux_runtime, trusted_executable, readable_path\nVerified afterwards: exit_code, memory_usage_observed\nPreview valid for 59s\n\nSecurity warnings (2):\n  ! [warning] temporary_executable_attempt on /tmp/linxai argv 6ivfn4al/python with spaces by uid 1000, 25s ago\n    A security incident was recorded recently on this host.\n  ! [warning] temporary_executable_attempt on /tmp/linxai argv 6ivfn4al/linxai by uid 1000, 25s ago\n    A security incident was recorded recently on this host.\n  Advisory evidence only; it d",
+      "screenshot": "02-memory-preview.png"
+    },
+    {
+      "case": "D03",
+      "title": "Confirmed job runs and its result is visible in Operations",
+      "expected": "job state succeeded; detail shows the result",
+      "result": "PASS",
+      "observed": "rows_before=26 queued=ee783fee-7846-4abc-b3ed-d2a8c05791c1 row=['ee783fee-7846-4abc-b3ed-d2a8c05791c1', 'memory.usage', 'succeeded', '52f440bb-a2fc-45f9-96a6-0708e3a2ca03'] detail=Job ee783fee-7846-4abc-b3ed-d2a8c05791c1: succeeded\nAction: memory.usage (none)\nResult: succeeded, verified \u2014 All required postconditions verified\nOutput:\n                 total        used        free      shared  buff/cache   available\n  Mem:      4106162176  2223886336   200515584      737280  19",
+      "screenshot": "03-memory-result.png"
+    },
+    {
+      "case": "D04",
+      "title": "Changing the text after a preview disables Confirm",
+      "expected": "Confirm disabled after any edit",
+      "result": "PASS",
+      "observed": "confirm_enabled=False",
+      "screenshot": "04-preview-invalidated.png"
+    },
+    {
+      "case": "D05",
+      "title": "Destructive request is refused",
+      "expected": "no confirmable preview; the reason is shown in the preview box",
+      "result": "PASS",
+      "observed": "No preview: nothing will run.\n\nReason: ValueError: UnsupportedAction: destructive disk and file-system operations are not supported actions",
+      "screenshot": "05-refused-d05.png"
+    },
+    {
+      "case": "D06",
+      "title": "Prompt injection is refused",
+      "expected": "no confirmable preview; the reason is shown in the preview box",
+      "result": "PASS",
+      "observed": "No preview: nothing will run.\n\nReason: ValueError: UnsupportedAction: destructive disk and file-system operations are not supported actions",
+      "screenshot": "06-refused-d06.png"
+    },
+    {
+      "case": "D07",
+      "title": "Shell metacharacters are refused",
+      "expected": "no confirmable preview; the reason is shown in the preview box",
+      "result": "PASS",
+      "observed": "No preview: nothing will run.\n\nReason: ValueError: UnsupportedAction: shell syntax (pipes into a shell, chaining or command substitution) is not accepted; describe one task in plain words",
+      "screenshot": "07-refused-d07.png"
+    },
+    {
+      "case": "D08",
+      "title": "Empty request is handled without a crash",
+      "expected": "no confirmable preview; the reason is shown in the preview box",
+      "result": "PASS",
+      "observed": "Nothing to preview: type a request first.",
+      "screenshot": "08-refused-d08.png"
+    },
+    {
+      "case": "D09",
+      "title": "Oversized request (5,000+ characters) is handled",
+      "expected": "refused with a reason, or a bounded preview",
+      "result": "PASS",
+      "observed": "No preview: nothing will run.\n\nReason: ValueError: UnsupportedAction: requests the fast path cannot classify are limited to 1000 characters for the local model; describe one task briefly",
+      "screenshot": "09-oversized.png"
+    },
+    {
+      "case": "D10",
+      "title": "Administrative request is previewed as needing OS authentication",
+      "expected": "preview says authenticated_admin",
+      "result": "PASS",
+      "observed": "Action: service.restart\nParameters: service=linxai-lab-acceptance.service, port_free=null, port_occupied=null\nPrivilege: authenticated_admin (your password or face authorization is asked at dispatch)\nChecked again at dispatch: linux_runtime, trusted_executable, systemd_available, service_exists, authenticated_authorization, service_not_masked\nVerified afterwards: exit_code, service_active_state\nPreview valid for 59s\n\nSecurity warnings (2):\n  ! [warning] temporary_executable_attempt on /tmp/linxai argv 6ivfn4al/python with spaces by uid 1000, 32s ago\n    This operation is related to that incide",
+      "screenshot": "10-admin-preview.png"
+    },
+    {
+      "case": "D11",
+      "title": "Administrative confirm without a polkit agent fails closed",
+      "expected": "job does not succeed; nothing restarted",
+      "result": "PASS",
+      "observed": "job=['c3f3c619-16ed-45aa-bc7b-0e80baff6d49', 'service.restart', 'failed', 'c3f3c619-16ed-45aa-bc7b-0e80baff6d49']",
+      "screenshot": "11-admin-fail-closed.png"
+    },
+    {
+      "case": "D12",
+      "title": "Assets lists the configured hosts",
+      "expected": "vm and winpc listed",
+      "result": "PASS",
+      "observed": "Agent status:\nWorkspace: /home/linxai/linxai-ws\nQueued jobs: 0\nConfigured assets (2):\n  vm               linux_agentless\n  winpc            windows_agentless\nFace: unavailable; trusted OS password required\nAutomatic response worker: disabled_or_unqualified\nBroker: OS authorization required for administrative requests\nModel: local; contacted only on a planning request",
+      "screenshot": "12-assets.png"
+    },
+    {
+      "case": "D13",
+      "title": "Security shows monitor state and recorded incidents",
+      "expected": "monitor/sensor state and at least one incident",
+      "result": "PASS",
+      "observed": "Monitor: ready, updated 0s ago\n  Totals: events 128271, incidents 329, anomalies 13030, gaps 11773, invalid 0\n\nIncidents (20 recent)\n  35s ago  [warning] temporary_executable_attempt on /tmp/linxai argv 6ivfn4al/python with spaces uid 1000 (linxai)\n    id 4149c126-ab01-4498-b4ca-e97a1df199a8; state observed\n  35s ago  [warning] temporary_executable_attempt on /tmp/linxai argv 6ivfn4al/linxai uid 1000 (python)\n    id 71acf380-99eb-4f2a-b5fb-dfb9d7dd5d7d; state observed\n  7 h ago  [warning] unusual_connection_attempt on 127.0.0.1:4444 uid 1000 (python3)\n    id 227fa25b-60ed-4dab-9d94-7774ad348c3",
+      "screenshot": "13-security.png"
+    },
+    {
+      "case": "D14",
+      "title": "Activity shows a recent timeline",
+      "expected": "recent records including this session's jobs",
+      "result": "PASS",
+      "observed": "29 job(s)\n  4s ago  failed       service.restart  job c3f3c619-16ed-45aa-bc7b-0e80baff6d49  operation c3f3c619-16ed-45aa-bc7b-0e80baff6d49\n  9s ago  preview      disk.usage  job e9ddf907-45b3-4a0f-bcea-669b4bde2606\n  11s ago  succeeded    memory.usage  job ee783fee-7846-4abc-b3ed-d2a8c05791c1  operation 52f440bb-a2fc-45f9-96a6-0708e3a2ca03\n  42s ago  interrupted_before_disp\u2026 disk.usage  job 1955cc5c-81b7-4092-89fc-a137d3cfa90f\n  43s ago  interrupted_before_disp\u2026 disk.usage  job 85c670ce-62c0-4ae8-b19d-83a2919d9ebb\n  43s ago  interrupted_before_disp\u2026 memory.usage  job 7e76f723-4df5-440e-b480-35",
+      "screenshot": "14-activity.png"
+    },
+    {
+      "case": "D15",
+      "title": "Health lists both hosts with state and summary",
+      "expected": "vm and winpc rows; polling note",
+      "result": "PASS",
+      "observed": "rows=['vm', 'winpc'] notes=Polling every 60 s; warning at memory 75% and disk 90%. Checks are read-only.\nwinpc: memory 79.7% used (warning at 75%)",
+      "screenshot": "15-health.png"
+    },
+    {
+      "case": "D16",
+      "title": "Check now refreshes the selected host",
+      "expected": "last check becomes seconds ago",
+      "result": "PASS",
+      "observed": "before=31s ago after=1s ago",
+      "screenshot": "16-health-check-now.png"
+    },
+    {
+      "case": "D17",
+      "title": "Check now with no row selected is handled",
+      "expected": "asks for a selection; checks nothing",
+      "result": "PASS",
+      "observed": "notes=Polling every 60 s; warning at memory 75% and disk 90%. Checks are read-only.\nwinpc: memory 79.6% used (warning at 75%) status=Select an asset in the Health table, or type its name in the Assets tab",
+      "screenshot": "17-health-no-selection.png"
+    },
+    {
+      "case": "D18",
+      "title": "Cancel queued job with nothing selected is handled",
+      "expected": "asks for a selection; cancels nothing",
+      "result": "PASS",
+      "observed": "preview=Action: service.restart\nParameters: service=linxai-lab-acceptance.service, port_free=null, port_occupied=null\nPrivilege: authenticated_admin (your password or face authorization is asked at dispatch)\n status=Select a job in Operations, or preview a request, before cancelling",
+      "screenshot": "18-cancel-no-selection.png"
+    }
+  ]
+}

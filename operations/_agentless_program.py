@@ -15,6 +15,14 @@ AGENTLESS_CODE = r'''
 import re as _re, shlex, subprocess
 asset = request['asset']
 nested, nparams = params['action'], json.loads(params['parameters_json'])
+# One time budget for the whole run, inside the supervisor's limit (25 s for check/verify,
+# 100 s for apply). Each ssh call used to have its own 20-90 s timeout, so a slow restart
+# outlived the outer kill and ended as an unreconcilable review_required job.
+BUDGET_END = time.monotonic() + (95 if mode == 'apply' else 23)
+def remaining(limit):
+    left = BUDGET_END - time.monotonic()
+    if left < 1: raise TimeoutError('Remote operation time budget exhausted')
+    return min(limit, left)
 user_scope = asset['systemd_scope'] == 'user'
 def ssh(argv, timeout=20):
     command = shlex.join(['env', 'LC_ALL=C'] + list(argv))
@@ -23,7 +31,7 @@ def ssh(argv, timeout=20):
             '-o', 'ClearAllForwardings=yes', '-o', 'PermitLocalCommand=no', '-o', 'ControlMaster=no', '-o', 'ConnectTimeout=5',
             '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'UserKnownHostsFile=' + asset['known_hosts'], '-i', asset['key_path'],
             '-p', str(asset['port']), '--', asset['username'] + '@' + asset['host'], command]
-    result = subprocess.run(full, capture_output=True, timeout=timeout)
+    result = subprocess.run(full, capture_output=True, timeout=remaining(timeout))
     if result.returncode == 255: raise ConnectionError('SSH failed (host key, reachability or login): ' + result.stderr.decode(errors='replace')[-200:])
     return result.returncode, result.stdout.decode(errors='replace')[:65536], result.stderr.decode(errors='replace')[-400:]
 def systemctl(*args):
@@ -85,7 +93,7 @@ if nested in ('service.start', 'service.stop', 'service.restart'):
                 raise PermissionError('Target sudo policy does not allow this systemctl action non-interactively; '
                                       'the target owner must grant a narrow NOPASSWD rule')
             raise ValueError('systemctl %s failed: %s' % (verb, err))
-        deadline = time.monotonic() + 15; after = unit_state(unit)
+        deadline = min(time.monotonic() + 15, BUDGET_END - 1); after = unit_state(unit)
         while time.monotonic() < deadline and after['ActiveState'] in ('activating', 'deactivating', 'reloading'):
             time.sleep(0.5); after = unit_state(unit)
         if nested == 'service.restart' and after['ActiveEnterTimestampMonotonic'] == before['ActiveEnterTimestampMonotonic']:

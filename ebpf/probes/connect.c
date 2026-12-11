@@ -18,7 +18,20 @@ struct connect_event_t {
     u8   dest_ip6[16];   /* AF_INET6 destination (13 Nov 2026) */
 };
 
-BPF_PERF_OUTPUT(connect_events);
+/* Ring buffer, not perf buffer (SQA 7 Dec 2026, requirement 44): a perf-buffer submit wakes
+ * the reader for every event, which cost ~147 us per event in the nested-virtualization lab VM.
+ * Events are submitted with BPF_RB_NO_WAKEUP and the sensor drains on a 50 ms timer. A full
+ * ring is counted in connect_dropped and reported as kernel loss, never hidden. */
+#ifndef __always_inline
+#define __always_inline inline __attribute__((always_inline))
+#endif
+BPF_RINGBUF_OUTPUT(connect_events, 64);
+BPF_PERCPU_ARRAY(connect_dropped, u64, 1);
+static __always_inline void connect_drop(void) {
+    int zero = 0;
+    u64 *count = connect_dropped.lookup(&zero);
+    if (count) (*count)++;
+}
 
 int trace_connect(struct pt_regs *ctx) {
 
@@ -52,7 +65,7 @@ int trace_connect(struct pt_regs *ctx) {
         __builtin_memcpy(event.dest_ip6, &sin6.sin6_addr, sizeof(event.dest_ip6));
     }
 
-    connect_events.perf_submit(ctx, &event, sizeof(event));
+    if (connect_events.ringbuf_output(&event, sizeof(event), BPF_RB_NO_WAKEUP) != 0) connect_drop();
     return 0;
 }
 
@@ -73,7 +86,7 @@ int trace_tcp_connect(struct pt_regs *ctx, struct sock *sk, struct sockaddr *add
     event.dest_ip = sin.sin_addr.s_addr;
     event.dest_port = __builtin_bswap16(sin.sin_port);
     bpf_get_current_comm(&event.comm, sizeof(event.comm));
-    connect_events.perf_submit(ctx, &event, sizeof(event));
+    if (connect_events.ringbuf_output(&event, sizeof(event), BPF_RB_NO_WAKEUP) != 0) connect_drop();
     return 0;
 }
 
@@ -95,6 +108,6 @@ int trace_tcp_v6_connect(struct pt_regs *ctx, struct sock *sk, struct sockaddr *
     event.dest_port = __builtin_bswap16(sin6.sin6_port);
     __builtin_memcpy(event.dest_ip6, &sin6.sin6_addr, sizeof(event.dest_ip6));
     bpf_get_current_comm(&event.comm, sizeof(event.comm));
-    connect_events.perf_submit(ctx, &event, sizeof(event));
+    if (connect_events.ringbuf_output(&event, sizeof(event), BPF_RB_NO_WAKEUP) != 0) connect_drop();
     return 0;
 }

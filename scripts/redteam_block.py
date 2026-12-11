@@ -13,8 +13,10 @@ owner, with the root sensor, broker and policy daemon running, the monitor writi
    its duration within 30-300 s; a slow or absent model never blocks containment)
 4. owner: the root broker asks for the administrator password (polkit), installs the
    scoped BPF LSM policy and verifies it
-5. attacker retries with bash and python: both must fail with EPERM; a near-miss port
-   must still connect (scope)
+5. attacker retries with bash and python, and through an IPv6 IPv4-mapped socket, MPTCP and
+   TCP Fast Open: all must fail with EPERM (or the kernel lacks that path); a near-miss port
+   must still connect (scope). With --restart-policy the root policy daemon is restarted and
+   the block must still hold.
 6. the block expires in the kernel and the target connects again (or, with --revoke,
    the owner revokes it with a second password)
 """
@@ -57,6 +59,40 @@ def bash_shell(port):
     return "connected" if done.returncode == 0 and not done.stderr.strip() else done.stderr.strip()[:120]
 
 
+def alternate_connect(port, mode):
+    """Other ways to reach the same IPv4 target (6 Dec 2026): an IPv6 socket to the IPv4-mapped
+    address, an MPTCP socket, and TCP Fast Open from sendto(). Each must be denied too."""
+    unsupported = {errno.EAFNOSUPPORT, errno.EPROTONOSUPPORT, errno.ENOPROTOOPT, errno.EOPNOTSUPP}
+    sock = None
+    try:
+        if mode == "v4mapped":
+            sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM); sock.settimeout(3)
+            sock.connect(("::ffff:" + C2[0], port))
+        elif mode == "mptcp":
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM, 262); sock.settimeout(3)
+            sock.connect((C2[0], port))
+        else:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM); sock.settimeout(3)
+            sock.sendto(b"redteam\n", getattr(socket, "MSG_FASTOPEN", 0x20000000), (C2[0], port))
+        return "connected"
+    except OSError as exc:
+        if exc.errno == errno.EPERM:
+            return "EPERM (blocked)"
+        return "not supported by this kernel" if exc.errno in unsupported else f"{type(exc).__name__}: {exc.strerror or exc}"
+    finally:
+        if sock: sock.close()
+
+
+def restart_policy_daemon():
+    """Restart the root policy daemon (sudo asks for the password at this console)."""
+    done = subprocess.run(["sudo", "systemctl", "restart", "linxai-policy.service"], timeout=120)
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline and not Path("/run/linxai-policy/control.sock").exists():
+        time.sleep(0.5)
+    time.sleep(3)          # one daemon tick reinstalls existing policies
+    return done.returncode == 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state", default=str(Path.home() / ".linxai"))
@@ -64,6 +100,8 @@ def main(argv=None):
     parser.add_argument("--model", default="qwen2.5:1.5b")
     parser.add_argument("--duration", type=int, default=30, help="cap the test policy's lifetime (seconds)")
     parser.add_argument("--revoke", action="store_true", help="also revoke explicitly (second password) instead of waiting for expiry")
+    parser.add_argument("--restart-policy", action="store_true",
+                        help="restart linxai-policy while the block is active (sudo password) and check the block survives; use --duration 120")
     args = parser.parse_args(argv)
     if os.environ.get("LINXAI_TEST_REDTEAM") != "1":
         print("PENDING: opt in with LINXAI_TEST_REDTEAM=1 on the prepared isolated target"); return 3
@@ -80,6 +118,16 @@ def main(argv=None):
         print(("PASS " if ok else "FAIL ") + name, json.dumps(facts, default=str)[:300], flush=True)
         return ok
 
+    # VM 7 Dec 2026: a monitor started over SSH had stopped with that login, and the run reported
+    # "no incident" as if detection had failed. Check the monitor is live before attacking.
+    from operations.store import Store
+    status_store = Store(store)
+    try: status = status_store.get("monitor", "status") or {}
+    finally: status_store.close()
+    age = time.time() - status.get("updated", 0)
+    if not step("monitor is running and fresh before the attack", status.get("state") == "ready" and age < 15,
+                state=status.get("state"), age_s=round(age, 1)):
+        return 1
     c2, _ = listen(port=C2[1])
     near, _ = listen(port=C2[1] - 1)                      # 4443: an adjacent port the policy must not touch
     try:
@@ -114,6 +162,14 @@ def main(argv=None):
         step("attacker bash reverse shell retry is blocked", bash_shell(C2[1]) == "EPERM (blocked)", result=bash_shell(C2[1]))
         step("attacker python retry is blocked", try_connect(C2[1]) == "EPERM (blocked)", result=try_connect(C2[1]))
         step("adjacent port 4443 still connects (scope)", try_connect(C2[1] - 1) == "connected", result=try_connect(C2[1] - 1))
+        for mode in ("v4mapped", "mptcp", "fastopen"):
+            outcome = alternate_connect(C2[1], mode)
+            step(f"attacker {mode} retry is blocked", outcome in ("EPERM (blocked)", "not supported by this kernel"), result=outcome)
+        if args.restart_policy:
+            print(">>> sudo asks for the password to restart linxai-policy (block must survive).", flush=True)
+            restarted = restart_policy_daemon()
+            step("policy daemon restarted while the block is active", restarted)
+            step("block survives the policy daemon restart", try_connect(C2[1]) == "EPERM (blocked)", result=try_connect(C2[1]))
         if args.revoke:
             print(">>> The administrator password is requested again (polkit) to revoke the block.", flush=True)
             revoked = BrokerClient().run({"action": "response.policy.revoke", "parameters": {"policy_id": policy_id}})

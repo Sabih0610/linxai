@@ -218,7 +218,11 @@ class OperationService:
                        reason=observed.reason if valid else "Missing, malformed or uncorrelated observation",
                        evidence_sha256=hashlib.sha256(observed.evidence.encode()).hexdigest() if valid else "")
             if not passed:
-                raise _Stop(f"{phase}_failed", f"Required {required.identifier} did not pass completely")
+                # SQA 7 Dec 2026: health showed only "did not pass completely" while the audit held
+                # the cause ("Command deadline exceeded"). The owner now sees the cause too.
+                cause = ("Missing, malformed or uncorrelated observation" if not valid else
+                         observed.reason if not observed.ok else "observation arrived after the deadline")
+                raise _Stop(f"{phase}_failed", f"Required {required.identifier} did not pass completely: {cause[:200]}")
             observations.append(observed)
         return tuple(observations)
 

@@ -32,7 +32,7 @@ def main():
         input('Present '+case+'; press Enter when ready: ')
         import secrets
         sequence=[secrets.choice(('left','right')) for _ in range(2)]
-        print('Move horizontally in these directions: '+', '.join(sequence),flush=True)
+        print('Turn your head (do not slide it) in these directions: '+', '.join(sequence),flush=True)
         try:
             result=CameraProcess(uid,config['camera_index']).run('authenticate',str(uuid4()),sequence)
             bound=result.get('uid')==uid and result.get('provider')==profile['provider'] and result.get('template_sha256')==profile['template_sha256']

@@ -13,14 +13,23 @@ struct openat_event_t {
     int  flags;
 };
 
-#ifndef __always_inline
-#define __always_inline inline __attribute__((always_inline))
-#endif
-
 #define FILENAME_LEN 128
 #define MAX_MATCH_LEN 16
 
-BPF_PERF_OUTPUT(openat_events);
+/* Ring buffer, not perf buffer (SQA 7 Dec 2026, requirement 44): a perf-buffer submit wakes
+ * the reader for every event, which cost ~147 us per event in the nested-virtualization lab VM.
+ * Events are submitted with BPF_RB_NO_WAKEUP and the sensor drains on a 50 ms timer. A full
+ * ring is counted in openat_dropped and reported as kernel loss, never hidden. */
+#ifndef __always_inline
+#define __always_inline inline __attribute__((always_inline))
+#endif
+BPF_RINGBUF_OUTPUT(openat_events, 256);
+BPF_PERCPU_ARRAY(openat_dropped, u64, 1);
+static __always_inline void openat_drop(void) {
+    int zero = 0;
+    u64 *count = openat_dropped.lookup(&zero);
+    if (count) (*count)++;
+}
 
 static __always_inline int starts_with_bytes(char *path, char *prefix, int prefix_len) {
 #pragma unroll
@@ -140,7 +149,7 @@ TRACEPOINT_PROBE(syscalls, sys_enter_openat) {
     bpf_probe_read_user_str(&event.filename, sizeof(event.filename), args->filename);
 
     if (is_sensitive_path(event.filename)) {
-        openat_events.perf_submit(args, &event, sizeof(event));
+        if (openat_events.ringbuf_output(&event, sizeof(event), BPF_RB_NO_WAKEUP) != 0) openat_drop();
         return 0;
     }
 
@@ -148,6 +157,6 @@ TRACEPOINT_PROBE(syscalls, sys_enter_openat) {
         return 0;
     }
 
-    openat_events.perf_submit(args, &event, sizeof(event));
+    if (openat_events.ringbuf_output(&event, sizeof(event), BPF_RB_NO_WAKEUP) != 0) openat_drop();
     return 0;
 }

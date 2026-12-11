@@ -80,6 +80,17 @@ def main(argv=None):
                 refused[label] = "refused: " + type(exc).__name__
         step("injection_raw_and_file_actions_refused", all(v.startswith("refused") for v in refused.values()), **refused)
 
+        # 6 Dec 2026: the Windows names in the critical list never matched before (the registry adds
+        # '.service'), so WinRM, RDP, RPC, firewall and event log could be stopped remotely.
+        critical = {}
+        for name in ("WinRM", "TermService", "RpcSs", "LanmanServer", "EventLog", "MpsSvc", "sshd"):
+            try:
+                registry.prepare("remote.operation", {"asset": args.asset, "action": "service.stop", "parameters": {"service": name}})
+                critical[name] = "NOT REFUSED"
+            except ValueError as exc:
+                critical[name] = "refused: " + type(exc).__name__
+        step("critical_services_refused_before_dispatch", all(v.startswith("refused") for v in critical.values()), **critical)
+
         bogus = Path(temp) / "known_hosts"
         entry = assets[args.asset]["host"] if assets[args.asset]["port"] == 22 else f"[{assets[args.asset]['host']}]:{assets[args.asset]['port']}"
         bogus.write_text(entry + " ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEZrZXlGa2V5RmtleUZrZXlGa2V5RmtleUZrZXlGa2V5\n"); bogus.chmod(0o644)

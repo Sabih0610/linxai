@@ -100,6 +100,7 @@ def config_main(m):
         if mode == 'apply':
             if len(text) > 60000: raise ValueError('Target too large to snapshot safely')
             if not transactions.exists(): transactions.mkdir(mode=0o700)
+            prune_transactions(transactions)
             if sum(1 for _ in transactions.iterdir()) >= 1000: raise ValueError('Transaction retention full; archive before mutation')
             atomic(transaction, encoded({'schema': 1, 'asset': params['asset'], 'uid': uid, 'feature': feature, 'settings': settings,
                                          'prior': text, 'prefixes': prefixes, 'existing_depth': existing_depth(m, path),

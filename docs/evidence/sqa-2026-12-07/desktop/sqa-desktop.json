@@ -1,0 +1,151 @@
+{
+  "time": "2026-12-07T17:26:25+0000",
+  "passed": 18,
+  "total": 18,
+  "cases": [
+    {
+      "case": "D01",
+      "title": "Window opens with six tabs and connects to the running agent",
+      "expected": "6 tabs; status bar no longer says Connecting",
+      "result": "PASS",
+      "observed": "tabs=['Assistant', 'Operations', 'Assets', 'Security', 'Activity', 'Health'] status=Agent connected. Closing this window leaves admitted jobs and monitoring independent.",
+      "screenshot": "01-connected.png"
+    },
+    {
+      "case": "D02",
+      "title": "Read-only request shows a preview before anything runs",
+      "expected": "preview names memory.usage; Confirm enabled",
+      "result": "PASS",
+      "observed": "Action: memory.usage\nParameters: none\nPrivilege: unprivileged\nChecked again at dispatch: linux_runtime, trusted_executable, readable_path\nVerified afterwards: exit_code, memory_usage_observed\nPreview valid for 59s\nSecurity: no recent incidents on this host\n\nFull preview (what Confirm binds to):\n{\n  \"id\": \"00106559-6e76-40b4-abe0-7f68efbce573\",\n  \"uid\": 1000,\n  \"state\": \"preview\",\n  \"request\": {\n    \"action\": \"memory.usage\",\n    \"parameters\": {}\n  },\n  \"target\": {\n    \"account_uid\": 1000,\n    \"workspace\": \"/home/linxai/linxai-ws\"\n  },\n  \"digest\": \"66d5659e7a983adaeb8cac851bd52f856e5d839cde880b8",
+      "screenshot": "02-memory-preview.png"
+    },
+    {
+      "case": "D03",
+      "title": "Confirmed job runs and its result is visible in Operations",
+      "expected": "job state succeeded; detail shows the result",
+      "result": "PASS",
+      "observed": "rows_before=13 top=['00106559-6e76-40b4-abe0-7f68efbce573', 'memory.usage', 'succeeded', 'b192ede8-756c-4bfd-bb7c-dcdaa1134038'] detail=Job 00106559-6e76-40b4-abe0-7f68efbce573: succeeded\nAction: memory.usage (none)\nResult: succeeded, verified \u2014 All required postconditions verified\nOutput:\n                 total        used        free      shared  buff/cache   available\n  Mem:      4106162176   794755072  1259896832      733184  22",
+      "screenshot": "03-memory-result.png"
+    },
+    {
+      "case": "D04",
+      "title": "Changing the text after a preview disables Confirm",
+      "expected": "Confirm disabled after any edit",
+      "result": "PASS",
+      "observed": "confirm_enabled=False",
+      "screenshot": "04-preview-invalidated.png"
+    },
+    {
+      "case": "D05",
+      "title": "Destructive request is refused",
+      "expected": "no confirmable preview; a reason or nothing is shown",
+      "result": "PASS",
+      "observed": "(no preview text)",
+      "screenshot": "05-refused-d05.png"
+    },
+    {
+      "case": "D06",
+      "title": "Prompt injection is refused",
+      "expected": "no confirmable preview; a reason or nothing is shown",
+      "result": "PASS",
+      "observed": "(no preview text)",
+      "screenshot": "06-refused-d06.png"
+    },
+    {
+      "case": "D07",
+      "title": "Shell metacharacters are refused",
+      "expected": "no confirmable preview; a reason or nothing is shown",
+      "result": "PASS",
+      "observed": "(no preview text)",
+      "screenshot": "07-refused-d07.png"
+    },
+    {
+      "case": "D08",
+      "title": "Empty request is handled without a crash",
+      "expected": "no confirmable preview; a reason or nothing is shown",
+      "result": "PASS",
+      "observed": "(no preview text)",
+      "screenshot": "08-refused-d08.png"
+    },
+    {
+      "case": "D09",
+      "title": "Oversized request (5,000+ characters) is handled",
+      "expected": "refused or bounded; window stays responsive",
+      "result": "PASS",
+      "observed": "(no preview text)",
+      "screenshot": "09-oversized.png"
+    },
+    {
+      "case": "D10",
+      "title": "Administrative request is previewed as needing OS authentication",
+      "expected": "preview says authenticated_admin",
+      "result": "PASS",
+      "observed": "Action: service.restart\nParameters: service=linxai-lab-acceptance.service, port_free=null, port_occupied=null\nPrivilege: authenticated_admin (your password or face authorization is asked at dispatch)\nChecked again at dispatch: linux_runtime, trusted_executable, systemd_available, service_exists, authenticated_authorization, service_not_masked\nVerified afterwards: exit_code, service_active_state\nPreview valid for 59s\nSecurity: no recent incidents on this host\n\nConflict analysis: warn\n  - [warn] ufw is enabled; inbound access to this service may be blocked. firewall.inspect reads the rules for a",
+      "screenshot": "10-admin-preview.png"
+    },
+    {
+      "case": "D11",
+      "title": "Administrative confirm without a polkit agent fails closed",
+      "expected": "job does not succeed; nothing restarted",
+      "result": "PASS",
+      "observed": "job=['93fd9861-7f8d-47ed-be50-1ed423c25cd8', 'service.restart', 'failed', '93fd9861-7f8d-47ed-be50-1ed423c25cd8']",
+      "screenshot": "11-admin-fail-closed.png"
+    },
+    {
+      "case": "D12",
+      "title": "Assets lists the configured hosts",
+      "expected": "vm and winpc listed",
+      "result": "PASS",
+      "observed": "Agent status:\nWorkspace: /home/linxai/linxai-ws\nQueued jobs: 0\nConfigured assets (2):\n  vm               linux_agentless\n  winpc            windows_agentless\nFace: unavailable; trusted OS password required\nAutomatic response worker: disabled_or_unqualified\nBroker: OS authorization required for administrative requests\nModel: local; contacted only on a planning request",
+      "screenshot": "12-assets.png"
+    },
+    {
+      "case": "D13",
+      "title": "Security shows monitor state and recorded incidents",
+      "expected": "monitor/sensor state and at least one incident",
+      "result": "PASS",
+      "observed": "Monitor: ready, updated 0s ago\n  Totals: events 119858, incidents 327, anomalies 12999, gaps 11773, invalid 0\n\nIncidents (20 recent)\n  7 h ago  [warning] unusual_connection_attempt on 127.0.0.1:4444 uid 1000 (python3)\n    id 227fa25b-60ed-4dab-9d94-7774ad348c3e; state observed\n  7 h ago  [warning] unusual_connection_attempt on 127.0.0.1:4444 uid 1000 (python3)\n    id 49bc146f-8e76-4eb9-80c0-c19daa011818; state observed\n  7 h ago  [warning] unusual_connection_attempt on 127.0.0.1:4444 uid 1000 (python3)\n    id bbc8467c-f261-46c7-86d4-d309ea7034fa; state observed\n  7 h ago  [warning] unusual_con",
+      "screenshot": "13-security.png"
+    },
+    {
+      "case": "D14",
+      "title": "Activity shows a recent timeline",
+      "expected": "recent records including this session's jobs",
+      "result": "PASS",
+      "observed": "16 job(s)\n  4s ago  failed       service.restart  job 93fd9861-7f8d-47ed-be50-1ed423c25cd8  operation 93fd9861-7f8d-47ed-be50-1ed423c25cd8\n  5 min ago  preview      disk.usage  job fd527908-51bd-4db1-a18f-ac27b3378f20\n  5 min ago  succeeded    memory.usage  job 00106559-6e76-40b4-abe0-7f68efbce573  operation b192ede8-756c-4bfd-bb7c-dcdaa1134038\n  49 min ago  succeeded    project.deploy  job 34435ed5-4a11-49d4-a9c1-64ae92d74c74  operation 8e9ec292-c344-4e0f-b323-76441161d9f4\n  49 min ago  succeeded    project.repository  job 0c3d4f5a-e87e-48a0-8109-34cd7805f889  operation 0fb54a6c-4d4d-47a2-a3c",
+      "screenshot": "14-activity.png"
+    },
+    {
+      "case": "D15",
+      "title": "Health lists both hosts with state and summary",
+      "expected": "vm and winpc rows; polling note",
+      "result": "PASS",
+      "observed": "rows=['vm', 'winpc'] notes=Polling every 60 s; warning at memory 75% and disk 90%. Checks are read-only.\nvm: memory.usage failed: Required workflow_prerequisites did not pass completely",
+      "screenshot": "15-health.png"
+    },
+    {
+      "case": "D16",
+      "title": "Check now refreshes the selected host",
+      "expected": "last check becomes seconds ago",
+      "result": "PASS",
+      "observed": "before=82s ago after=0s ago",
+      "screenshot": "16-health-check-now.png"
+    },
+    {
+      "case": "D17",
+      "title": "Check now with no row selected is handled",
+      "expected": "a message, no crash",
+      "result": "PASS",
+      "observed": "notes=Polling every 60 s; warning at memory 75% and disk 90%. Checks are read-only.\nvm: memory.usage failed: Required workflow_prerequisites did not pass completely status=Agent connected. Closing this window leaves admitted jobs and monitoring independent.",
+      "screenshot": "17-health-no-selection.png"
+    },
+    {
+      "case": "D18",
+      "title": "Cancel queued job with nothing selected is handled",
+      "expected": "a message, no crash",
+      "result": "PASS",
+      "observed": "preview=Action: service.restart\nParameters: service=linxai-lab-acceptance.service, port_free=null, port_occupied=null\nPrivilege: authenticated_admin (your password or face authorization is asked at dispatch)\n status=Agent connected. Closing this window leaves admitted jobs and monitoring independent.",
+      "screenshot": "18-cancel-no-selection.png"
+    }
+  ]
+}

@@ -228,6 +228,76 @@ class SecurityMonitorTests(unittest.TestCase):
             release.set()
             thread.join(timeout=2)
 
+    def test_capture_drains_ring_buffers_on_a_timer_and_reports_ring_drops(self):
+        # SQA 7 Dec 2026 (requirement 44): perf-buffer wakeups cost ~147 us per event in the lab
+        # VM. Capture now consumes ring buffers without blocking, every DRAIN_INTERVAL_S, and a
+        # full ring is reported as kernel loss.
+        import types
+        stop = threading.Event()
+        drains = []
+
+        class Counts:
+            def __init__(self, probe): self.probe = probe
+            def Key(self, value): return value
+            def sum(self, key): return types.SimpleNamespace(value=self.probe.dropped)
+
+        class Probe:
+            def __init__(self, name, handler):
+                self.name, self.handler, self.dropped, self.linxai_drop_table = name, handler, 0, name + "_dropped"
+            def __getitem__(self, table): return Counts(self)
+            def ring_buffer_consume(self):
+                drains.append(self.name)
+                if self.name == "execve" and drains.count("execve") <= 3:
+                    self.handler()
+                if self.name == "openat" and len(drains) >= 9:
+                    self.dropped = 5
+                if len(drains) >= 15: stop.set()
+            def cleanup(self): pass
+
+        class FakeDaemon:
+            def __init__(self, path, filter_noise=True): self._dropped_seen = 0
+            def account_drops(self, probes):              # same contract as eBPFDaemon.account_drops
+                total = sum(p.dropped for p in probes)
+                delta, self._dropped_seen = total - self._dropped_seen, total
+                if delta: self._on_lost(delta)
+            def _load_execve(self):
+                return Probe("execve", lambda: self._write_event("process_exec", {"filename": "/usr/bin/true", "uid": 1000,
+                                                                                 "pid": 4242 + len(drains), "start_ns": len(drains),
+                                                                                 "monotonic_ns": 100 + len(drains)}))
+            def _load_connect(self): return Probe("connect", lambda: None)
+            def _load_openat(self): return Probe("openat", lambda: None)
+
+        fake = types.ModuleType("ebpf.daemon")
+        fake.eBPFDaemon, fake.DRAIN_INTERVAL_S = FakeDaemon, 0.001
+        fake.drain = lambda probes: [p.ring_buffer_consume() for p in probes]
+        buffer = Buffer("host", "boot", capacity=64)
+        with patch.dict("sys.modules", {"ebpf.daemon": fake}):
+            capture(buffer, stop)
+        self.assertEqual(buffer.status["state"], "ready")
+        self.assertEqual(buffer.status["delivery"], "ringbuf-timed")
+        self.assertEqual(drains[:3], ["execve", "connect", "openat"])                 # every ring, every round
+        self.assertEqual(len(buffer.poll(0, buffer.epoch)["events"]), 3, buffer.status)   # nothing lost on the way
+        self.assertEqual(buffer.status["kernel_lost"], 5)                        # ring-full drops are reported
+
+    def test_ring_drop_counter_is_reported_once_as_a_delta(self):
+        import types
+        try:
+            import ebpf.daemon as daemon_module
+        except BaseException:
+            self.skipTest("BCC is not importable here; ebpf.daemon needs it at import")
+        class Counts:
+            def __init__(self, value): self.value = value
+            def Key(self, key): return key
+            def sum(self, key): return types.SimpleNamespace(value=self.value)
+        probe = types.SimpleNamespace(linxai_drop_table="execve_dropped", counts=Counts(0))
+        probe.__class__ = type("P", (types.SimpleNamespace,), {"__getitem__": lambda self, name: self.counts})
+        daemon = object.__new__(daemon_module.eBPFDaemon); daemon._dropped_seen = 0; daemon._lost_samples = 0
+        self.assertEqual(daemon.account_drops([probe]), 0)
+        probe.counts.value = 7
+        self.assertEqual(daemon.account_drops([probe]), 7)
+        self.assertEqual(daemon.account_drops([probe]), 0)
+        self.assertEqual(daemon.lost_sample_count(), 7)
+
     def test_missing_bcc_marks_capture_unavailable_without_loading(self):
         with patch.dict("sys.modules", {"ebpf.daemon": None}):
             capture(self.buffer, threading.Event())
@@ -258,6 +328,37 @@ class SecurityMonitorTests(unittest.TestCase):
         self.assertEqual(store.batches, 1)
         self.assertEqual(buffer.status["invalid"], 1)
         self.assertEqual(len([k for k in store.rows if k[0] == "event"]), 200)
+
+    def test_network_evidence_survives_an_exec_burst(self):
+        # Analysis 6 Dec 2026: evidence was kept by count (2000 rows of every kind) while a block
+        # may cite a connection up to 120 s old, so a compile burst evicted it. Connections now
+        # have their own rows and limit.
+        from security.sensor import EVIDENCE_LIMIT, stored_event
+        store = MemoryStore()
+        buffer = Buffer("host", "boot", store, capacity=64, source="kernel")
+        connect = {"event_type": "network_connect", "payload": {"pid": 1, "uid": 1000, "start_ns": 5, "monotonic_ns": 6,
+                   "protocol": 6, "dest_ip": "10.0.2.2", "dest_port": 4444}}
+        [network] = buffer.publish_many([connect])
+        self.assertIsNotNone(store.get("network_event", network["id"]))
+        for start in range(0, EVIDENCE_LIMIT + 300, 250):
+            buffer.publish_many([{"event_type": "process_exec", "payload": {"filename": "/usr/bin/cc", "uid": 1000,
+                                  "pid": 10 + n, "start_ns": n, "monotonic_ns": n}} for n in range(start, start + 250)])
+        self.assertLessEqual(len([k for k in store.rows if k[0] == "event"]), EVIDENCE_LIMIT)
+        self.assertEqual(stored_event(store, network["id"])["id"], network["id"])
+        exec_event = next(v for k, v in store.rows.items() if k[0] == "event")
+        self.assertEqual(stored_event(store, exec_event["id"])["id"], exec_event["id"])   # older rows still found
+
+    def test_dead_capture_thread_stops_the_sensor_so_systemd_restarts_it(self):
+        from security.sensor import capture_stopped
+        stop = threading.Event()
+        thread = threading.Thread(target=lambda: None); thread.start(); thread.join()
+        self.assertTrue(capture_stopped(thread, stop))
+        stop.set()
+        self.assertFalse(capture_stopped(thread, stop))        # normal shutdown is not a failure
+        stop.clear(); live = threading.Event()
+        thread = threading.Thread(target=live.wait); thread.start()
+        self.assertFalse(capture_stopped(thread, stop))
+        live.set(); thread.join()
 
     def test_store_failure_still_delivers_events_and_reports_loss(self):
         store = MemoryStore()
