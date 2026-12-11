@@ -154,7 +154,7 @@ server security and need an owner decision.
 9. **No automatic reconnect.** The brief asks for a clear disconnected state with Reconnect; automatic
    retries could also hammer a server that is rate-limiting logins.
 10. **Folder build, no installer, unsigned** (section 4). PyInstaller was installed into a scratch
-    folder outside the repository (`pip install --target`, version 6.22.3, from PyPI) to prove the build
+    folder outside the repository (`C:\Users\Sabih\AppData\Local\Temp\claude\s\797665175283\scratchpad\pi`, `pip install --target`, run with the .venv-windows pip, which only wrote to that folder; checked afterwards: `pip list` of `.venv-windows` and of the system Python shows no PyInstaller, nothing was added to either, and nothing to the repository, version 6.22.3, from PyPI) to prove the build
     once; the build tool is not committed and the main virtual environment was not changed. It is pinned in
     `packaging/windows/requirements-build.txt`.
 11. **Branch.** The brief names `feat/windows-console`, but that branch is already checked out by the main
@@ -183,7 +183,14 @@ Fill-in at the end of the work; see the bottom of this section for the lab run.
 * **Packaged build**: `PyInstaller` produced `LINxAI-Console.exe` (about 120 MB folder) and it started and stayed up
   offscreen for 10 s with an empty `%APPDATA%`.
 
-**Window run against the lab VM: NOT done; done against the fake bridge instead.** After the transport check above, the VM's sshd
+**Second attempt, 11 December ~14:50, VM back (uptime 23 min, broker/sensor/policy active, no soak):** the window connected over real
+ssh with the strict host-key flow (W01 transport part, W04 Protection, W05 killed ssh shows *disconnected*, all real), but **no LINxAI agent was
+running** (`~/.linxai/agent.sock` stale, no agent process, no user units), so every agent call was refused and the memory, Reconnect-to-working and
+administrator cases (W02, W03, W06, W07) failed for that reason, not because of the console. Evidence as it happened: `docs/evidence/windows-console/real-vm/`
+(7 cases, 5 marked FAIL). Per the lab rules no unit was started. The model-reaching requests sent: 2 (60 s apart, both refused by the planner without a model
+because nothing answered). **Still to do:** start the lab agent, rerun the command below.
+
+**First attempt: NOT done against the VM; done against the fake bridge instead.** After the transport check above, the VM's sshd
 stopped answering (`Connection timed out during banner exchange`, then `Connection reset`; VirtualBox still listed the VM
 as running and the host CPU was about 4 % busy) from about 14:15 until the end of this session, over more than an hour of
 retries. Nothing was done to the VM to recover it (no reset, no unit changes). The full window run was therefore made with

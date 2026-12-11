@@ -164,6 +164,19 @@ def main(argv=None):
     window.reconnect_button.click()
     ok = until(lambda: window.connected is True and window.server_label.text().endswith("connected") and not window.reconnect_button.isVisibleTo(window), 60); pump(1.0)
     record("W06", "Reconnect restores the session", ok, f"label={window.server_label.text()} status={window.status.text()}", "reconnected")
+    if not args.fake:
+        time.sleep(60)                                   # lab rule: model-reaching requests at least 60 s apart
+    before = len(window.cards)
+    window.tabs.setCurrentIndex(0)
+    window.input.setText("restart linxai-lab-acceptance"); window.plan_button.click()
+    until(lambda: window.pending_chat is None, 150); pump(1.0)
+    card = window.active
+    text = "\n".join(c.plain() for c in window.cards[before:])
+    record("W07", "Administrator request says approval is needed on the server (previewed, NOT confirmed, nothing runs)",
+           card is not None and "This needs administrator approval on the server" in text and "Risk: High." in text
+           and "Your computer will ask for your password" not in text, text, "admin-preview")
+    if card is not None:
+        window.cancel_preview(card)
     console.close()
     (out / "console-session.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     failed = [r for r in results if r["result"] != "PASS"]
