@@ -72,7 +72,13 @@ QPushButton#suggestion {{ padding: 6px 12px; }}
 
 
 def build_window(client, voice_model=None, readiness=None):
-    """`readiness` is a callable returning operations.status.collect()'s report (tests pass a double)."""
+    """`readiness` is a callable returning operations.status.collect()'s report (tests pass a double).
+
+    `client` needs only call(method, **fields). A client that reaches an agent on another computer (the
+    Windows console, ui.console) may also carry `client.chrome`, an object with label(), state(),
+    problem(), admin_note, reconnect() and open_servers(parent): the window then shows which server it is
+    talking to, a Reconnect button when the connection is lost and a Servers button. Nothing else in the
+    window changes: it still shows what the agent says and confirms only what the owner clicked."""
     from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal, Qt
     from PySide6.QtGui import QFontDatabase
     from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QTabWidget, QLineEdit,
@@ -83,6 +89,7 @@ def build_window(client, voice_model=None, readiness=None):
         def readiness():
             from operations.status import collect
             return collect()
+    chrome = getattr(client, "chrome", None)
     mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
     mono.setFamilies(["DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Consolas", "Courier New", "monospace"])
     mono.setStyleHint(mono.StyleHint.Monospace)
@@ -229,9 +236,19 @@ def build_window(client, voice_model=None, readiness=None):
                 row.addWidget(name); row.addWidget(value); row.addSpacing(14)
                 self.strip[key] = (name, value)
             row.addStretch(1)
-            hint = text_label("Hover over a word to see what it means", "muted", wrap=False)
-            hint.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-            row.addWidget(hint)
+            self.server_label, self.reconnect_button, self.servers_button = None, None, None
+            if chrome is not None:
+                self.server_label = text_label("", "serverlabel", wrap=False, tone="muted")
+                self.server_label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+                self.reconnect_button = push("Reconnect", self.reconnect_server, "reconnect")
+                self.servers_button = push("Servers…", lambda: chrome.open_servers(self), "servers")
+                self.reconnect_button.hide()
+                for widget in (self.server_label, self.reconnect_button, self.servers_button): row.addWidget(widget)
+                self.show_server()
+            else:
+                hint = text_label("Hover over a word to see what it means", "muted", wrap=False)
+                hint.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+                row.addWidget(hint)
             outer.addWidget(frame)
 
         def build_notice(self, outer):
@@ -613,7 +630,8 @@ def build_window(client, voice_model=None, readiness=None):
             card.add(view["title"] + ".", "title")
             card.add("Where: " + view["where"])
             card.add("Risk: " + view["risk"], tone={"none": "ok", "low": "ok", "medium": "warn", "high": "bad"}[view["risk_level"]])
-            card.add("Password needed: " + view["password"])
+            card.add("Password needed: " + (chrome.admin_note if chrome is not None and view["admin"] else view["password"]),
+                     tone="warn" if chrome is not None and view["admin"] else None)
             for line in view["warnings"]:
                 card.add("Recent security warning: " + line, tone="warn")
             if view["warnings"]:
@@ -947,8 +965,33 @@ def build_window(client, voice_model=None, readiness=None):
             if not self.call(readiness, done, failed):
                 self.reading_report = False
 
+        def show_server(self):
+            """Which server this window is talking to and whether the link is up (remote clients only)."""
+            if chrome is None or self.server_label is None:
+                return
+            state = chrome.state()
+            word, tone = {"connected": ("connected", "ok"), "connecting": ("connecting…", "warn")}.get(state, ("disconnected", "bad"))
+            text = f"Server: {clean(chrome.label(), 90)} — {word}"
+            if self.server_label.text() != text or self.server_label.property("tone") != tone:
+                self.server_label.setText(text); restyle(self.server_label, tone=tone)
+            self.server_label.setToolTip("" if state == "connected" else clean(chrome.problem(), 400))
+            self.reconnect_button.setVisible(state == "disconnected")
+
+        def reconnect_server(self):
+            self.reconnect_button.setEnabled(False)
+            self.notify("Connecting to the server…", hold=30)
+            def done(value):
+                self.reconnect_button.setEnabled(True)
+                self.show_server()
+                self.refresh()
+            self.call(chrome.reconnect, done, lambda reason: (self.reconnect_button.setEnabled(True), self.show_server()))
+            self.show_server()
+
         def show_strip(self):
+            self.show_server()
             for key, label, word, tone, tip in status_strip(self.report, self.connected, self.last_security):
+                if key == "core" and chrome is not None and chrome.state() != "connected":
+                    word, tone, tip = "disconnected", "bad", "This window is not connected to the server. " + clean(chrome.problem(), 200)
                 name, value = self.strip[key]
                 if value.text() != word or value.property("tone") != tone:
                     value.setText(word); restyle(value, tone=tone)
@@ -1213,6 +1256,8 @@ def build_window(client, voice_model=None, readiness=None):
             def failed(reason):
                 self.refreshing = False
                 self.connected, self.last_error = False, plain_failure(reason, "view")
+                if chrome is not None and chrome.state() != "connected":
+                    self.last_error = clean(chrome.problem(), 400)
                 self.show_strip()
                 self.read_report()
                 self.banner_title.setText("Cannot check"); self.banner_reason.setText(self.last_error)
