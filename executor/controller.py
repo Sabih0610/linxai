@@ -3,9 +3,9 @@
 #
 # Receives a validated AI execution plan from the CIE.
 # Handles:
-#   - subprocess execution with stdout/stderr capture
+#   - execution of built argument lists (never a shell) with stdout/stderr capture
 #   - 30-second timeout guard
-#   - sudo escalation with face authentication gate
+#   - refusal of everything that needs administrator rights (use `linxai --ask`)
 #   - structured ExecutionResult output
 #   - explicit reporting when generated rollback needs review
 #
@@ -16,9 +16,9 @@
 # It only executes plans that CIE has already approved.
 
 import os
+import posixpath
 import re
 import time
-import shlex
 import signal
 import logging
 import subprocess
@@ -27,11 +27,10 @@ import threading
 import queue
 from typing import Optional
 
-from executor.command_builder import build as build_command
+from executor.command_builder import build as build_command, steps as command_steps
 from executor.result import (
     ExecutionResult,
     make_blocked_result,
-    make_auth_failed_result,
 )
 from system.destructive_guard import check_destructive_command
 
@@ -60,13 +59,57 @@ TIMEOUTS = {
 LONG_RUNNING_INTENTS = {"package_install", "package_remove", "package_update", "env_setup"}
 QUERY_PARTIAL_SUCCESS_INTENTS = {"file_find", "grep", "diff"}
 
+# Fix round 11 Dec 2026 (CP-1, CP-2). The legacy terminal has no route to root: it never adds
+# sudo, never starts a program that asks for a password and never reads one. Whether a request
+# needs administrator rights is decided here from the intent and from the program that would be
+# started, not from the model's requires_sudo flag (which can only add a refusal).
+PRIVILEGED_INTENTS = frozenset({
+    "service_start", "service_stop", "service_restart", "service_enable", "service_disable", "service_reload",
+    "package_install", "package_remove", "package_update", "user_add", "user_remove", "user_password",
+    "firewall_add", "firewall_remove",
+})
+ESCALATION_TOOLS = frozenset({"sudo", "sudoedit", "su", "pkexec", "doas", "run0", "runuser", "systemd-run"})
+PACKAGE_TOOLS = frozenset({"apt", "apt-get", "aptitude", "dpkg", "snap"})
+SYSTEMCTL_READ_ONLY = frozenset({"status", "is-active", "is-enabled", "is-failed", "show", "cat", "list-units", "list-unit-files"})
+SUDO_WORD = re.compile(r"(?:^|[\s;&|(`])sudo\b")
+PRIVILEGED_REFUSAL = (
+    "This needs administrator rights. The legacy terminal never runs privileged commands and never "
+    "asks for a password. Use the supported path instead: linxai --ask \"<your request>\" shows a "
+    "preview, and the operating system asks for authorization when you confirm it."
+)
+SHELL_REFUSAL = (
+    "This command would need a shell to run. The legacy terminal only starts the fixed argument "
+    "lists it builds itself, so nothing was run."
+)
+
+
+def _argv_needs_root(argv) -> bool:
+    if not argv:
+        return False
+    tool = posixpath.basename(str(argv[0]))
+    if tool in ESCALATION_TOOLS or tool in PACKAGE_TOOLS:
+        return True
+    if tool == "systemctl":      # an unprivileged `systemctl start` asks polkit for a password by itself
+        verbs = [arg for arg in argv[1:] if not str(arg).startswith("-")]
+        return not verbs or verbs[0] not in SYSTEMCTL_READ_ONLY
+    return False
+
+
+def privileged_refusal(intent: str, command: str = "", requires_sudo: bool = False) -> str | None:
+    """Why the legacy terminal will not run this, or None when it needs no administrator rights."""
+    if requires_sudo or intent in PRIVILEGED_INTENTS or SUDO_WORD.search(command or ""):
+        return PRIVILEGED_REFUSAL
+    if any(_argv_needs_root(step.get("argv")) for step in command_steps(command) or ()):
+        return PRIVILEGED_REFUSAL
+    return None
+
 
 class ExecutionController:
     """
     Executes validated AI-generated system commands.
 
     Usage:
-        controller = ExecutionController(use_face_auth=True)
+        controller = ExecutionController()
         result = controller.execute(plan)
 
         if result.is_success():
@@ -81,11 +124,10 @@ class ExecutionController:
                  face_auth_server_required: bool = False):
         """
         Args:
-            use_face_auth: if True, sudo commands require face authentication.
-                           if False, sudo runs without extra auth gate (dev mode).
+            use_face_auth, face_auth_server_required: accepted for old callers and ignored.
+                The controller runs nothing privileged, so it has nothing to authenticate
+                (face authorization belongs to the root broker, security/face.py).
             timeout_s: maximum seconds a command may run before being killed.
-            face_auth_server_required: if True, missing face auth server = hard fail.
-                                       if False (default), falls back to password sudo.
         """
         self.use_face_auth = use_face_auth
         self.timeout_s = timeout_s
@@ -93,7 +135,7 @@ class ExecutionController:
 
         logger.info(
             f"ExecutionController ready — "
-            f"face_auth={use_face_auth}, timeout={timeout_s}s"
+            f"unprivileged only, timeout={timeout_s}s"
         )
 
     def _is_forbidden(self, command: str) -> bool:
@@ -127,61 +169,6 @@ class ExecutionController:
                     f"was intercepted by the safety guard."
                 )
         return None
-
-    def _build_command(self, plan: dict) -> str:
-        """
-        Constructs the final shell command string from the plan.
-        Prepends sudo if requires_sudo=True and face auth passed.
-        """
-        command = plan.get("command", "").strip()
-        requires_sudo = plan.get("requires_sudo", False)
-
-        if requires_sudo and not command.startswith("sudo "):
-            command = "sudo " + command
-
-        return command
-
-    def _authenticate_sudo(self, plan: dict) -> tuple:
-        """
-        Handles sudo authentication via face auth server.
-
-        Returns (authenticated: bool, auth_method: str, reason: str)
-        """
-        if not self.use_face_auth:
-            return True, "none", "Face auth disabled in dev mode."
-
-        # Try face auth server
-        try:
-            from executor.face_auth import request_face_auth
-            success, reason = request_face_auth(timeout_s=12.0)
-
-            if success:
-                return True, "face", reason
-            else:
-                logger.warning(f"Face auth failed: {reason}")
-
-                if self.face_auth_server_required:
-                    return False, "face", reason
-
-                # Graceful fallback — log warning, allow password sudo
-                logger.info(
-                    "Face auth failed — falling back to password sudo. "
-                    "This is acceptable in dev/VM mode."
-                )
-                return True, "password_fallback", (
-                    f"Face auth unavailable ({reason}) — "
-                    f"falling back to standard sudo."
-                )
-
-        except Exception as e:
-            logger.error(f"Face auth exception: {e}")
-
-            if self.face_auth_server_required:
-                return False, "face", str(e)
-
-            return True, "password_fallback", (
-                f"Face auth server error — falling back to sudo."
-            )
 
     def _intent_timeout(self, intent: str, command: str = "") -> int:
         timeout = TIMEOUTS.get(intent, TIMEOUTS["default"])
@@ -241,176 +228,164 @@ class ExecutionController:
                 name, line, stdout_lines, stderr_lines, echo
             )
 
-    def _recover_package_timeout_hint(self, intent: str, message: str) -> str:
-        if intent in {"package_install", "package_remove", "package_update"}:
-            return (
-                f"{message} Package operations can leave dpkg half-configured; "
-                f"run `sudo dpkg --configure -a` before retrying."
+    def _run_file_step(self, step: dict) -> tuple:
+        """A file_create step done in-process. Returns (return_code, stderr)."""
+        path = step.get("mkdir") or step.get("touch") or step.get("write") or ""
+        try:
+            if "fail" in step:
+                return 1, str(step["fail"])
+            if "mkdir" in step:
+                os.makedirs(path, exist_ok=True)
+            elif "touch" in step:
+                with open(path, "a", encoding="utf-8"):
+                    pass
+                os.utime(path, None)
+            else:
+                # Exclusive create: an existing file (a shell profile, a key, a config) is never replaced.
+                with open(path, "x", encoding="utf-8", newline="") as handle:
+                    handle.write(step["content"])
+        except FileExistsError:
+            if "mkdir" in step:
+                return 1, f"{path} already exists and is not a directory."
+            return 1, f"{path} already exists; the legacy terminal does not overwrite files."
+        except OSError as e:
+            return 1, f"{e.strerror or e}: {path}"
+        return 0, ""
+
+    def _run_argv(self, step: dict, intent: str, command: str, timeout_s: float,
+                  stdout_lines: list, stderr_lines: list) -> tuple:
+        """Starts one argument list without a shell. Returns (return_code, timed_out)."""
+        t_start = time.perf_counter()
+        popen_kwargs = {
+            "stdin": subprocess.DEVNULL,       # a child can never prompt on the terminal
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.DEVNULL if step.get("discard_stderr") else subprocess.PIPE,
+            "text": True,
+            "errors": "replace",
+        }
+        if hasattr(os, "setsid"):
+            # Linux/POSIX: create a process group for clean timeout kills.
+            popen_kwargs["start_new_session"] = True
+        proc = subprocess.Popen(list(step["argv"]), **popen_kwargs)
+
+        own_stdout = []
+        output_queue = queue.Queue()
+        threads = [
+            threading.Thread(
+                target=self._reader_thread,
+                args=(stream, name, output_queue),
+                daemon=True,
             )
-        return message
+            for name, stream in (("stdout", proc.stdout), ("stderr", proc.stderr))
+            if stream is not None
+        ]
+        for thread in threads:
+            thread.start()
+
+        keep = step.get("keep")
+        echo_output = self._is_long_running(intent, command) and not keep
+        timed_out = False
+        while True:
+            try:
+                name, line = output_queue.get(timeout=0.1)
+                self._capture_output_line(
+                    name, line, own_stdout, stderr_lines, echo_output
+                )
+            except queue.Empty:
+                pass
+
+            if proc.poll() is not None:
+                break
+            if time.perf_counter() - t_start > timeout_s:
+                timed_out = True
+                break
+
+        if timed_out:
+            self._kill_process(proc)
+            proc.wait()
+        for thread in threads:
+            thread.join(timeout=1)
+        self._drain_output_queue(
+            output_queue, own_stdout, stderr_lines, echo_output
+        )
+
+        return_code = proc.returncode
+        if keep:                               # the fixed `| grep <word>` template, done in-process
+            own_stdout = [line for line in own_stdout if keep in line]
+            return_code = 0 if own_stdout else 1
+        stdout_lines.extend(own_stdout)
+        return return_code, timed_out
 
     def _run_subprocess(self, command: str, intent: str,
                          plan: dict, auth_method: str,
                          timeout_s: int) -> ExecutionResult:
         """
-        Executes the command string as a subprocess.
+        Runs a built command without a shell: each step from the command builder is an
+        argument list or a file operation done in-process (see command_builder.steps).
         Captures stdout, stderr, return code, and duration.
         Kills the process if it exceeds timeout_s.
         """
         t_start = time.perf_counter()
-        self._progress_notice(intent, command)
+        stdout_lines = []
+        stderr_lines = []
 
-        try:
-            popen_kwargs = {
-                "shell": True,
-                "stdout": subprocess.PIPE,
-                "stderr": subprocess.PIPE,
-                "text": True,
-            }
-            if hasattr(os, "setsid"):
-                # Linux/POSIX: create a process group for clean timeout kills.
-                popen_kwargs["start_new_session"] = True
-            proc = subprocess.Popen(command, **popen_kwargs)
-
-            stdout_lines = []
-            stderr_lines = []
-            output_queue = queue.Queue()
-            threads = [
-                threading.Thread(
-                    target=self._reader_thread,
-                    args=(proc.stdout, "stdout", output_queue),
-                    daemon=True,
-                ),
-                threading.Thread(
-                    target=self._reader_thread,
-                    args=(proc.stderr, "stderr", output_queue),
-                    daemon=True,
-                ),
-            ]
-            for thread in threads:
-                thread.start()
-
-            timed_out = False
-            echo_output = self._is_long_running(intent, command)
-            while True:
-                try:
-                    name, line = output_queue.get(timeout=0.1)
-                    self._capture_output_line(
-                        name, line, stdout_lines, stderr_lines, echo_output
-                    )
-                except queue.Empty:
-                    pass
-
-                if proc.poll() is not None:
-                    break
-                if time.perf_counter() - t_start > timeout_s:
-                    timed_out = True
-                    break
-
-            self._drain_output_queue(
-                output_queue, stdout_lines, stderr_lines, echo_output
-            )
-
-            if timed_out:
-                if intent in {"package_install", "package_remove", "package_update"}:
-                    try:
-                        proc.terminate()
-                    except ProcessLookupError:
-                        pass
-                    try:
-                        proc.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        pass
-                else:
-                    self._kill_process(proc)
-                    proc.wait()
-                for thread in threads:
-                    thread.join(timeout=1)
-                self._drain_output_queue(
-                    output_queue, stdout_lines, stderr_lines, echo_output
-                )
-
-                duration_ms = int((time.perf_counter() - t_start) * 1000)
-                message = f"Command timed out after {timeout_s} seconds."
-                message = self._recover_package_timeout_hint(intent, message)
-                logger.error(f"{message} Command: '{command}'")
-                return ExecutionResult(
-                    status="timeout",
-                    return_code=-3,
-                    stdout="".join(stdout_lines).strip(),
-                    stderr=message,
-                    command=command,
-                    intent=intent,
-                    duration_ms=duration_ms,
-                    requires_sudo=plan.get("requires_sudo", False),
-                    auth_method=auth_method,
-                    plan=plan,
-                )
-
-            for thread in threads:
-                thread.join(timeout=1)
-            self._drain_output_queue(
-                output_queue, stdout_lines, stderr_lines, echo_output
-            )
-
-            stdout = "".join(stdout_lines)
-            stderr = "".join(stderr_lines)
-            duration_ms = int((time.perf_counter() - t_start) * 1000)
-
-            try:
-                status = "success" if proc.returncode == 0 else "error"
-                return_code = proc.returncode
-                if intent in QUERY_PARTIAL_SUCCESS_INTENTS and proc.returncode == 1:
-                    status = "success"
-                    return_code = 0
-                    note = "No results or partial results."
-                    stderr = f"{stderr.strip()}\n{note}".strip()
-
-                logger.info(
-                    f"Executed: '{command}' → "
-                    f"exit={proc.returncode}, {duration_ms}ms"
-                )
-
-                return ExecutionResult(
-                    status=status,
-                    return_code=return_code,
-                    stdout=stdout.strip(),
-                    stderr=stderr.strip(),
-                    command=command,
-                    intent=intent,
-                    duration_ms=duration_ms,
-                    requires_sudo=plan.get("requires_sudo", False),
-                    auth_method=auth_method,
-                    plan=plan,
-                )
-
-            except Exception as e:
-                duration_ms = int((time.perf_counter() - t_start) * 1000)
-                logger.error(f"Subprocess result error for '{command}': {e}")
-                return ExecutionResult(
-                    status="error",
-                    return_code=-99,
-                    stdout="".join(stdout_lines).strip(),
-                    stderr=str(e),
-                    command=command,
-                    intent=intent,
-                    duration_ms=duration_ms,
-                    plan=plan,
-                )
-
-        except Exception as e:
-            duration_ms = int((time.perf_counter() - t_start) * 1000)
-            logger.error(f"Subprocess error for '{command}': {e}")
+        def result(status: str, return_code: int, stderr: str) -> ExecutionResult:
             return ExecutionResult(
-                status="error",
-                return_code=-99,
-                stdout="",
-                stderr=str(e),
+                status=status,
+                return_code=return_code,
+                stdout="".join(stdout_lines).strip(),
+                stderr=stderr,
                 command=command,
                 intent=intent,
-                duration_ms=duration_ms,
+                duration_ms=int((time.perf_counter() - t_start) * 1000),
+                requires_sudo=False,
+                auth_method=auth_method,
                 plan=plan,
             )
+
+        steps = command_steps(command)
+        if steps is None:
+            return make_blocked_result(intent, command, SHELL_REFUSAL, plan)
+        if any(_argv_needs_root(step.get("argv")) for step in steps):
+            return make_blocked_result(intent, command, PRIVILEGED_REFUSAL, plan)
+
+        self._progress_notice(intent, command)
+        try:
+            return_code = 0
+            for step in steps:
+                if "argv" in step:
+                    remaining = timeout_s - (time.perf_counter() - t_start)
+                    return_code, timed_out = self._run_argv(
+                        step, intent, command, remaining, stdout_lines, stderr_lines
+                    )
+                    if timed_out:
+                        message = f"Command timed out after {timeout_s} seconds."
+                        logger.error(f"{message} Command: '{command}'")
+                        return result("timeout", -3, message)
+                else:
+                    return_code, error = self._run_file_step(step)
+                    if error:
+                        stderr_lines.append(error + "\n")
+                if return_code != 0:
+                    break
+
+            stderr = "".join(stderr_lines)
+            status = "success" if return_code == 0 else "error"
+            if intent in QUERY_PARTIAL_SUCCESS_INTENTS and return_code == 1:
+                status = "success"
+                return_code = 0
+                note = "No results or partial results."
+                stderr = f"{stderr.strip()}\n{note}".strip()
+
+            logger.info(
+                f"Executed: '{command}' → "
+                f"exit={return_code}, {int((time.perf_counter() - t_start) * 1000)}ms"
+            )
+            return result(status, return_code, stderr.strip())
+
+        except Exception as e:
+            logger.error(f"Subprocess error for '{command}': {e}")
+            return result("error", -99, str(e))
 
     def _kill_process(self, proc):
         try:
@@ -446,6 +421,8 @@ class ExecutionController:
         Args:
             plan: validated execution plan from AIEngine + approved by CIE.
                   Must contain: intent, command, requires_sudo, rollback.
+                  The command is rebuilt from the intent and its slots; a plan that asks for
+                  root (by flag, by intent or by program) is refused, never elevated.
 
         Returns:
             ExecutionResult with status, stdout, stderr, duration_ms, etc.
@@ -459,6 +436,14 @@ class ExecutionController:
         if command.startswith("df -h") and "--exclude-type" not in command:
             command = command + " --exclude-type=fuse.sshfs"
             plan["command"] = command
+
+        # The legacy terminal never runs privileged commands (retired 6 Dec 2026; widened 11 Dec
+        # 2026 from the requires_sudo flag to the intent and the program itself). There is no
+        # sudo prefix, no face or password fallback and no prompt: administrative work goes
+        # through `linxai --ask`, whose root broker asks the operating system for authorization.
+        refusal = privileged_refusal(intent, command, requires_sudo is not False)
+        if refusal:
+            return make_blocked_result(intent, command, refusal, plan)
 
         if not command:
             return ExecutionResult(
@@ -481,48 +466,22 @@ class ExecutionController:
                 plan
             )
 
-        # Retired 6 Dec 2026: the legacy terminal never runs privileged commands. Its sudo path
-        # fell back to a password prompt once the legacy face server was removed. Administrative
-        # work goes through the typed CLI, whose root broker requires polkit authorization.
-        if requires_sudo or re.search(r"(?:^|[\s;&|(`])sudo\b", command):
-            return make_blocked_result(
-                intent, command,
-                "Privileged commands are retired from the legacy terminal; use the typed "
-                "`linxai` CLI, whose root broker asks for OS authorization.",
-                plan
-            )
+        if command_steps(command) is None:
+            return make_blocked_result(intent, command, SHELL_REFUSAL, plan)
 
-        # Face authentication gate for sudo commands
-        auth_method = "none"
-        if requires_sudo:
-            authenticated, auth_method, auth_reason = self._authenticate_sudo(plan)
-            if not authenticated:
-                logger.warning(
-                    f"Sudo command blocked by face auth: "
-                    f"'{command}' — {auth_reason}"
-                )
-                return make_auth_failed_result(intent, command, plan)
-
-            if auth_method != "none":
-                logger.info(f"Sudo auth method: {auth_method} — {auth_reason}")
-
-        # Build final command string
-        final_command = self._build_command(plan)
-
-        timeout_s = self._intent_timeout(intent, final_command)
+        timeout_s = self._intent_timeout(intent, command)
 
         logger.info(
             f"Executing: intent='{intent}', "
-            f"command='{final_command}', "
-            f"sudo={requires_sudo}, auth={auth_method}"
+            f"command='{command}'"
         )
 
         # Run the command
         result = self._run_subprocess(
-            final_command,
+            command,
             intent,
             plan,
-            auth_method,
+            "none",
             timeout_s,
         )
 
@@ -538,13 +497,13 @@ class ExecutionController:
     def execute_raw(self, command: str, intent: str = "raw",
                     requires_sudo: bool = False) -> ExecutionResult:
         """
-        Executes a raw command string without a full plan dict.
-        Used for quick ad-hoc commands from other modules (resource manager, etc.)
+        Kept for old callers. The command is rebuilt from the intent like any other plan, so
+        free text is never run; an intent the builder does not know returns "No command".
 
         Args:
-            command: bash command string
-            intent: label for logging
-            requires_sudo: whether to prepend sudo
+            command: ignored unless the builder reads a slot from it
+            intent: builder intent
+            requires_sudo: True is refused (nothing here elevates)
 
         Returns:
             ExecutionResult

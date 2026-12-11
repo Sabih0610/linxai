@@ -229,7 +229,7 @@ class ResponsePolicyTests(unittest.TestCase):
         incidents.put=counting
         jobs=Mock();jobs.store=MemoryStore()
         counter=iter(range(100))
-        def propose(incident):
+        def propose(incident,**options):                            # model=False once the tick's model call is used
             key="job"+str(next(counter))
             jobs.store.put("job",key,{"state":"dispatching","request":{"parameters":{"policy_id":"p"}}})
             return {"id":key,"digest":"d"}

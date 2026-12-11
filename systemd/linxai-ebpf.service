@@ -1,18 +1,12 @@
+# RETIRED on 11 December 2026 (audit CP-12). Do not install this file.
+# It is the June template that ran an unhardened root eBPF daemon that restarted itself forever.
+# It is kept only so that old references to this path resolve; it starts nothing and
+# cannot be enabled. The supported units are written by scripts/install_system.py
+# (root broker, sensor, policy) and by the ordinary-user install (docs/INSTALLATION.md).
 [Unit]
-Description=LINxAI eBPF Kernel Monitor
-After=network.target ollama.service
-StartLimitIntervalSec=60
-StartLimitBurst=3
+Description=LINxAI legacy eBPF monitor (retired template, does nothing)
+ConditionPathExists=/nonexistent/linxai-legacy-unit-retired
 
 [Service]
-Type=simple
-ExecStart=/usr/bin/python3 /opt/linxai/ebpf/daemon.py
-Restart=always
-RestartSec=5
-User=root
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=linxai-ebpf
-
-[Install]
-WantedBy=multi-user.target
+Type=oneshot
+ExecStart=/bin/false

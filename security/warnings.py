@@ -6,6 +6,7 @@ they never block, approve, change privilege, enter the approval digest or reach
 the model as instructions.
 """
 import time
+import unicodedata
 
 WINDOW_S = 1800          # incidents from the last 30 minutes
 MAX_WARNINGS = 5
@@ -24,14 +25,39 @@ _RELATED = {
 }
 
 
+_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t", "\\": "\\\\"}
+
+
+def clean(value, limit):
+    """Untrusted evidence text as one bounded, printable line (audit CS-09).
+
+    A file name may hold newlines, escape sequences or direction overrides; shown raw, an
+    executed file called "/tmp/x\\n\\nFull preview ..." put its own lines into the owner's
+    preview. Control, format, separator and unassigned characters are shown as escapes, and a
+    backslash is doubled so an escape cannot be forged."""
+    out, size = [], 0
+    for char in str(value)[:limit]:
+        code = ord(char)
+        if char in _ESCAPES:
+            char = _ESCAPES[char]
+        elif unicodedata.category(char)[0] == "C" or unicodedata.category(char) in {"Zl", "Zp"}:
+            char = f"\\x{code:02x}" if code < 256 else f"\\u{code:04x}" if code < 65536 else f"\\U{code:08x}"
+        if size + len(char) > limit:
+            break
+        out.append(char)
+        size += len(char)
+    return "".join(out)
+
+
 def _target(evidence):
     target = evidence.get("target") if isinstance(evidence, dict) else None
     if not isinstance(target, dict):
         return ""
     if "path" in target:
-        return str(target["path"])[:256]
+        return clean(target["path"], 256)
     if "address" in target:
-        return f"{str(target['address'])[:64]}:{int(target.get('port', 0))}"
+        port = target.get("port")
+        return f"{clean(target['address'], 64)}:{port if type(port) is int else '?'}"
     return ""
 
 
@@ -42,7 +68,7 @@ def preview_warnings(incidents, *, action, privilege, now=None):
     for incident in incidents or ():
         try:
             created = float(incident["created"])
-            rule = str(incident["rule"])[:64]
+            rule = clean(incident["rule"], 64)
         except (KeyError, TypeError, ValueError):
             continue
         age = now - created
@@ -60,8 +86,8 @@ def preview_warnings(incidents, *, action, privilege, now=None):
             message = "This operation is related to a recent security incident; review the evidence first."
         else:
             message = "A security incident was recorded recently on this host."
-        warnings.append({"incident_id": str(incident.get("id", ""))[:64], "rule": rule,
-                         "severity": str(incident.get("severity", "warning"))[:16],
+        warnings.append({"incident_id": clean(incident.get("id", ""), 64), "rule": rule,
+                         "severity": clean(incident.get("severity", "warning"), 16),
                          "age_s": int(now - created), "target": _target(evidence),
                          "uid": evidence.get("uid") if isinstance(evidence, dict) and type(evidence.get("uid")) is int else None,
                          "related_to_action": related, "message": message,

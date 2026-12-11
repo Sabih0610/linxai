@@ -1,6 +1,7 @@
 # main.py
 # LINxAI — Main pipeline entry point.
-# Legacy terminal entry point; shared desktop services are planned.
+# Legacy terminal entry point, kept as an unprivileged compatibility interface: it never adds
+# sudo, never reads a password and refuses anything that needs root (use `linxai --ask`).
 # AI Engine → CIE → Executor → Audit Logger
 # Optional: eBPF daemon, Resource Manager, VPS Manager
 
@@ -950,10 +951,8 @@ class LINxAIPipeline:
 
         unit = self._managed_service_unit(owner_name)
         if unit:
-            result = self._run_root_command(["systemctl", "stop", unit], timeout=30)
-            if result.returncode == 0:
-                return True, f"Stopped {unit}."
-            return False, self._command_failure(f"stop {unit}", result)
+            # Stopping a system unit needs root; the legacy terminal has no route to it (CP-1).
+            return False, self._admin_refusal(f"stop {unit}")
 
         try:
             pid = int(owner_pid)
@@ -1820,94 +1819,21 @@ class LINxAIPipeline:
             "total_ms": int((time.perf_counter() - t_start) * 1000),
         }
 
+    def _admin_refusal(self, request: str) -> str:
+        """One plain sentence for anything that needs root: refused here, with the supported path."""
+        import shlex
+        return (
+            "This needs administrator rights. The legacy terminal never runs privileged "
+            "commands and never asks for a password. Use the supported path: "
+            f"linxai --ask {shlex.quote(request)} (it shows a preview, and the operating "
+            "system asks for authorization when you confirm)."
+        )
+
     def _configure_nginx_port(self, port: int) -> tuple[bool, str]:
-        conf_dir = "/etc/nginx/conf.d"
-        conf_path = f"{conf_dir}/linxai-{port}.conf"
-        content = (
-            "# Managed by LINxAI.\n"
-            "server {\n"
-            f"    listen {port};\n"
-            f"    listen [::]:{port};\n"
-            "    server_name _;\n"
-            "    location / {\n"
-            f"        return 200 \"LINxAI nginx listener on port {port}\\n\";\n"
-            "        add_header Content-Type text/plain;\n"
-            "    }\n"
-            "}\n"
-        )
-
-        mkdir = self._run_root_command(["mkdir", "-p", conf_dir])
-        if mkdir.returncode != 0:
-            return False, self._command_failure("create nginx conf.d", mkdir)
-
-        write = self._run_root_command(["tee", conf_path], input_text=content)
-        if write.returncode != 0:
-            return False, self._command_failure("write nginx drop-in", write)
-
-        test = self._run_root_command(["nginx", "-t"])
-        if test.returncode != 0:
-            self._rollback_nginx_dropin(conf_path)
-            return False, (
-                "nginx config test failed; rolled back the drop-in. "
-                f"{self._command_output(test)}"
-            )
-
-        was_active = self._service_is_active("nginx")
-        action = "reload" if was_active else "start"
-        action_result = self._run_root_command(["systemctl", action, "nginx"])
-        if action_result.returncode != 0:
-            self._rollback_nginx_dropin(conf_path)
-            return False, (
-                f"nginx {action} failed; rolled back the drop-in. "
-                f"{self._command_output(action_result)}"
-            )
-
-        if not self._port_is_listening(port):
-            self._rollback_nginx_dropin(conf_path)
-            if not was_active:
-                self._run_root_command(["systemctl", "stop", "nginx"])
-            return False, (
-                f"nginx {action}ed, but port {port} was not visible in ss; "
-                "rolled back the drop-in."
-            )
-
-        return True, (
-            f"Configured nginx to listen on port {port} and {action}ed it."
-        )
-
-    def _service_is_active(self, service: str) -> bool:
-        result = self._run_root_command(
-            ["systemctl", "is-active", "--quiet", service],
-            timeout=5,
-        )
-        return result.returncode == 0
-
-    def _run_root_command(self, args: list[str], input_text: str | None = None,
-                          timeout: int = 20):
-        import subprocess
-        from types import SimpleNamespace
-
-        command = list(args)
-        geteuid = getattr(os, "geteuid", None)
-        if callable(geteuid) and geteuid() != 0:
-            command = ["sudo"] + command
-
-        try:
-            return subprocess.run(
-                command,
-                input=input_text,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-            )
-        except Exception as e:
-            return SimpleNamespace(returncode=1, stdout="", stderr=str(e))
-
-    def _rollback_nginx_dropin(self, conf_path: str):
-        self._run_root_command(["rm", "-f", conf_path])
-        test = self._run_root_command(["nginx", "-t"])
-        if test.returncode == 0 and self._service_is_active("nginx"):
-            self._run_root_command(["systemctl", "reload", "nginx"])
+        # Fix round 11 Dec 2026 (CP-1): this wrote /etc/nginx/conf.d and reloaded nginx through
+        # `sudo`, outside the action registry, the broker, polkit and the root audit. The legacy
+        # terminal has no route to root, so it runs nothing here and says where to go instead.
+        return False, self._admin_refusal(f"start nginx on port {port}")
 
     def _port_is_listening(self, port: int) -> bool:
         import re
@@ -1925,16 +1851,6 @@ class LINxAIPipeline:
         if result.returncode != 0:
             return False
         return re.search(rf":{port}\b", result.stdout) is not None
-
-    def _command_output(self, result) -> str:
-        text = (getattr(result, "stderr", "") or getattr(result, "stdout", ""))
-        return " ".join(text.strip().split())[:180]
-
-    def _command_failure(self, action: str, result) -> str:
-        detail = self._command_output(result)
-        if detail:
-            return f"Could not {action}: {detail}"
-        return f"Could not {action}."
 
     def _verify_file_create_result(self, plan: dict) -> str | None:
         if plan.get("intent") != "file_create":
@@ -2333,11 +2249,15 @@ class LINxAIPipeline:
 
     def _env_probe(self, command: str) -> str:
         import subprocess
+        from executor.command_builder import steps as command_steps
 
         try:
+            built = command_steps(command)        # an argument list, never a shell (CP-2)
+            if not built or len(built) != 1 or "argv" not in built[0]:
+                return "unknown"
             result = subprocess.run(
-                command,
-                shell=True,
+                built[0]["argv"],
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 text=True,
@@ -2681,8 +2601,15 @@ class LINxAIPipeline:
     def _run_suggested_command(self, original_plan: dict, suggested_command: str):
         retry_plan = dict(original_plan)
         retry_plan["command"] = suggested_command
-        if suggested_command.strip().startswith("sudo "):
-            retry_plan["requires_sudo"] = True
+
+        # A suggestion that needs root is refused like any other request (CP-1, 11 Dec 2026).
+        from executor.controller import privileged_refusal
+        if privileged_refusal(retry_plan.get("intent", ""), suggested_command,
+                              retry_plan.get("requires_sudo", False) is not False):
+            print(f"  {dim('│')}    {yellow('[needs administrator]')} "
+                  f"{self._admin_refusal(suggested_command)}")
+            self.memory.save(suggested_command, retry_plan, {"skipped": True, "reason": "needs administrator rights; use linxai --ask"})
+            return
 
         t_start = time.perf_counter()
         n_checks = len(retry_plan.get("pre_conditions", []))
@@ -2844,6 +2771,20 @@ class LINxAIPipeline:
         if plan.get("intent") == "env_setup":
             return self._run_env_setup(user_input, plan, t_start)
 
+        # ── No route to root (fix round 11 Dec 2026, CP-1) ────────────────────
+        # Decided from the intent and the program, never from the model's flag alone. Before
+        # this, service and port requests reached `sudo` helpers after a terminal y/N.
+        from executor.controller import privileged_refusal
+        if privileged_refusal(plan.get("intent", ""), str(plan.get("command", "") or ""),
+                              plan.get("requires_sudo", False) is not False):
+            if not self.quiet:
+                print(f"  {dim('│')}  {yellow('[needs administrator]')} "
+                      f"{self._admin_refusal(user_input)}")
+                print(f"  {dim('└─')} {dim('No command was run.')}")
+            self.memory.save(user_input, plan, {"skipped": True, "reason": "needs administrator rights; use linxai --ask"})
+            return {"input": user_input, "plan": plan, "outcome": "refused",
+                    "total_ms": int((time.perf_counter() - t_start) * 1000)}
+
         service_port_result = self._handle_service_port_request(
             user_input, plan, t_start
         )
@@ -2885,41 +2826,9 @@ class LINxAIPipeline:
                 print(f"\r  {dim('│')}  {colour(f'[2/3] {label}')}  "
                       f"{validation['reason'][:60]}  {dim(f'{cie_ms}ms')}")
 
-        # ── Sensitive path authentication ─────────────────────────────────────
-        SENSITIVE_PATHS = ("/etc/", "/etc ", "/etc'", "/var/", "/bin/",
-                           "/usr/", "/root/", "/boot/", "/lib/", "/sbin/")
-        cmd_str = plan.get("command", "")
-        is_sensitive = any(p in cmd_str for p in SENSITIVE_PATHS)
-        if is_sensitive and not plan.get("requires_sudo", False):
-            if not self.quiet:
-                print(f"  {dim('│')}")
-                print(f"  {dim('│')}  {yellow('⚠ SENSITIVE PATH DETECTED')}")
-                print(f"  {dim('│')}  This command targets a protected system path.")
-                print(f"  {dim('│')}  Enter sudo password to continue or press Enter to cancel:")
-            import getpass
-            try:
-                pwd = getpass.getpass(f"  {dim('│')}  Password: ")
-            except (KeyboardInterrupt, EOFError):
-                pwd = ""
-            if not pwd.strip():
-                if not self.quiet:
-                    print(f"  {dim('└─')} {yellow('Cancelled — no password provided.')}")
-                self.memory.save(user_input, plan, {"cancelled": True})
-                return {"input": user_input, "plan": plan, "outcome": "cancelled"}
-            import subprocess as _sp
-            check = _sp.run(
-                ["sudo", "-S", "-v"],
-                input=pwd + "\n",
-                capture_output=True,
-                text=True
-            )
-            if check.returncode != 0:
-                if not self.quiet:
-                    print(f"  {dim('└─')} {red('Authentication failed — command blocked.')}")
-                self.memory.save(user_input, plan, {"auth_failed": True})
-                return {"input": user_input, "plan": plan, "outcome": "auth_failed"}
-            if not self.quiet:
-                print(f"  {dim('│')}  {green('✓ Authenticated')}")
+        # The "sensitive path" password prompt (getpass piped to `sudo -S -v`) was removed on
+        # 11 Dec 2026 (CP-1): LINxAI never reads a password. A command that touches a system
+        # path runs as the ordinary user and fails there if the user may not do it.
 
         # ── Step 3: Execute ───────────────────────────────────────────────────
         t3 = time.perf_counter()

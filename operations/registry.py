@@ -162,10 +162,15 @@ def validate_port(value: object) -> int:
 def normalize_service(value: object) -> str:
     if not isinstance(value, str) or not value or len(value) > 255:
         raise InvalidParameters("service must be a bounded service name")
-    name = value.removesuffix(".service")
+    # Audit 11 Dec 2026 (RA-2): "restart nginx." became nginx..service and "x.service." became
+    # x.service..service. One sentence full stop is dropped; a doubled dot anywhere is refused
+    # rather than repaired, so the unit is never one the owner did not name.
+    if ".." in value:
+        raise InvalidParameters("expected a single concrete .service unit")
+    name = value.removesuffix(".").removesuffix(".service")
     # A conservative subset of systemd names; no globs, escapes or options.
     if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*(?:@[A-Za-z0-9][A-Za-z0-9_.-]*)?", name)
-            or ".." in name or name.endswith((".service", ".socket", ".target", ".timer",
+            or name.endswith((".service", ".socket", ".target", ".timer",
                                               ".path", ".mount", ".automount", ".swap",
                                               ".slice", ".scope"))):
         raise InvalidParameters("expected a single concrete .service unit")

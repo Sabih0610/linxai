@@ -23,7 +23,11 @@ asset = request['asset']
 state_dir = pathlib.Path(asset['state_dir']); chain(state_dir, True)
 REQUIRED = ('urn:ietf:params:netconf:capability:candidate:1.0', 'urn:ietf:params:netconf:capability:confirmed-commit:1.1',
             'urn:ietf:params:netconf:capability:validate:1.')
-def connect(write=True):
+def connect(write=True, timeout=20):
+    if 'key_path' in asset:
+        # Same private-file rule as every other credential (audit CA-15): owned by this user, mode
+        # 0600 or stricter, one link, no symlink, in a directory chain others cannot write.
+        chain(pathlib.Path(asset['key_path']).parent); read(pathlib.Path(asset['key_path']))
     auth = {'key_filename': asset['key_path']} if 'key_path' in asset else {
         'password': read(pathlib.Path(asset['password_file'])).decode().strip()}
     if 'host_key' in asset:
@@ -33,7 +37,7 @@ def connect(write=True):
     else:
         pin = dict(hostkey_verify=False)          # key-only login: checked right below, before any RPC
     m = manager.connect(host=asset['host'], port=asset['port'], username=asset['username'], allow_agent=False,
-                        look_for_keys=False, timeout=20, **auth, **pin)
+                        look_for_keys=False, timeout=timeout, **auth, **pin)
     key = m._session._transport.get_remote_server_key()
     seen = 'SHA256:' + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip('=')
     if seen != asset['host_key_sha256']:
@@ -78,13 +82,15 @@ def _cancel(m):
     except Exception: pass
     try: _discard(m)
     except Exception: pass
-def _busy(call):
+def _busy(call, until=None):
     """Devices may answer 'commit (confirmed|already) in progress' while still applying the previous commit
-    (SR Linux removing a protocol); retry briefly, well inside the confirmed-commit timer."""
+    (SR Linux removing a protocol); retry briefly, well inside the confirmed-commit timer and never
+    past `until` (a time.monotonic() value) when the caller has a time limit."""
     for delay in (0.5, 1, 2, 4, 8, None):
         try: return call()
         except RPCError as exc:
             if delay is None or not any(t in str(exc) for t in ('confirmed in progress', 'commit already in progress')): raise
+            if until is not None and time.monotonic() + delay >= until: raise
             time.sleep(delay)
 def _attempt(m, xml, check):
     _discard(m)

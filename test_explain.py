@@ -48,9 +48,6 @@ class ExplainTests(unittest.TestCase):
         anomaly = {"key": "/usr/bin/nc", "uid": 1000, "score_bits": 8.6, "baseline_events": 3000}
         self.assertIn("advisory", " ".join(explain_anomaly(anomaly)))
 
-
-@unittest.skipUnless(sys.platform == "linux" and hasattr(os, "getuid") and os.getuid() != 0, "native agent")
-class NativeAgentExplainTests(unittest.TestCase):
     def test_timeline_merges_modules_newest_first_and_bounds(self):
         rows = timeline(jobs=[{"id": "j1", "created": 10.0, "request": {"action": "memory.usage"}, "state": "succeeded"}],
                         audit=[{"operation_id": "o1", "phase": "result", "status": "succeeded",
@@ -59,10 +56,16 @@ class NativeAgentExplainTests(unittest.TestCase):
                                     "evidence": {"target": {"address": "203.0.113.9", "port": 443}}}],
                         anomalies=[{"id": "a1", "created": 40.0, "key": "exec:/usr/bin/factor", "score_bits": 8.6}],
                         policies=[{"id": "p1", "created": 50.0, "state": "active", "address": "127.0.0.1", "port": 4444}])
-        self.assertEqual([r["module"] for r in rows], ["response", "learning", "security", "audit", "operations"])
+        # RC-8 (audit 11 Dec 2026): a ledger row names the module that wrote it, not "audit";
+        # `source` says where the row was read from. This test now also runs off Linux.
+        self.assertEqual([r["module"] for r in rows], ["response", "learning", "security", "operations", "operations"])
+        self.assertEqual([r["source"] for r in rows], ["response", "learning", "security", "audit", "job"])
         self.assertIn("shell_network_connection on 203.0.113.9:443", rows[2]["summary"])
         self.assertEqual(len(timeline(jobs=[{"id": str(i), "created": float(i), "request": {}} for i in range(500)], limit=500)), 200)
 
+
+@unittest.skipUnless(sys.platform == "linux" and hasattr(os, "getuid") and os.getuid() != 0, "native agent")
+class NativeAgentExplainTests(unittest.TestCase):
     def test_agent_runs_read_then_lists_logs_and_explains(self):
         from operations.agent import Agent
         with tempfile.TemporaryDirectory(prefix=".linxai-explain-", dir=Path.home()) as temp:
@@ -79,8 +82,10 @@ class NativeAgentExplainTests(unittest.TestCase):
             explained = agent.handle(uid, {"version": 1, "method": "explain", "id": row["id"]})
             self.assertEqual(explained["kind"], "job")
             self.assertIn("postconditions were verified", " ".join(explained["explanation"]))
+            self.assertIn("Memory:", " ".join(explained["explanation"]))        # H-2: the figures themselves
+            self.assertTrue(any(r.get("phase") == "job" and r["details"]["job_id"] == row["id"] for r in logs["records"]))
             events = agent.handle(uid, {"version": 1, "method": "timeline", "limit": 20})["timeline"]
-            self.assertEqual({r["module"] for r in events}, {"operations", "audit"})
+            self.assertEqual({(r["module"], r["source"]) for r in events}, {("operations", "job")})   # a job is one row
             self.assertTrue(all(a["time"] >= b["time"] for a, b in zip(events, events[1:])))
             with self.assertRaises(ValueError):
                 agent.handle(uid, {"version": 1, "method": "logs", "limit": 0})

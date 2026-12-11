@@ -21,8 +21,8 @@ def bounded(point, value):
     spec = points[point]
     if asset['platform'] == 'modbus' and spec['kind'] == 'coil':
         ok = type(value) is bool
-    elif 'values' in spec:
-        ok = value in spec['values']
+    elif 'values' in spec and asset['platform'] != 'modbus':
+        ok = isinstance(value, str) and isinstance(spec['values'], list) and value in spec['values']
     else:
         ok = type(value) is int and spec['min'] <= value <= spec['max']
     if not ok: raise ValueError('Value outside the configured bounds')

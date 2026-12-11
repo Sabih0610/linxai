@@ -6,7 +6,10 @@ planner or the desktop writes that file, and a config inside the permitted works
 confirmed ``file.create`` could reach) is refused.
 
 What the policy may do on its own:
-  * observe the process table through the typed ``process.list`` read;
+  * observe the process table with the read-only /proc inventory of the typed ``process.list``
+    worker, run in-process (``operations.system.process_inventory``): looking spawns nothing and
+    writes no audit record, so an enabled policy does not push the owner's records out of the
+    ledger (RB-05);
   * lower the priority (raise the nice value) of the owner's own *background* processes that
     have used more than a CPU threshold for a sustained window while the whole system has also
     been above a high CPU threshold for that window, through the same typed
@@ -22,7 +25,16 @@ CAP_SYS_NICE or a raised RLIMIT_NICE), and the root broker has no automatic owne
 and surfaced; the owner previews and confirms it like any other administrative action.
 
 Processes are identified by (pid, start_ticks, uid); a reused PID is never changed.
-Every change and every skipped or refused decision is written to the audit ledger.
+Every change, every skipped or refused decision and every change of the policy's own state is
+written to the audit ledger once; an unchanged state is not written again on later ticks.
+
+Restoration (requirement 49) in plain words: when load has dropped, the policy does not restore
+anything itself. It queues one restoration per lowered process, shows it in ``status()`` and
+waits for the owner to preview and confirm it (the operating system then asks for the
+administrator's authorization). The queue is the stored record: it survives an agent restart,
+is reloaded however many finished records are newer, is saved again on a later tick if the store
+was busy, and is keyed by process identity, so it holds one entry per process. A restoration
+that is confirmed twice applies once: the second fails its own "lower nice value" check.
 """
 from collections import OrderedDict
 import json
@@ -43,7 +55,7 @@ MEMO = 512                       # remembered skip decisions (audited once per i
 DEFAULT_INTERVAL_S = 10
 
 DEFAULTS = {
-    "system_cpu_high_percent": 85,   # whole-system CPU (100 = every CPU busy)
+    "system_cpu_high_percent": 80,   # whole-system CPU (100 = every CPU busy); requirement 48 says 80 %
     "system_cpu_low_percent": 50,
     "process_cpu_percent": 50,       # per-process CPU (100 = one full CPU)
     "window_s": 60,
@@ -190,29 +202,37 @@ class PriorityPolicy:
     """One bounded background worker in the ordinary-user agent; no model, no desktop, no root.
 
     Dependencies are injected so the policy can be tested without real processes:
-      runner(request) -> OperationResult-like (status, verified, executed, stdout, reason, operation_id)
+      runner(request) -> OperationResult-like (status, verified, executed, stdout, reason, operation_id);
+          used for changes only, because every call through it is a fully audited operation
+      observer(limit) -> {"cpu_percent", "processes": [...]} as `process.list` reports it; the default
+          reads /proc in-process and writes no audit record
       config_loader() -> (config or None, status, detail)
       identity(pid) -> {"start_ticks", "nice", "uid", "ppid"} or None (exited); may raise when unknown
       store: get/put/list/retire; audit: append(record); registry: prepare(action, parameters)
     """
 
     def __init__(self, *, uid, runner, config_loader, store, audit, registry, identity=read_identity,
-                 protected_pids=(), clock=time.monotonic, wall=time.time):
-        self.uid, self.runner, self.config_loader = uid, runner, config_loader
+                 protected_pids=(), clock=time.monotonic, wall=time.time, observer=None):
+        if observer is None:
+            from .system import process_inventory as observer
+        self.uid, self.runner, self.config_loader, self.observer = uid, runner, config_loader, observer
         self.store, self.audit, self.registry, self.identity = store, audit, registry, identity
         self.protected = frozenset(p for p in protected_pids if _int(p) and p > 0)
         self.clock, self.wall = clock, wall
         self.config, self.config_state = None, None
         self.high_since = self.low_since = self.last_sample = None
-        self.observe_state = None
+        self.observe_state = self.worker_error = None
         self.hot = {}
         self.noted = OrderedDict()
         self.records = {}
-        for row in store.list(KIND, 200):
-            if row.get("state") in OPEN and len(self.records) < MAX_RECORDS:
+        self.unsaved = {}                # records whose last save failed; saved again every tick
+        # Every open record is an obligation (a held process, a queued restoration): all of them
+        # are reloaded, however many finished records are newer. MAX_RECORDS limits new lowering.
+        for row in store.list(KIND, 1000):
+            if row.get("state") in OPEN:
                 if row["state"] == "lowering":        # the agent stopped between intent and result
                     row.update(state="review_required", reason="agent stopped while the change was in flight")
-                    self._save(row)
+                    self._persist(row)
                 self.records[row["id"]] = row
         self.health = {"state": "starting"}
         self._status = {}
@@ -233,6 +253,17 @@ class PriorityPolicy:
         row["updated"] = self.wall()
         self.store.retire(KIND, lambda old: old.get("state") not in OPEN)
         self.store.put(KIND, row["id"], row)
+        self.unsaved.pop(row["id"], None)
+
+    def _persist(self, row):
+        """Save a record that must not be lost. A store failure (a busy database) keeps the record
+        in memory, still shown to the owner, and it is saved again on every later tick."""
+        try:
+            self._save(row)
+            return True
+        except Exception:
+            self.unsaved[row["id"]] = row
+            return False
 
     def _note(self, proc, reason, **details):
         """Audit a skipped decision once per process identity and reason (bounded memory)."""
@@ -261,6 +292,7 @@ class PriorityPolicy:
                                       "request": r["restoration"]}
                                      for r in self.records.values() if r["state"] == "restore_pending"],
             "restore": "Pending restorations need owner authorization: preview and confirm each one",
+            "unsaved_records": len(self.unsaved),
         }))
 
     def status(self):
@@ -276,17 +308,32 @@ class PriorityPolicy:
     # ---- the loop ---------------------------------------------------------------------------
     def run(self):
         while not self.stop.is_set():
-            try:
-                self.tick()
-            except Exception as exc:          # never let one bad tick end the worker silently
-                self.health = {"state": "degraded", "error": type(exc).__name__}
-                self._audit("worker", "error", error=type(exc).__name__)
-                self._publish(None)
+            self.step()
             interval = self.config["interval_s"] if self.config else DEFAULT_INTERVAL_S
             self.stop.wait(interval)
 
+    def step(self):
+        """One guarded tick. A bad tick never ends the worker silently; a failure that repeats is
+        written to the ledger when it starts and when it ends, not on every tick."""
+        try:
+            self.tick()
+        except Exception as exc:
+            error = type(exc).__name__
+            if error != self.worker_error:
+                self._audit("worker", "error", error=error)
+            self.worker_error = error
+            self.health = {"state": "degraded", "error": error}
+            self._publish(None)
+            return
+        if self.worker_error is not None:
+            self.worker_error = None
+            self._audit("worker", "recovered")
+
     def tick(self):
         now = self.clock()
+        for row in list(self.unsaved.values()):
+            if not self._persist(row):
+                break                         # the store is still busy: one bounded attempt per tick
         config, state, detail = self.config_loader()
         if state != self.config_state:
             self._audit("config", state, detail=detail)
@@ -327,7 +374,7 @@ class PriorityPolicy:
             for row in list(self.records.values()):
                 if row["state"] == "restore_pending":
                     row.update(state="lowered", reason="system CPU high again")
-                    self._save(row)
+                    self._persist(row)
                     self._audit("restore", "withdrawn", record=row["id"], pid=row["pid"], start_ticks=row["start_ticks"])
             sustained = [p for p in processes if (p["pid"], p["start_ticks"]) in hot
                          and now - hot[(p["pid"], p["start_ticks"])] >= window]
@@ -343,10 +390,9 @@ class PriorityPolicy:
 
     def _observe(self):
         try:
-            result = self.runner({"action": "process.list", "parameters": {"limit": LIST_LIMIT}})
-            if result.status != "succeeded" or not result.verified:
-                raise ValueError(f"{result.status}: {str(result.reason)[:200]}")
-            data = json.loads(result.stdout)
+            # Not through the runner: a typed read is a whole audited operation (16 ledger records),
+            # and this runs every interval for as long as the policy is enabled (RB-05).
+            data = self.observer(LIST_LIMIT)
             system_cpu = data["cpu_percent"]
             if not isinstance(system_cpu, (int, float)) or isinstance(system_cpu, bool):
                 raise ValueError("system CPU missing")
@@ -372,7 +418,7 @@ class PriorityPolicy:
         if proc["uid"] != self.uid:
             return "not_owner"
         if proc["class"] != "background":
-            return "not_background"           # has a controlling terminal, is a desktop/session app or is a system task
+            return "not_background"           # has a terminal, was started from the desktop, is a system task, or is unsettled
         comm = proc["comm"]
         if comm.startswith("linxai") or comm in BUILTIN_EXCLUDED:
             return "excluded_builtin"
@@ -443,7 +489,7 @@ class PriorityPolicy:
             result = self.runner(request)
         except Exception as exc:
             row.update(state="review_required", reason="dispatch error: " + type(exc).__name__)
-            self._save(row)
+            self._persist(row)
             self._audit("lower", "review_required", reason=row["reason"], **base)
             return
         if result.status == "succeeded" and result.verified:
@@ -453,26 +499,26 @@ class PriorityPolicy:
                 prior = None
             if not _int(prior) or not 0 <= prior < target:
                 row.update(state="review_required", reason="worker did not report a valid prior nice value")
-                self._save(row)
+                self._persist(row)
                 self._audit("lower", "review_required", reason=row["reason"], operation_id=result.operation_id, **base)
                 return
             row.update(state="lowered", original_nice=prior, operation_id=result.operation_id,
                        restoration={"action": "process.priority.restore",
                                     "parameters": {"pid": proc["pid"], "start_ticks": proc["start_ticks"], "nice": prior}})
-            self._save(row)
+            self._persist(row)
             self._audit("lower", "lowered", operation_id=result.operation_id, original_nice=prior, nice=target, **base)
             return
         if result.executed is None or result.executed:
             # Possibly partly applied: keep the record so it is never retried and the owner reviews it.
             row.update(state="review_required", reason=f"{result.status}: {str(result.reason)[:200]}",
                        operation_id=result.operation_id)
-            self._save(row)
+            self._persist(row)
             self._audit("lower", "review_required", reason=row["reason"], operation_id=result.operation_id, **base)
             return
         # Refused before dispatch (identity changed, checks failed, policy denied): nothing changed.
         del self.records[key]
         row.update(state="refused", reason=f"{result.status}: {str(result.reason)[:200]}")
-        self._save(row)
+        self._persist(row)
         self._audit("lower", "refused", reason=row["reason"], **base)
         self._remember((proc["pid"], proc["start_ticks"], "action_refused"))   # never retried
 
@@ -487,11 +533,11 @@ class PriorityPolicy:
             self.registry.prepare(request["action"], parameters)
         except Exception as exc:
             row.update(state="review_required", reason="restoration invalid: " + str(exc)[:200])
-            self._save(row)
+            self._persist(row)
             self._audit("restore", "review_required", reason=row["reason"], **base)
             return
         row.update(state="restore_pending", reason=why, restore_prepared_at=self.wall())
-        self._save(row)
+        self._persist(row)
         # Not dispatched: an unprivileged account cannot lower a nice value and the root broker
         # has no automatic owner policy for this action, so this needs the owner's authorization.
         self._audit("restore", "authorization_required", why=why, original_nice=row["original_nice"],
@@ -509,11 +555,11 @@ class PriorityPolicy:
             base = {"record": row["id"], "pid": row["pid"], "start_ticks": row["start_ticks"]}
             if now is None or now.get("start_ticks") != row["start_ticks"] or now.get("uid") != self.uid:
                 row.update(state="ended", reason="process exited; nothing to restore")
-                self._save(row)
+                self._persist(row)
                 del self.records[row["id"]]
                 self._audit("restore", "not_needed", reason="process_exited", **base)
             elif _int(now.get("nice")) and now["nice"] <= row["original_nice"] and row["state"] != "review_required":
                 row.update(state="restored", reason="priority is back at or above its original value", restored_at=self.wall())
-                self._save(row)
+                self._persist(row)
                 del self.records[row["id"]]
                 self._audit("restore", "restored", nice=now["nice"], original_nice=row["original_nice"], **base)

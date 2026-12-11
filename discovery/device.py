@@ -19,6 +19,7 @@ import time
 import zlib
 from xml.etree import ElementTree as ET
 
+from operations import netconf_features as nf
 from .capability import PROTOCOL_NAMES, RELEVANT_ROOTS, evaluate_all, identify, parse_capabilities, parse_deviations
 
 PROBE_PORTS = (22, 23, 80, 443, 830, 5985, 5986, 502, 1883, 8883, 57400)
@@ -27,6 +28,12 @@ MGMT = re.compile(r"^(mgmt|management|ma|me|fxp|em)\d|^mgmteth|^management", re.
 SAFE_CHANGE = ("urn:ietf:params:netconf:capability:candidate:1.0", "urn:ietf:params:netconf:capability:confirmed-commit:1.1",
                "urn:ietf:params:netconf:capability:validate:1.")
 MAX_RECORD = 190000
+
+
+def _port_name(name):
+    """A device-reported interface name is kept only when it is a valid port name (the same rule the
+    asset allowlist applies). Names reach the owner's screen and a model prompt (audit CA-18)."""
+    return isinstance(name, str) and bool(nf.IFACE.fullmatch(name)) and ".." not in name
 
 
 def fingerprint(host, ports, timeout=2.0):
@@ -134,19 +141,29 @@ class Discovery:
             state = _state(comp)
             facts["components"].append({k: _text(state, k)[:120] for k in ("name", "type", "description", "part-no", "serial-no",
                                                                           "mfg-name", "software-version", "hardware-version")})
-        facts["interfaces"] = []
+        facts["interfaces"], dropped = [], 0
         for node in _children(parsed["interfaces"], "interface")[:512] if "interfaces" in parsed else []:
             name = next((c.text for c in node if c.tag.split("}")[-1] == "name"), "") or ""
+            if not _port_name(name):
+                dropped += 1
+                continue
             state = _state(node)
             facts["interfaces"].append({"name": name[:64], "type": _text(state, "type").split(":")[-1][:48],
                                         "admin": _text(state, "admin-status"), "oper": _text(state, "oper-status"),
                                         "description": _text(state, "description")[:120],
                                         "management": bool(MGMT.match(name))})
-        neighbours = []
+        if dropped:       # the count only: the rejected text is not carried any further
+            quarantine.append({"item": "interfaces", "reason": f"{dropped} interface name(s) are not valid port names and were left out"})
+        neighbours, dropped = [], 0
         for intf in _children(parsed["lldp"], "interface")[:512] if "lldp" in parsed else []:
             local = next((c.text for c in intf if c.tag.split("}")[-1] == "name"), "")
+            if not _port_name(local):
+                dropped += 1
+                continue
             for nb in _children(intf, "neighbor"):
                 neighbours.append({"local": local, "system": _text(nb, "system-name")[:96], "port": _text(nb, "port-id")[:64]})
+        if dropped:
+            quarantine.append({"item": "lldp", "reason": f"{dropped} interface name(s) are not valid port names and were left out"})
         facts["lldp_neighbours"] = neighbours[:256]
         facts["deviations_relevant"] = sum(1 for d in deviations if RELEVANT_ROOTS.match(d["path"]))
         return facts, deviations, modules

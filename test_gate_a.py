@@ -1,4 +1,5 @@
 """Installer/launcher and unavailable-system regressions; no host mutations."""
+from contextlib import contextmanager
 import io
 import json
 import os
@@ -12,6 +13,31 @@ from test_dev_environment import load_script
 from operations import ActionRegistry
 from operations.service import Identity, LocalPolicy, OperationService
 from operations.system import LinuxSystemAdapter
+
+
+def monitored_temporary(path):
+    """True for a resolved directory a running LINxAI monitor reports executions from."""
+    from security.events import TEMP_DIRS
+    return (path.as_posix().rstrip("/") + "/").startswith(TEMP_DIRS)
+
+
+@contextmanager
+def launcher_directory(home=None):
+    """A private directory to execute stand-in launchers from, or None when there is no safe place.
+
+    11 Dec 2026 (T-4): executing them from /tmp left two real temporary_executable_attempt
+    incidents in the live monitor of a machine with LINxAI installed."""
+    home = Path.home().resolve() if home is None else home
+    if monitored_temporary(home):
+        yield None
+        return
+    try:
+        holder = tempfile.TemporaryDirectory(prefix=".linxai-test argv ", dir=home)
+    except OSError:
+        yield None
+        return
+    with holder as temp:
+        yield temp
 
 
 class MemoryAudit:
@@ -107,7 +133,9 @@ class GateAOfflineTests(unittest.TestCase):
         if os.getuid() == 0:
             self.skipTest("launcher deliberately rejects root")
         installer = load_script("install_app")
-        with tempfile.TemporaryDirectory(prefix="linxai argv ") as temp:
+        with launcher_directory() as temp:
+            if temp is None:
+                self.skipTest("no writable home outside the monitored temporary directories")
             # A deterministic executable stand-in reports argv; no app/service mutation.
             fake = Path(temp) / "python with spaces"
             fake.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")

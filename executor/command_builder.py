@@ -1,3 +1,4 @@
+import glob
 import os
 import posixpath
 import re
@@ -32,6 +33,17 @@ VERSION_TOOLS = frozenset({
     "java", "go", "gcc", "g++", "cmake", "make", "curl", "openssl", "ssh", "bash", "mysql",
     "psql", "redis-server", "php", "ruby", "perl", "rustc", "cargo", "kubectl", "terraform",
 })
+# Fix round 11 Dec 2026 (CP-2): a slot is a value, never an option. A slot that the tool would read
+# as an option or an operator (`find -delete`, `systemctl start -rf`, `apt install -y nginx --now`)
+# builds nothing, and nothing is what the legacy controller runs.
+FIND_OPERATORS = frozenset({"(", ")", "!", ","})
+UNIT_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9:_.@\\-]{0,254}\Z")
+PACKAGE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9+._-]*(?::[a-z0-9-]+)?(?:=[A-Za-z0-9.+~:-]+)?\Z")
+SHELL_OPERATORS = frozenset("();<>|&")
+FIND_PRUNE = r"\( " + " -o ".join(f"-path {p}" for p in PRUNE_PATHS) + r" \)"
+QUIET_STDERR = " 2>/dev/null"
+CPU_COMMAND = "top -bn1 | grep Cpu"
+MAC_GLOB = "/sys/class/net/*/address"
 
 
 def build(intent: str, slots) -> str:
@@ -102,7 +114,12 @@ def _extract_name(slots: dict) -> str | None:
     return None
 
 
-def _extract_roots(slots: dict) -> list[str]:
+def _option_like(value: str) -> bool:
+    return value.startswith("-") or value in FIND_OPERATORS
+
+
+def _extract_roots(slots: dict) -> list[str] | None:
+    """Search roots named by the slots; None when one of them would be read by find as an option."""
     roots = []
     for key in ("path", "dir", "directory", "root"):
         value = str(slots.get(key, "")).strip()
@@ -132,7 +149,11 @@ def _extract_roots(slots: dict) -> list[str]:
 
     cleaned = []
     for root in roots:
+        if _option_like(root):
+            return None
         root = os.path.expanduser(root)
+        if _option_like(root):
+            return None
         if root and root != "/" and root not in cleaned:
             cleaned.append(root)
     return cleaned
@@ -152,13 +173,15 @@ def _build_file_find(slots: dict) -> str:
     if not name:
         name = "*"
 
-    roots = _extract_roots(slots) or _default_roots()
+    roots = _extract_roots(slots)
+    if roots is None:
+        return ""
+    roots = roots or _default_roots()
     quoted_roots = " ".join(shlex.quote(root) for root in roots)
     quoted_name = shlex.quote(name)
-    prune = r"\( " + " -o ".join(f"-path {p}" for p in PRUNE_PATHS) + r" \)"
     return (
-        f"find {quoted_roots} -xdev {prune} -prune "
-        f"-o -name {quoted_name} -print 2>/dev/null"
+        f"find {quoted_roots} -xdev {FIND_PRUNE} -prune "
+        f"-o -name {quoted_name} -print{QUIET_STDERR}"
     )
 
 
@@ -198,7 +221,7 @@ def _build_network_info(slots: dict) -> str:
     if target in {"ip", "ip_address", "address", "addresses"}:
         return "ip -brief addr"
     if target in {"mac", "mac_address", "hardware_address"}:
-        return "cat /sys/class/net/*/address"
+        return f"cat {MAC_GLOB}"
     if target in {"hostname", "host", "host_name"}:
         return "hostnamectl --static"
     if target in {"os", "distro", "os_version", "ubuntu_version"}:
@@ -224,7 +247,10 @@ def _package_targets(slots: dict) -> list[str]:
         parts = shlex.split(target)
     except ValueError:
         parts = target.split()
-    return [part for part in parts if part]
+    packages = [part for part in parts if part]
+    if not all(PACKAGE_NAME.match(package) for package in packages):
+        return []      # an option, a path or a local .deb is not a package name
+    return packages
 
 
 def _build_package_install(slots: dict) -> str:
@@ -244,7 +270,7 @@ def _build_system_query(intent: str, slots: dict) -> str:
     if intent == "memory_usage":
         return "free -h"
     if intent == "cpu_usage":
-        return "top -bn1 | grep Cpu"
+        return CPU_COMMAND
     if intent == "system_uptime":
         return "uptime -p"
     if intent == "kernel_info":
@@ -549,8 +575,8 @@ def _build_file_create(slots: dict) -> str:
         )
         return f"printf '%s\\n' {shlex.quote(msg)} >&2; false"
 
-    if not path:
-        return ""
+    if not path or path.startswith("-"):
+        return ""      # `mkdir -p -x` / `touch --help`: a path the tool would read as an option
 
     is_directory = _requested_directory(slots, path)
     slots["target"] = path
@@ -573,6 +599,11 @@ def _build_file_create(slots: dict) -> str:
 
 
 def _clean_service_target(target: str) -> str:
+    cleaned = _aliased_service_target(target)
+    return cleaned if UNIT_NAME.match(cleaned) else ""
+
+
+def _aliased_service_target(target: str) -> str:
     parts = _shell_parts(target)
     if not parts:
         cleaned_target = target.strip()
@@ -621,3 +652,68 @@ def _build_service_command(intent: str, slots: dict) -> str:
 
     slots["target"] = target
     return f"systemctl {action} {shlex.quote(target)}"
+
+
+def _tokens(text: str) -> list[str] | None:
+    """Words of a command text, with unquoted shell operators as their own tokens."""
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        return list(lexer)
+    except ValueError:
+        return None
+
+
+def _plain_argv(text: str) -> list[str] | None:
+    """The argument list of a command text, or None when it holds anything only a shell could run."""
+    tokens = _tokens(text)
+    if not tokens or any(token and set(token) <= SHELL_OPERATORS for token in tokens):
+        return None
+    return tokens
+
+
+def steps(command: str) -> list[dict] | None:
+    """Shell-free form of a command text made by build(): what the legacy controller runs (CP-2).
+
+    The controller no longer hands text to a shell. Each step is an argument list
+    ({"argv": [...]}, optionally "discard_stderr" or "keep" for the two fixed templates that used
+    `2>/dev/null` and `| grep`) or a file operation done in-process ({"mkdir": path},
+    {"touch": path}, {"write": path, "content": text}, {"fail": message}). Steps run in order and
+    stop at the first failure. None means the text is not one of this module's templates and
+    would need a shell, so it is refused.
+    """
+    command = (command or "").strip()
+    if command == CPU_COMMAND:
+        return [{"argv": ["top", "-bn1"], "keep": "Cpu"}]
+    if command == f"cat {MAC_GLOB}":
+        paths = sorted(glob.glob(MAC_GLOB))
+        return [{"argv": ["cat", *paths]}] if paths else [{"fail": "No network interface address files were found."}]
+    if command.startswith("find ") and command.endswith(QUIET_STDERR):
+        frame = re.fullmatch(r"find (?P<roots>.+) -xdev " + re.escape(FIND_PRUNE) + r" -prune -o -name (?P<name>.+) -print",
+                             command[:-len(QUIET_STDERR)], re.DOTALL)
+        roots = _plain_argv(frame.group("roots")) if frame else None
+        name = _plain_argv(frame.group("name")) if frame else None
+        if not roots or not name or len(name) != 1 or any(_option_like(root) for root in roots):
+            return None
+        prune = [part for path in PRUNE_PATHS for part in ("-o", "-path", path)][1:]
+        return [{"argv": ["find", *roots, "-xdev", "(", *prune, ")", "-prune", "-o", "-name", name[0], "-print"],
+                 "discard_stderr": True}]
+
+    tokens = _tokens(command)
+    if not tokens:
+        return None
+    if tokens[:2] == ["mkdir", "-p"]:      # the three file_create templates; each quoted value is exactly one token
+        if any(not path or path.startswith("-") for path in tokens[2:3] + tokens[5:6] + tokens[8:9]):
+            return None
+        if len(tokens) == 3:
+            return [{"mkdir": tokens[2]}]
+        if len(tokens) == 6 and tokens[3:5] == ["&&", "touch"]:
+            return [{"mkdir": tokens[2]}, {"touch": tokens[5]}]
+        if len(tokens) == 9 and tokens[3:6] == ["&&", "printf", "%s\\n"] and tokens[7] == ">":
+            return [{"mkdir": tokens[2]}, {"write": tokens[8], "content": tokens[6] + "\n"}]
+        return None
+    if len(tokens) == 7 and tokens[:2] == ["printf", "%s\\n"] and tokens[3:] == [">&", "2", ";", "false"]:
+        return [{"fail": tokens[2]}]
+    argv = _plain_argv(command)
+    return [{"argv": argv}] if argv else None

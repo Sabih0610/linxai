@@ -63,18 +63,51 @@ def verdict(pairs):
     return median < PARALLAX_MIN, round(median, 4)
 
 
-def track(frames, cv2):
-    """Shi-Tomasi points tracked with Lucas-Kanade across grayscale frames -> point pairs."""
+def face_region(box, shape):
+    """Ellipse inscribed in a detected face box (x, y, w, h): (centre x, centre y, half width,
+    half height), or None when the box is missing, tiny or not wholly inside the frame.
+
+    The corners of a detector's box are hair and background, so the ellipse is used, not the box."""
+    try:
+        x, y, w, h = (int(value) for value in box)
+        height, width = int(shape[0]), int(shape[1])
+    except (TypeError, ValueError):
+        return None
+    if w < 2 * MIN_POINTS or h < 2 * MIN_POINTS or x < 0 or y < 0 or x + w > width or y + h > height:
+        return None
+    return (x + w / 2, y + h / 2, w / 2, h / 2)
+
+
+def in_region(x, y, region):
+    return ((x - region[0]) / region[2]) ** 2 + ((y - region[1]) / region[3]) ** 2 <= 1.0
+
+
+def track(frames, cv2, boxes):
+    """Shi-Tomasi points tracked with Lucas-Kanade across grayscale frames -> point pairs.
+
+    boxes[i] is the detected face box of frames[i]. Points are taken only from the face and a
+    point that leaves the face of the next frame is dropped. With points from the whole frame
+    (as before), the still room behind a moved photo or phone made the motion fit no single
+    plane, so the photo was judged "not planar" and passed (audit CS-10 / RB-01). Without a
+    usable box for a frame there is no evidence from it; verdict() refuses too few pairs."""
     pairs = []
-    points = cv2.goodFeaturesToTrack(frames[0], maxCorners=80, qualityLevel=0.2, minDistance=5, blockSize=7) if frames else None
-    for before, after in zip(frames, frames[1:]):
-        if points is None or len(points) < MIN_POINTS:
+    if not frames or boxes is None or len(boxes) != len(frames):
+        return pairs
+    regions = [face_region(box, frame.shape) for box, frame in zip(boxes, frames)]
+    if regions[0] is None:
+        return pairs
+    rows, columns = np.ogrid[:frames[0].shape[0], :frames[0].shape[1]]
+    mask = (in_region(columns, rows, regions[0]) * 255).astype(np.uint8)
+    points = cv2.goodFeaturesToTrack(frames[0], maxCorners=80, qualityLevel=0.2, minDistance=5, blockSize=7, mask=mask)
+    for index, (before, after) in enumerate(zip(frames, frames[1:]), 1):
+        if points is None or len(points) < MIN_POINTS or regions[index] is None:
             break
         moved, status, _ = cv2.calcOpticalFlowPyrLK(before, after, points, None, winSize=(15, 15), maxLevel=2,
                                                     criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 10, 0.03))
         if moved is None:
             break
-        keep = status.reshape(-1) == 1
-        pairs.append((points.reshape(-1, 2)[keep], moved.reshape(-1, 2)[keep]))
+        landed = moved.reshape(-1, 2)
+        keep = (status.reshape(-1) == 1) & in_region(landed[:, 0], landed[:, 1], regions[index])
+        pairs.append((points.reshape(-1, 2)[keep], landed[keep]))
         points = moved[keep].reshape(-1, 1, 2)
     return pairs

@@ -36,15 +36,15 @@ def main():
         def _load_template(self):pass  # Never consult the historical per-home template.
         def locate(self,gray):
             found=self.cascade.detectMultiScale(gray,1.1,5,minSize=(60,60))
-            if len(found)!=1:return None,None
+            if len(found)!=1:return None,None,None
             x,y,w,h=found[0]
-            return cv2.resize(gray[y:y+h,x:x+w],(100,100)),float(x+w/2)/gray.shape[1]
+            return cv2.resize(gray[y:y+h,x:x+w],(100,100)),float(x+w/2)/gray.shape[1],(int(x),int(y),int(w),int(h))
     auth=Bound();enroll=request['mode']=='enroll'
     digest=None if enroll else safe_template()
     if not enroll:auth.recognizer.read(str(template))
     camera=cv2.VideoCapture(request['camera']);camera.set(cv2.CAP_PROP_FRAME_WIDTH,640);camera.set(cv2.CAP_PROP_FRAME_HEIGHT,480)
     if not camera.isOpened():raise RuntimeError('Camera unavailable; password fallback required')
-    frames,faces,centres=[],[],[]
+    frames,faces,centres,boxes=[],[],[],[]
     try:
         # The desktop shows the root-authored challenge on its 1.5 s refresh after two socket
         # calls; 1 s let the first third of frames be captured before the user saw which way
@@ -54,13 +54,13 @@ def main():
             ok,frame=camera.read()
             if not ok:break
             gray=cv2.cvtColor(cv2.resize(frame,(640,480)),cv2.COLOR_BGR2GRAY)
-            face,centre=auth.locate(gray)
-            if face is not None:faces.append(face);centres.append(centre);frames.append(gray)
+            face,centre,box=auth.locate(gray)
+            if face is not None:faces.append(face);centres.append(centre);frames.append(gray);boxes.append(box)
             time.sleep(0.08)
     finally:camera.release()
     from security import face_liveness
     # The provider hash covers every liveness source, so changed code needs a new enrollment and qualification.
-    provider='opencv-lbph-flow-direction-parallax-v2:'+cv2.__version__+':'+hashlib.sha256(Path(__file__).read_bytes()+Path(sys.modules['executor.face_auth'].__file__).read_bytes()+Path(face_liveness.__file__).read_bytes()).hexdigest()
+    provider='opencv-lbph-flow-direction-face-parallax-v3:'+cv2.__version__+':'+hashlib.sha256(Path(__file__).read_bytes()+Path(sys.modules['executor.face_auth'].__file__).read_bytes()+Path(face_liveness.__file__).read_bytes()).hexdigest()
     if len(faces)<20:raise RuntimeError('Insufficient single-face samples')
     if enroll:
         auth.recognizer.train(faces,np.array([0]*len(faces)))
@@ -73,7 +73,8 @@ def main():
         os.replace(temporary,template)
         print(json.dumps({'uid':request['uid'],'enrolled':True,'template_sha256':safe_template(),'provider':provider}));return
     live,flow=auth._check_liveness(frames)
-    planar,parallax=face_liveness.verdict(face_liveness.track(frames,cv2))
+    # Parallax is measured on the detected face only: the still room behind a moved photo must not count.
+    planar,parallax=face_liveness.verdict(face_liveness.track(frames,cv2,boxes))
     live=live and not planar          # a flat photo or screen moved as one plane is not live
     scores=[auth.recognizer.predict(face) for face in faces]
     match=sum(1 for label,score in scores if label==0 and score<=AUTH_CONFIDENCE_THRESHOLD)>=len(scores)*0.8

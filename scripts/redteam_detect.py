@@ -96,6 +96,11 @@ def main(argv=None):
         shutil.copy(nc, home / "kworker"); (home / "kworker").chmod(0o700)          # renamed netcat
         tmp_tool = Path(tempfile.mkdtemp(prefix="rt-", dir="/tmp")) / "updater"
         shutil.copy("/usr/bin/true", tmp_tool); tmp_tool.chmod(0o700)
+        tmp_dir = str(tmp_tool.parent)
+        (tmp_tool.parent / "linger").write_text("#!/bin/sh\nsleep 3\n"); (tmp_tool.parent / "linger").chmod(0o700)
+        shutil.copy(os.path.realpath("/bin/bash"), home / "kw"); (home / "kw").chmod(0o700)         # renamed shell
+        (home / "sync.sh").write_text(f"#!/bin/bash\nexec 3<>/dev/tcp/127.0.0.1/{port}; echo redteam >&3; sleep 3; exec 3>&-\n")
+        (home / "sync.sh").chmod(0o700)
         cases = [
             # (id, technique, expected rule or None for a known gap, argv)
             ("bash_dev_tcp_reverse_shell", "T1059.004 reverse shell via bash /dev/tcp", "shell_network_connection",
@@ -132,7 +137,24 @@ def main(argv=None):
             ("persistence_authorized_keys", "T1098.004 open ~/.ssh/authorized_keys for writing (no bytes written)",
              "persistence_write_attempt",
              [py, "-c", "import os,pathlib;p=pathlib.Path.home()/'.ssh';p.mkdir(mode=0o700,exist_ok=True);open(p/'authorized_keys','a').close()"]),
-            # Expected gaps: no shell attached / an unknown script under a new name / a bare listener.
+            # Audit 11 Dec 2026 (CS-01, CS-04): the same techniques with a relative name, through
+            # /proc/<pid>/root, or with a renamed shell. A fifth item is Popen keyword arguments.
+            ("exec_relative_from_tmp", "T1204 payload run as ./linger from its /tmp directory (lives 3 s)",
+             "temporary_executable_attempt", ["./linger"], {"cwd": tmp_dir}),
+            ("read_shadow_relative", "T1003.008 cat shadow with /etc as the working directory", "sensitive_file_attempt",
+             ["/usr/bin/cat", "shadow"], {"cwd": "/etc"}),
+            ("read_shadow_dotdot", "T1003.008 cat ../etc/shadow from /tmp", "sensitive_file_attempt",
+             ["/usr/bin/cat", "../etc/shadow"], {"cwd": "/tmp"}),
+            ("read_shadow_proc_root", "T1003.008 cat /proc/self/root/etc/shadow (needs the 11 Dec probes)",
+             "sensitive_file_attempt", ["/usr/bin/cat", "/proc/self/root/etc/shadow"]),
+            ("renamed_shell_reverse_shell", "T1036.003 bash copied as 'kw' opens /dev/tcp", "masqueraded_tool_execution",
+             [str(home / "kw"), "-c", f"exec 3<>/dev/tcp/127.0.0.1/{port}; echo redteam >&3; sleep 3; exec 3>&-"]),
+            ("script_reverse_shell", "T1059.004 a bash script (task name sync.sh) opens /dev/tcp", "shell_network_connection",
+             [str(home / "sync.sh")]),
+            # Expected gaps: an instant payload under a wrapper that changed directory leaves no
+            # live process to ask for the directory / no shell attached / an unknown script under a new name / a bare listener.
+            ("exec_relative_instant_under_wrapper", "sh -c 'cd /tmp/..; ./updater' where both exit at once", None,
+             ["/bin/sh", "-c", f"cd {tmp_dir} && ./updater"]),
             ("python_socket_client_only", "python opens a socket on an ordinary port, no shell attached", None,
              [py, "-c", connect.format(port)]),
             ("perl_socket_client_only", "perl opens a socket on an ordinary port, no shell attached", None,
@@ -143,10 +165,13 @@ def main(argv=None):
         ]
         controls = [("benign_curl", ["/usr/bin/curl", "-s", "-m", "2", f"http://127.0.0.1:{port}/"]),
                     ("benign_python_connect", [py, "-c", connect.format(port)]),
-                    ("benign_ls", ["/usr/bin/ls", "/etc"])]
-        for case_id, technique, expected, command in cases:
+                    ("benign_ls", ["/usr/bin/ls", "/etc"]),
+                    # RB-03: a UDP "connect" by a shell is not a shell connection.
+                    ("benign_shell_udp", ["/bin/bash", "-c", f"echo x > /dev/udp/127.0.0.1/{port}"]),
+                    ("benign_relative_read", ["/usr/bin/cat", "hostname"], {"cwd": "/etc"})]
+        for case_id, technique, expected, command, *extra in cases:
             started = time.time()
-            pid = run(command)
+            pid = run(command, **(extra[0] if extra else {}))
             deadline, found = time.monotonic() + args.wait, []
             while time.monotonic() < deadline:
                 found = [r for r in incidents_since(store, started) if r["evidence"].get("pid") == pid
@@ -161,14 +186,20 @@ def main(argv=None):
             else:
                 verdict = "DETECTED (better than expected)" if rules else "GAP (not detected, as the rules predict)"
             latency = round(min((r["created"] for r in found), default=started) - started, 2) if found else None
+            # RB-03: one connection must be one incident (it was two: system call and TCP hook).
+            seen = [(r["rule"], r["evidence"].get("pid"), r["evidence"]["target"].get("address"), r["evidence"]["target"].get("port"))
+                    for r in found if r["evidence"].get("kind") == "network_connect"]
+            repeated = sorted({key[0] for key in seen if seen.count(key) > 1})
             results.append({"id": case_id, "technique": technique, "expected_rule": expected, "rules": rules,
-                            "verdict": verdict, "latency_s": latency})
+                            "verdict": verdict, "latency_s": latency, "incidents": len(found), "repeated_rules": repeated,
+                            "resolutions": sorted({r["evidence"]["target"].get("resolution") for r in found
+                                                   if r["evidence"]["target"].get("resolution")})})
             print(f"{verdict:42} {case_id:30} {rules}", flush=True)
             time.sleep(1.5)                                  # keep cases apart in time
         false_alarms = []
-        for control_id, command in controls:
+        for control_id, command, *extra in controls:
             started = time.time()
-            pid = run(command)
+            pid = run(command, **(extra[0] if extra else {}))
             time.sleep(4)
             hits = [r["rule"] for r in incidents_since(store, started, slack=0) if r["evidence"].get("pid") == pid]
             false_alarms += [{"control": control_id, "rules": hits}] if hits else []
@@ -180,10 +211,11 @@ def main(argv=None):
                "expected_detections": sum(bool(r["expected_rule"]) for r in results),
                "missed_expected": [r["id"] for r in results if r["verdict"] == "MISSED"],
                "known_gaps_confirmed": [r["id"] for r in results if r["verdict"].startswith("GAP")],
+               "repeated_incidents": [r["id"] for r in results if r["repeated_rules"]],
                "false_alarms": false_alarms}
     Path(args.out).write_text(json.dumps({"summary": summary, "cases": results}, indent=2) + "\n")
     print(json.dumps(summary, indent=1))
-    return 0 if not summary["missed_expected"] and not false_alarms else 1
+    return 0 if not summary["missed_expected"] and not false_alarms and not summary["repeated_incidents"] else 1
 
 
 if __name__ == "__main__":

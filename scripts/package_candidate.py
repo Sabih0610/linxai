@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 
 ROOT=Path(__file__).resolve().parent.parent
 
@@ -45,6 +46,15 @@ def sources(archive):
     return files
 
 
+def wheel_sources(files):
+    """Build inputs: legacy packages keep only the modules supported code imports (pyproject [tool.linxai.wheel.only])."""
+    only=tomllib.loads(files['pyproject.toml'].decode('utf-8')).get('tool',{}).get('linxai',{}).get('wheel',{}).get('only',{})
+    def shipped(name):
+        parts=PurePosixPath(name).parts
+        return parts[0] not in only or (len(parts)==2 and parts[1] in only[parts[0]])
+    return {name:data for name,data in files.items() if shipped(name)}
+
+
 def write_tar(path,files):
     with tarfile.open(path,'x') as archive:
         for name,data in sorted(files.items()):
@@ -72,7 +82,7 @@ def main(argv=None):
     write_tar(output/'source.tar',files)
     with tempfile.TemporaryDirectory(prefix='linxai-build-') as directory:
         source=Path(directory)
-        for name,data in files.items():
+        for name,data in wheel_sources(files).items():
             path=source/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
         env=dict(os.environ,SOURCE_DATE_EPOCH='315532800',UV_PYTHON_DOWNLOADS='never')
         command=[sys.executable,'-m','uv','build','--wheel','--out-dir',str(output)]

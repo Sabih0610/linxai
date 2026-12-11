@@ -280,23 +280,30 @@ class SecurityMonitorTests(unittest.TestCase):
         self.assertEqual(buffer.status["kernel_lost"], 5)                        # ring-full drops are reported
 
     def test_ring_drop_counter_is_reported_once_as_a_delta(self):
+        # T-1 (11 Dec 2026): this test assigned __class__ on a SimpleNamespace (TypeError where BCC
+        # is installed) and was skipped everywhere else. ebpf.daemon now imports without BCC, so
+        # the real eBPFDaemon.account_drops and dropped_count run on every machine.
         import types
-        try:
-            import ebpf.daemon as daemon_module
-        except BaseException:
-            self.skipTest("BCC is not importable here; ebpf.daemon needs it at import")
+        import ebpf.daemon as daemon_module
         class Counts:
             def __init__(self, value): self.value = value
             def Key(self, key): return key
             def sum(self, key): return types.SimpleNamespace(value=self.value)
-        probe = types.SimpleNamespace(linxai_drop_table="execve_dropped", counts=Counts(0))
-        probe.__class__ = type("P", (types.SimpleNamespace,), {"__getitem__": lambda self, name: self.counts})
-        daemon = object.__new__(daemon_module.eBPFDaemon); daemon._dropped_seen = 0; daemon._lost_samples = 0
-        self.assertEqual(daemon.account_drops([probe]), 0)
-        probe.counts.value = 7
-        self.assertEqual(daemon.account_drops([probe]), 7)
-        self.assertEqual(daemon.account_drops([probe]), 0)
-        self.assertEqual(daemon.lost_sample_count(), 7)
+        class Probe:
+            def __init__(self, table): self.linxai_drop_table, self.counts = table, Counts(0)
+            def __getitem__(self, name):
+                assert name == self.linxai_drop_table, name
+                return self.counts
+        probe, other = Probe("execve_dropped"), Probe("openat_dropped")
+        daemon = object.__new__(daemon_module.eBPFDaemon); daemon._init_state()
+        self.assertEqual(daemon_module.dropped_count(probe), 0)
+        self.assertEqual(daemon.account_drops([probe, other]), 0)
+        probe.counts.value, other.counts.value = 7, 2
+        self.assertEqual(daemon.account_drops([probe, other]), 9)
+        self.assertEqual(daemon.account_drops([probe, other]), 0)         # reported once, not again
+        other.counts.value = 5
+        self.assertEqual(daemon.account_drops([probe, other]), 3)
+        self.assertEqual(daemon.lost_sample_count(), 12)
 
     def test_missing_bcc_marks_capture_unavailable_without_loading(self):
         with patch.dict("sys.modules", {"ebpf.daemon": None}):

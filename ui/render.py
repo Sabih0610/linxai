@@ -12,9 +12,31 @@ import time
 LIMIT = 65536
 
 
-def _clip(value, size=160):
+def _escape(char):
+    code = ord(char)
+    return {"\n": "\\n", "\r": "\\r", "\t": "\\t"}.get(char) or (f"\\x{code:02x}" if code < 256 else f"\\u{code:04x}")
+
+
+def clean(value, size=160):
+    """Untrusted evidence (a path, command output, a device reply) as one bounded line.
+
+    CS-09 (11 Dec 2026): a file name containing newlines put attacker-chosen lines into the
+    owner's preview. Every control, format (bidirectional override, zero width) and line
+    separator character is shown as a visible escape, so evidence can never start a new line,
+    hide text or reorder it."""
     text = str(value)
+    if not text.isprintable():
+        text = "".join(char if char.isprintable() else _escape(char) for char in text[:size * 4])
     return text if len(text) <= size else text[:size - 1] + "…"
+
+
+def clean_lines(value, limit=40, width=200):
+    """Multi-line command output: real line breaks stay, everything else is escaped per line."""
+    text = str(value)[:16384].replace("\r\n", "\n").rstrip("\n")       # only a real line feed ends a line
+    return [clean(line, width) for line in text.split("\n")[:limit]] if text else []
+
+
+_clip = clean
 
 
 def _age(seconds):
@@ -38,7 +60,7 @@ def _target(evidence):
     if "path" in target:
         return _clip(target["path"], 120)
     if "address" in target:
-        return f"{_clip(target['address'], 64)}:{target.get('port', '?')}"
+        return f"{_clip(target['address'], 64)}:{_clip(target.get('port', '?'), 8)}"
     return ""
 
 
@@ -55,7 +77,7 @@ def warning_lines(warnings):
     for warning in warnings or ():
         if not isinstance(warning, dict):
             continue
-        where = f" on {warning['target']}" if warning.get("target") else ""
+        where = f" on {_clip(warning['target'], 120)}" if warning.get("target") else ""
         who = f" by uid {warning['uid']}" if type(warning.get("uid")) is int else ""
         age = f", {_age(warning['age_s'])}" if isinstance(warning.get("age_s"), int) else ""
         lines.append(f"  ! [{_clip(warning.get('severity', 'warning'), 16)}] {_clip(warning.get('rule', 'incident'), 64)}"
@@ -81,15 +103,15 @@ def format_preview(row):
         lines.append(f"Parameters: {_parameters(request.get('parameters'))}")
     if row.get("privilege"):
         privilege = row["privilege"]
-        lines.append(f"Privilege: {privilege}" + (" (your password or face authorization is asked at dispatch)"
+        lines.append(f"Privilege: {_clip(privilege, 40)}" + (" (your password or face authorization is asked at dispatch)"
                                                  if privilege == "authenticated_admin" else ""))
     target = row.get("target") if isinstance(row.get("target"), dict) else {}
     if target.get("asset"):
         lines.append(f"Device: {_clip(target['asset'], 64)} ({_clip(target.get('platform', '?'), 32)})")
     if row.get("mandatory_checks"):
-        lines.append("Checked again at dispatch: " + ", ".join(map(str, row["mandatory_checks"])))
+        lines.append("Checked again at dispatch: " + ", ".join(_clip(item, 48) for item in row["mandatory_checks"][:32]))
     if row.get("postconditions"):
-        lines.append("Verified afterwards: " + ", ".join(map(str, row["postconditions"])))
+        lines.append("Verified afterwards: " + ", ".join(_clip(item, 48) for item in row["postconditions"][:32]))
     if isinstance(row.get("expires"), (int, float)) and isinstance(row.get("created"), (int, float)):
         lines.append(f"Preview valid for {int(row['expires'] - row['created'])}s")
     context = row.get("security_context")
@@ -158,8 +180,8 @@ def format_security(security, now=None):
         lines.append(f"Learned anomalies ({len(anomalies)}; advisory only, never a response trigger)")
         for anomaly in anomalies:
             when = f"{_age(now - anomaly['created'])}  " if isinstance(anomaly.get("created"), (int, float)) else ""
-            lines.append(f"  {when}{_clip(anomaly.get('kind', '?'), 32)} uid {anomaly.get('uid', '?')}: "
-                         f"{_clip(anomaly.get('key', ''), 120)} ({anomaly.get('score_bits', '?')} bits)")
+            lines.append(f"  {when}{_clip(anomaly.get('kind', '?'), 32)} uid {_clip(anomaly.get('uid', '?'), 12)}: "
+                         f"{_clip(anomaly.get('key', ''), 120)} ({_clip(anomaly.get('score_bits', '?'), 12)} bits)")
     policies = security.get("policies")
     if policies is not None:
         lines.append("")
@@ -175,9 +197,9 @@ def format_security(security, now=None):
                 if isinstance(policy.get("expires_wall"), (int, float)):
                     remaining = int(policy["expires_wall"] - now)
                     left = f", {remaining}s left" if remaining > 0 else ", expired"
-                lines.append(f"  {_clip(policy.get('state', '?'), 32)}: block uid {policy.get('uid', '?')} -> "
-                             f"{_clip(policy.get('address', '?'), 64)}:{policy.get('port', '?')}{left} "
-                             f"(v{policy.get('version', '?')}, {_clip(policy.get('id', '?'), 64)})")
+                lines.append(f"  {_clip(policy.get('state', '?'), 32)}: block uid {_clip(policy.get('uid', '?'), 12)} -> "
+                             f"{_clip(policy.get('address', '?'), 64)}:{_clip(policy.get('port', '?'), 8)}{left} "
+                             f"(v{_clip(policy.get('version', '?'), 8)}, {_clip(policy.get('id', '?'), 64)})")
         elif isinstance(policies, dict) and policies.get("state"):
             lines.append(f"Response policies: {_clip(policies['state'], 120)}")
     if security.get("enforcement"):
@@ -218,7 +240,7 @@ def format_detail(row):
         lines.append(f"Result: {_clip(result.get('status', '?'), 32)}, {verified}"
                      + (f" — {_clip(result['reason'], 200)}" if result.get("reason") else ""))
         if result.get("stdout"):
-            lines.append("Output:\n" + "\n".join("  " + line for line in str(result["stdout"])[:4096].splitlines()[:40]))
+            lines.append("Output:\n" + "\n".join("  " + line for line in clean_lines(str(result["stdout"])[:4096])))
     if row.get("error"):
         lines.append(f"Error: {_clip(row['error'], 300)}")
     progress = row.get("progress")
@@ -254,7 +276,7 @@ def health_rows(health, now=None):
     for row in assets if isinstance(assets, list) else ():
         if not isinstance(row, dict):
             continue
-        state = str(row.get("state", "?")) + (" (stale)" if row.get("stale") else "")
+        state = _clip(row.get("state", "?"), 24) + (" (stale)" if row.get("stale") else "")
         when = _age(now - row["checked_at"]) if isinstance(row.get("checked_at"), (int, float)) else "never"
         checks = row.get("checks") if isinstance(row.get("checks"), list) else []
         summary = ", ".join(_check_summary(c) for c in checks) or _clip(row.get("note", ""), 120)
@@ -269,8 +291,8 @@ def format_health(health, now=None):
     lines = []
     if health.get("enabled"):
         thresholds = health.get("thresholds") or {}
-        lines.append(f"Polling every {health.get('interval_s')} s; warning at memory {thresholds.get('memory_warn_percent')}%"
-                     f" and disk {thresholds.get('disk_warn_percent')}%. Checks are read-only.")
+        lines.append(f"Polling every {_clip(health.get('interval_s'), 8)} s; warning at memory {_clip(thresholds.get('memory_warn_percent'), 8)}%"
+                     f" and disk {_clip(thresholds.get('disk_warn_percent'), 8)}%. Checks are read-only.")
     else:
         detail = f" ({_clip(health.get('detail'), 120)})" if health.get("detail") else ""
         lines.append(f"Automatic polling is off: {_clip(health.get('config') or 'starting', 40)}{detail}. "
@@ -292,8 +314,8 @@ def format_status(status):
     """The Assets tab's agent status as short lines instead of raw JSON."""
     if not isinstance(status, dict):
         return json.dumps(status, indent=2)[:LIMIT]
-    lines = [f"Workspace: {status.get('workspace') or 'none (file and project actions are off)'}",
-             f"Queued jobs: {status.get('queue', '?')}" + ("; worker degraded" if status.get("worker_degraded") else "")]
+    lines = [f"Workspace: {_clip(status.get('workspace') or 'none (file and project actions are off)', 200)}",
+             f"Queued jobs: {_clip(status.get('queue', '?'), 8)}" + ("; worker degraded" if status.get("worker_degraded") else "")]
     assets = status.get("assets") if isinstance(status.get("assets"), dict) else {}
     if assets:
         lines.append(f"Configured assets ({len(assets)}):")
@@ -327,7 +349,7 @@ def format_inspection(row):
     except ValueError:
         output = row.get("stdout")
     if output is not None:
-        lines.append(json.dumps(output, indent=2) if not isinstance(output, str) else output)
+        lines.append(json.dumps(output, indent=2) if not isinstance(output, str) else "\n".join(clean_lines(output, 200)))
     return "\n".join(lines)[:LIMIT]
 
 # ---- Logs tab and priority policy (desktop coverage, 10 Dec 2026) ----------------------
@@ -341,7 +363,7 @@ def format_log_records(value):
     if not isinstance(records, list):
         return json.dumps(value, indent=2)[:LIMIT]
     lines = [f"Last {len(records)} records of your audit ledger (~/.linxai/operations.jsonl):"]
-    lines += [format_record(record) for record in records if isinstance(record, dict)] or ["  (no records yet)"]
+    lines += [_clip(format_record(record), 300) for record in records if isinstance(record, dict)] or ["  (no records yet)"]
     incidents = value.get("incidents") or []
     if incidents:
         lines.append("")
@@ -363,7 +385,7 @@ def format_timeline(value):
             continue
         when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(row["time"]))
         lines.append(f"{when}  {_clip(row.get('module', '?'), 10):<10} {_clip(row.get('kind', '?'), 16):<16} "
-                     f"{_clip(row.get('summary', ''), 90)}  [{str(row.get('id') or '')[:12]}]")
+                     f"{_clip(row.get('summary', ''), 90)}  [{_clip(str(row.get('id') or '')[:12], 12)}]")
     if len(lines) == 1:
         lines.append("  (nothing recorded yet)")
     return "\n".join(lines)[:LIMIT]
@@ -371,8 +393,8 @@ def format_timeline(value):
 
 def format_explanation(value):
     if isinstance(value, dict) and isinstance(value.get("explanation"), list):
-        head = f"{value.get('kind', 'item').capitalize()} {value.get('id', '')}"
-        return "\n".join([head, ""] + [str(line) for line in value["explanation"]])[:LIMIT]
+        head = f"{_clip(value.get('kind', 'item'), 16).capitalize()} {_clip(value.get('id', ''), 64)}"
+        return "\n".join([head, ""] + [_clip(line, 600) for line in value["explanation"][:64]])[:LIMIT]
     return json.dumps(value, indent=2)[:LIMIT]
 
 
@@ -383,7 +405,7 @@ def format_readiness(report):
         return json.dumps(report, indent=2)[:LIMIT]
     ready = sum(1 for row in report.values() if isinstance(row, dict) and row.get("state") == "ready")
     return "\n".join([f"Module readiness: {ready} of {len(report)} ready (same checks as linxai --status)", ""]
-                     + format_report(report))[:LIMIT]
+                     + [_clip(line, 300) for line in format_report(report)])[:LIMIT]
 
 
 def format_priority(status, now=None):
@@ -402,13 +424,13 @@ def format_priority(status, now=None):
     for row in records[-10:]:
         when = row.get("lowered_at")
         age = f", {_age(now - when)}" if isinstance(when, (int, float)) else ""
-        lines.append(f"  {_clip(row.get('comm', '?'), 20):<20} pid {row.get('pid', '?'):<7} "
-                     f"nice {row.get('original_nice', '?')} -> {row.get('applied_nice', '?')}  {row.get('state', '?')}{age}")
+        lines.append(f"  {_clip(row.get('comm', '?'), 20):<20} pid {_clip(row.get('pid', '?'), 8):<7} "
+                     f"nice {_clip(row.get('original_nice', '?'), 4)} -> {_clip(row.get('applied_nice', '?'), 4)}  {_clip(row.get('state', '?'), 24)}{age}")
     pending = [row for row in status.get("pending_restorations") or [] if isinstance(row, dict)]
     if pending:
         lines.append("Waiting for you to restore (paste an id below, then Preview priority restoration):")
         for row in pending:
-            lines.append(f"  {row.get('id', '?')}  {_clip(row.get('comm', '?'), 20)} pid {row.get('pid', '?')}")
+            lines.append(f"  {_clip(row.get('id', '?'), 64)}  {_clip(row.get('comm', '?'), 20)} pid {_clip(row.get('pid', '?'), 8)}")
     elif not records:
         lines.append("  Nothing lowered.")
     return "\n".join(lines)[:LIMIT]
@@ -416,8 +438,11 @@ def format_priority(status, now=None):
 
 def parse_point_value(text):
     """An IoT set-point value typed by the owner: true/false, an integer, or text. The
-    registry still checks it against the configured point; this only keeps its JSON type."""
+    registry still checks it against the configured point; this only keeps its JSON type.
+    Text inside double quotes stays text ("1" is the word 1, not the number): CA-12."""
     text = text.strip()
+    if len(text) >= 2 and text[0] == text[-1] == '"':
+        return text[1:-1]
     if text.lower() in ("true", "false"):
         return text.lower() == "true"
     try:

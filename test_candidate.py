@@ -32,23 +32,33 @@ class CandidateTests(unittest.TestCase):
     def test_installed_packages_only_import_installed_local_code(self):
         # 6 Dec 2026: discovery/ was missing from the package list while ai/network_planner.py imports it
         # at module level, so an installed agent failed with ModuleNotFoundError; source runs hid it.
-        import ast,fnmatch,tomllib
-        root=Path(__file__).resolve().parent
-        config=tomllib.loads((root/'pyproject.toml').read_text(encoding='utf-8'))['tool']['setuptools']
-        patterns=config['packages']['find']['include'];modules=set(config.get('py-modules',[]))
-        local={path.name for path in root.iterdir() if path.is_dir() and (path/'__init__.py').is_file()}|{path.stem for path in root.glob('*.py')}
-        installed={name for name in local if any(fnmatch.fnmatch(name,pattern) for pattern in patterns)}|modules
-        self.assertIn('discovery',installed)
+        # 11 Dec 2026 (CP-12): checked file by file against the real build input, because executor/ and
+        # vps/ now ship only the modules named in pyproject [tool.linxai.wheel.only].
+        import ast
+        root=Path(__file__).resolve().parent;setup=load_script('setup_dev')
+        local={path.name for path in root.iterdir() if path.is_dir() and not path.name.startswith('.') and any(path.glob('*.py'))}|{path.stem for path in root.glob('*.py')}
+        def present(base,name):
+            path=base.joinpath(*name.split('.'))
+            return path.with_suffix('.py').is_file() or path.is_dir()
         missing=[]
-        for package in sorted(installed-modules):
-            for path in sorted((root/package).rglob('*.py')):
+        with setup.clean_build_source() as source:
+            self.assertTrue((source/'discovery/device.py').is_file())
+            for path in sorted(source.rglob('*.py')):
+                relative=path.relative_to(source)
                 for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
                     if isinstance(node,ast.Import):names=[alias.name for alias in node.names]
-                    elif isinstance(node,ast.ImportFrom) and node.level==0 and node.module:names=[node.module]
+                    elif isinstance(node,ast.ImportFrom):
+                        package='.'.join(relative.parts[:len(relative.parts)-node.level]) if node.level else ''
+                        module='.'.join(part for part in (package,node.module) if part)
+                        if node.level and not module:continue
+                        # `from package import submodule` needs the submodule too, when the checkout has one.
+                        names=[module]+[module+'.'+alias.name for alias in node.names if present(root,module+'.'+alias.name)]
                     else:continue
-                    missing+=[f'{path.relative_to(root)}:{node.lineno} {name}' for name in names
-                              if name.split('.')[0] in local and name.split('.')[0] not in installed]
-        self.assertEqual(missing,[])
+                    missing+=[f'{relative.as_posix()}:{node.lineno} {name}' for name in names
+                              if name.split('.')[0] in local and not present(source,name)]
+        # The one deliberate gap: vps/__init__.py lazily exports the legacy VPSManager (paramiko), which
+        # no supported code asks for and which is not installed any more.
+        self.assertEqual([entry.split(' ')[1] for entry in missing],['vps.manager'],missing)
     def test_legacy_pam_module_and_tmp_socket_are_not_shipped(self):
         # 6 Dec 2026: the June PAM module trusted a 0666 socket in /tmp and was installed as
         # `auth sufficient` for sudo; any local user binding the socket first could approve sudo.

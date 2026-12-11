@@ -8,9 +8,19 @@ refused. Firewall rules are root-only; an ordinary account can only learn
 whether ufw is enabled, which is reported as a warning, never guessed further.
 The warning offers the read-only `firewall.inspect` action, which reads the rules for
 the port through the broker after administrator authorization.
+
+Audit 11 Dec 2026 (H-9): the ufw warning was added to every start or restart, also for
+services with no port in the request ("restart cron"); it is now given only when the
+request names a port, which is the one case where the firewall read can be offered.
+A service change for a unit outside the broker's root-owned allowlist is announced as
+a warning at preview. It is not a block: the broker reads the file when it starts and
+remains the only authority, so this analysis never decides what the broker accepts.
 """
 import difflib
+import json
+import os
 import re
+import stat
 import subprocess
 from pathlib import Path
 
@@ -54,6 +64,29 @@ def ufw_enabled(path="/etc/ufw/ufw.conf"):
     return bool(re.search(r"^\s*ENABLED\s*=\s*yes\s*$", text, re.MULTILINE | re.IGNORECASE))
 
 
+def broker_services(path="/etc/linxai/broker.json", *, trusted=None):
+    """Units in the broker's allowlist, or None when that cannot be known.
+
+    Advisory read of the root-owned file as the ordinary account (the installer writes it
+    0644). None means "say nothing": missing, unreadable, oversized, malformed or not
+    root-owned are all unknown, never an empty allowlist.
+    """
+    from .registry import InvalidParameters, normalize_service
+    trusted = trusted or (lambda info: info.st_uid == 0 and not info.st_mode & 0o022)
+    try:
+        with open(path, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or not trusted(info):
+                return None
+            data = stream.read(65537)
+        services = json.loads(data).get("services") if len(data) <= 65536 else None
+        if not isinstance(services, list) or not 1 <= len(services) <= 32:
+            return None
+        return frozenset(normalize_service(name) for name in services)
+    except (OSError, ValueError, AttributeError, InvalidParameters):
+        return None
+
+
 def free_ports(start, occupied, count=3):
     ports, candidate = [], start + 1
     while len(ports) < count and candidate <= 65535:
@@ -76,8 +109,9 @@ def listening_ports(paths=("/proc/net/tcp", "/proc/net/tcp6")):
     return ports
 
 
-def analyze(action, parameters, *, runner=None, firewall=ufw_enabled, ports=listening_ports):
+def analyze(action, parameters, *, runner=None, firewall=ufw_enabled, ports=listening_ports, allowlist=None):
     """Return {"decision", "findings", "alternatives"} for a typed request."""
+    allowlist = allowlist or broker_services            # looked up at call time
     findings, alternatives, block = [], [], False
     if action not in SERVICE_ACTIONS and action != "service.status":
         return {"decision": "approve", "findings": [], "alternatives": []}
@@ -99,6 +133,12 @@ def analyze(action, parameters, *, runner=None, firewall=ufw_enabled, ports=list
     elif props.get("UnitFileState", "").startswith("masked") and action in {"service.start", "service.restart"}:
         block = True
         findings.append({"level": "block", "code": "unit_masked", "detail": f"{unit} is masked and cannot start"})
+    if action in SERVICE_ACTIONS and props.get("LoadState") != "not-found":
+        allowed = allowlist()
+        if allowed is not None and unit not in allowed:
+            findings.append({"level": "warn", "code": "service_not_allowlisted",
+                             "detail": f"{unit} is not in the administrator's allowlist (/etc/linxai/broker.json); "
+                                       "the privilege broker is expected to refuse this change"})
     if action in {"service.start", "service.restart"} and props.get("LoadState") == "loaded":
         for dependency in _units(props.get("Requires", "")) + _units(props.get("Requisite", "")) + _units(props.get("BindsTo", "")):
             state = _props(dependency, runner) or {}
@@ -115,14 +155,13 @@ def analyze(action, parameters, *, runner=None, firewall=ufw_enabled, ports=list
                 findings.append({"level": "warn", "code": "conflicting_unit_active",
                                  "detail": f"starting {unit} will stop the active conflicting unit {other}"})
         wanted = parameters.get("port_free")
-        if firewall():
+        port = wanted if isinstance(wanted, int) else parameters.get("port_occupied")
+        if isinstance(port, int) and firewall():
             findings.append({"level": "warn", "code": "firewall_enabled",
-                             "detail": "ufw is enabled; inbound access to this service may be blocked. "
-                                       "firewall.inspect reads the rules for a port (administrator authorization)"})
-            port = wanted if isinstance(wanted, int) else parameters.get("port_occupied")
-            if isinstance(port, int):
-                alternatives.append({"reason": "read the firewall rules for this port first (read-only, administrator)",
-                                     "request": {"action": "firewall.inspect", "parameters": {"port": port}}})
+                             "detail": f"ufw is enabled; inbound access to port {port} may be blocked. "
+                                       "firewall.inspect reads the rules for the port (administrator authorization)"})
+            alternatives.append({"reason": "read the firewall rules for this port first (read-only, administrator)",
+                                 "request": {"action": "firewall.inspect", "parameters": {"port": port}}})
         if isinstance(wanted, int):
             occupied = ports()
             if wanted in occupied:

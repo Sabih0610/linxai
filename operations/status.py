@@ -3,17 +3,24 @@
 Each check runs on its own with a short deadline, so one broken component cannot hide the
 others. Nothing here starts, installs or authorizes anything; a check only looks at a
 socket, a root daemon's own status answer, an installed package or the owner's ledger.
+
+"ready" means the component answered (audit RC-6): a root daemon's socket is connected to and
+its peer checked, and threat detection is ready only when the monitor is running and reports
+it. "degraded" means it works with a stated limit (for example recent capture loss).
 """
 import importlib.util
 import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import stat
 import time
 
 READY, NOT_RUNNING, NOT_INSTALLED, UNAVAILABLE = "ready", "not running", "not installed", "unavailable"
+DEGRADED = "degraded"
 STATE = Path.home() / ".linxai"
+MONITOR_STALE_S = 10       # the monitor rewrites its status at least every few seconds while it runs
 
 
 def _root_socket(path):
@@ -34,27 +41,100 @@ def check_core(state):
     return READY, f"agent answering for uid {value.get('uid')}; {worker}; queue {value.get('queue', 0)}"
 
 
+def _answers(path, timeout=2):
+    """A root process is accepting connections on the socket. Nothing is sent: a socket file left
+    behind by a dead daemon refuses the connection, which collect() reports as not running."""
+    from . import ipc
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout)
+        sock.connect(str(path))
+        if ipc.credentials(sock)[1] != 0:
+            raise PermissionError(f"{path} is not served by root")
+    return True
+
+
 def check_broker(state):
     _root_socket("/run/linxai/broker.sock")
-    return READY, "root broker listening; administrative actions need OS authorization"
+    _answers("/run/linxai/broker.sock")
+    return READY, "root broker answering; administrative actions need OS authorization"
+
+
+def _monitor_status(state):
+    """The monitor's own status row, or None when the monitor has never written one."""
+    database = Path(state) / "security.sqlite"
+    if not database.exists():
+        return None
+    from .store import Store
+    store = Store(database)
+    try:
+        return store.get("monitor", "status")
+    finally:
+        store.close()
+
+
+def _count(value):
+    return value if type(value) is int and value >= 0 else 0
+
+
+def _ago(seconds):
+    seconds = max(0, int(seconds))
+    return f"{seconds} s ago" if seconds < 120 else f"{seconds // 60} min ago" if seconds < 7200 else f"{seconds // 3600} h ago"
+
+
+def _line(value, limit=200):
+    from security.warnings import clean      # the row lives in the owner's database: shown as data
+    return clean(value, limit)
+
+
+def _loss_text(monitor, now):
+    """Cumulative capture loss in words (audit CS-06), or "" when none was ever recorded."""
+    health = monitor.get("health") if isinstance(monitor.get("health"), dict) else {}
+    loss = monitor.get("loss") if isinstance(monitor.get("loss"), dict) else {}
+    kernel, queue, unread = _count(health.get("kernel_lost")), _count(health.get("queue_dropped")), _count(monitor.get("gaps"))
+    total, restarts = kernel + queue + unread, _count(loss.get("sensor_restarts"))
+    if not total and not restarts:
+        return ""
+    text = f"{total} event{'' if total == 1 else 's'} lost in total (kernel {kernel}, queue {queue}, unread {unread}"
+    text += f"; {restarts} sensor restart{'' if restarts == 1 else 's'})" if restarts else ")"
+    if isinstance(loss.get("last"), (int, float)):
+        text += f", last {_ago(now - loss['last'])}"
+    return text
+
+
+def ebpf_verdict(monitor, now):
+    """State and detail for threat detection, from the monitor's status row (sensor already answering)."""
+    if not isinstance(monitor, dict) or not monitor:
+        return NOT_RUNNING, "sensor answering, but the monitor has never run, so nothing is being checked; start linxai-monitor"
+    updated = monitor.get("updated") if isinstance(monitor.get("updated"), (int, float)) else 0
+    age, state = now - updated, monitor.get("state")
+    loss = _loss_text(monitor, now)
+    if age > MONITOR_STALE_S:
+        return UNAVAILABLE, (f"sensor answering, but the monitor last reported {int(age)} s ago, so nothing is being checked "
+                             "(is linxai-monitor running?)" + (f"; before that: {loss}" if loss else ""))
+    reason = _line(monitor.get("reason") or "")
+    if state not in {"ready", "degraded"}:
+        return UNAVAILABLE, f"monitor {_line(state or 'unknown', 24)}" + (f": {reason}" if reason else "") + (f"; {loss}" if loss else "")
+    detail = f"sensor answering; monitor {state}, updated {_ago(age)}"
+    if state == "degraded" and reason:
+        detail += f": {reason}"
+    detail += f"; {loss}" if loss else "; no capture loss recorded"
+    suppressed = monitor.get("suppressed") if isinstance(monitor.get("suppressed"), dict) else {}
+    if _count(suppressed.get("total")):
+        detail += f"; {suppressed['total']} repeated incident(s) counted but not listed one by one"
+    if monitor.get("lake_error"):
+        detail += f"; baseline training is failing ({_line(monitor['lake_error'], 40)})"
+    return (READY if state == "ready" else DEGRADED), detail
 
 
 def check_ebpf(state):
     _root_socket("/run/linxai-sensor/events.sock")
-    detail = "sensor socket present"
-    database = Path(state) / "security.sqlite"
-    if database.exists():
-        from .store import Store
-        store = Store(database)
-        try:
-            monitor = store.get("monitor", "status") or {}
-        finally:
-            store.close()
-        age = time.time() - monitor.get("updated", 0)
-        detail += f"; monitor {monitor.get('state', 'unknown')}" + (f", last update {int(age)} s ago" if monitor else "")
-        if monitor and age > 5:
-            return UNAVAILABLE, detail + " (stale: is linxai-monitor running?)"
-    return READY, detail
+    _answers("/run/linxai-sensor/events.sock")
+    try:
+        monitor = _monitor_status(state)
+    except sqlite3.OperationalError as exc:
+        if "locked" not in str(exc): raise
+        return DEGRADED, "sensor answering; the monitor's records are busy (it is writing a large batch); try again in a few seconds"
+    return ebpf_verdict(monitor, time.time())
 
 
 def check_policy(state):
@@ -63,8 +143,14 @@ def check_policy(state):
     status = PolicyClient().call("status")
     active = sum(1 for p in status.get("policies", []) if p.get("state") in {"installed", "active"})
     if not status.get("qualified"):
-        return UNAVAILABLE, "policy daemon running but this boot's kernel qualification has not passed; blocks are refused"
-    return READY, f"kernel qualified; {active} active block(s); automatic mode {'on' if status.get('auto_enabled') else 'off'}"
+        attempts = _count(status.get("qualify_attempts"))
+        return UNAVAILABLE, ("policy daemon running but this boot's kernel qualification has not passed; blocks are refused"
+                             + (f" ({attempts} automatic retr{'y' if attempts == 1 else 'ies'} so far)" if attempts else ""))
+    detail = f"kernel qualified; {active} active block(s); automatic mode {'on' if status.get('auto_enabled') else 'off'}"
+    errors = _count(status.get("tick_errors"))
+    if errors:
+        return DEGRADED, detail + f"; {errors} lifecycle error(s) contained since it started (see the linxai-policy journal)"
+    return READY, detail
 
 
 def check_face(state):
@@ -134,6 +220,8 @@ def collect(state=STATE, checks=CHECKS):
             state_word, detail = NOT_RUNNING, "not running (socket or file absent)"
         except ConnectionRefusedError:
             state_word, detail = NOT_RUNNING, "not running (connection refused)"
+        except TimeoutError:
+            state_word, detail = UNAVAILABLE, "did not answer in time"
         except Exception as exc:
             state_word, detail = UNAVAILABLE, f"{type(exc).__name__}: {str(exc)[:160]}"
         report[name] = {"state": state_word, "detail": detail}

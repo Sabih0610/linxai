@@ -23,6 +23,23 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 
+def host_key_refused(result):
+    """The host-key case passes only on OpenSSH's own refusal, not on any failure (a peer that
+    is down or a rejected login also "does not succeed")."""
+    text = (str(result.get("stderr") or "") + "\n" + str(result.get("reason") or "")).lower()
+    return (result.get("status") != "succeeded" and result.get("verified") is not True
+            and ("host key verification failed" in text or "remote host identification has changed" in text))
+
+
+def passed(record):
+    negative = record["negative"]
+    runs = [r for runs in record["assets"].values() for r in runs]
+    return (bool(runs) and all(r["status"] == "succeeded" and r["verified"] and r["peer_verified"] for r in runs)
+            and negative["host_key_mismatch"]["specific_refusal"] is True
+            and bool(negative["refused_before_ssh"]) and all(v.startswith("refused") for v in negative["refused_before_ssh"].values())
+            and negative["replay"]["first_exit"] == 0 and negative["replay"]["second_exit"] != 0)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", required=True)
@@ -65,8 +82,9 @@ def main(argv=None):
         bogus_hosts.write_text(entry + " " + " ".join(Path(str(bogus_key) + ".pub").read_text().split()[:2]) + "\n"); bogus_hosts.chmod(0o644)
         _, bad_service = service_for({first: {**assets[first], "known_hosts": str(bogus_hosts)}})
         bad = bad_service.run({"action": "remote.operation", "parameters": {"asset": first, "action": "memory.usage", "parameters": {}}})
-        record["negative"]["host_key_mismatch"] = {"status": bad.status, "verified": bad.verified,
-                                                   "stderr_has_host_key_error": "host key" in bad.stderr.lower() or "host key" in (bad.reason or "").lower()}
+        observed = {"status": bad.status, "verified": bad.verified, "stderr": bad.stderr, "reason": bad.reason}
+        record["negative"]["host_key_mismatch"] = {"status": bad.status, "verified": bad.verified, "reason": (bad.reason or "")[:200],
+                                                   "specific_refusal": host_key_refused(observed)}
         refused = {}
         for label, params in {"raw_shell": {"asset": first, "action": "shell", "parameters": {"command": "id"}},
                               "nested_remote": {"asset": first, "action": "remote.operation", "parameters": {}},
@@ -83,10 +101,7 @@ def main(argv=None):
         codes = [subprocess.run(list(prepared.argv), input=envelope, capture_output=True, timeout=30).returncode for _ in range(2)]
         record["negative"]["replay"] = {"first_exit": codes[0], "second_exit": codes[1]}
     Path(args.out).write_text(json.dumps(record, indent=2) + "\n")
-    ok = (all(r["status"] == "succeeded" and r["verified"] and r["peer_verified"] for runs in record["assets"].values() for r in runs)
-          and record["negative"]["host_key_mismatch"]["status"] != "succeeded"
-          and all(v.startswith("refused") for v in refused.values())
-          and codes[0] == 0 and codes[1] != 0)
+    ok = passed(record)
     print("PASS" if ok else "FAIL", json.dumps(record["negative"]))
     return 0 if ok else 1
 

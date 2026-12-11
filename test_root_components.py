@@ -85,7 +85,8 @@ class ArchiveTests(unittest.TestCase):
                 installer.parse_target(bad)
         self.assertEqual(installer.parse_service("nginx"), "nginx.service")
         self.assertEqual(installer.parse_service("linxai-lab-acceptance"), "linxai-lab-acceptance.service")
-        for bad in ("../x", "a b.service", "linxai-broker.service", "linxai-policy", "-x.service"):
+        for bad in ("../x", "a b.service", "linxai-broker.service", "linxai-policy", "-x.service",
+                    "a..b", "foo@.service", "x@y@z", "nginx.", "polkit.service"):      # CP-11: the broker refuses these
             with self.assertRaises(installer.InstallError):
                 installer.parse_service(bad)
         self.assertEqual(installer.resolve(["policy"]), ["broker", "sensor", "policy"])
@@ -128,7 +129,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((log[-1]["module"], log[-1]["event_type"]), ("installer", "installed"))
 
     def test_enable_adding_face_later_and_existing_config_is_kept(self):
-        self.tool.install(self.files, ["broker"], owner_uid=1000)
+        self.tool.install(self.files, ["broker"], owner_uid=1000, services=["web.service"])
         (self.root / "etc/linxai/broker.json").write_text('{"owner_uid": 1000, "services": ["mine.service"]}')
         record = self.tool.install(self.files, ["face"], owner_uid=1000, services=["other.service"], enable=True)
         self.assertEqual(record["components"], ["broker", "face"])
@@ -143,14 +144,18 @@ class InstallTests(unittest.TestCase):
             self.tool.install(self.files, ["policy"], owner_uid=1000)
         with self.assertRaisesRegex(installer.InstallError, "ordinary account"):
             self.tool.install(self.files, ["broker"], owner_uid=0)
-        self.tool.install(self.files, ["broker"], owner_uid=1000)
+        # 11 Dec 2026 (CP-11): the broker refuses to start with no service, so the installer asks for one.
+        with self.assertRaisesRegex(installer.InstallError, "1 to 32"):
+            self.tool.install(self.files, ["broker"], owner_uid=1000)
+        self.tool.install(self.files, ["broker"], owner_uid=1000, services=["web.service"])
         with self.assertRaisesRegex(installer.InstallError, "uninstall first"):
             self.tool.install(self.files, ["broker"], owner_uid=1001)
 
     def test_uninstall_removes_exactly_what_was_recorded(self):
         (self.root / "etc/linxai").mkdir(parents=True)
         (self.root / "etc/linxai/config.yaml").write_text("legacy: kept\n")      # not ours: stays
-        self.tool.install(self.files, ["policy"], owner_uid=1000, block_targets=[{"address": "127.0.0.1", "port": 4444}])
+        self.tool.install(self.files, ["policy"], owner_uid=1000, block_targets=[{"address": "127.0.0.1", "port": 4444}],
+                          services=["web.service"])
         state = self.root / "var/lib/linxai-policy"
         state.mkdir(parents=True); (state / "policies.sqlite").write_bytes(b"x")
         self.tool.uninstall()
@@ -162,7 +167,8 @@ class InstallTests(unittest.TestCase):
         self.assertTrue((state / "policies.sqlite").exists())                    # state kept without --purge
         self.assertIn(["disable", "--now", "linxai-broker.service"], self.systemctl.calls)
         self.assertEqual(self.tool.status(), {"installed": False})
-        self.tool.install(self.files, ["policy"], owner_uid=1000, block_targets=[{"address": "127.0.0.1", "port": 4444}])
+        self.tool.install(self.files, ["policy"], owner_uid=1000, block_targets=[{"address": "127.0.0.1", "port": 4444}],
+                          services=["web.service"])
         self.tool.uninstall(purge=True)
         self.assertFalse(state.exists())
         with self.assertRaisesRegex(installer.InstallError, "no installation record"):

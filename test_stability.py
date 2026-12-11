@@ -227,7 +227,7 @@ class BoundedInputTests(unittest.TestCase):
         sent = []
         def chat(body, **_):
             sent.append(body)
-            return {"message": {"content": "{}"}}
+            return {"message": {"content": '{"intent": "unknown", "target": "", "port": ""}'}}   # a readable answer (planner H-1)
         context = [{"text": "é" * 4096, "plan": {"n": n, "pad": "x" * 8000}} for n in range(5)]
         with patch("ai.local_planner.chat", chat):
             OllamaPlanner().generate("restart nginx", context)

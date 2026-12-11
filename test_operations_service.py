@@ -220,7 +220,8 @@ class ServiceTests(unittest.TestCase):
         self.system.check_override = lambda op, req, ident: Observation(op, req, False, "Command deadline exceeded")
         result = self.service.run(self.request())
         self.assertEqual(result.status, "validation_failed")
-        self.assertIn("did not pass completely: Command deadline exceeded", result.reason)
+        # Audit 11 Dec 2026 (H-3): the cause now comes first; the failed check is named after it.
+        self.assertEqual(result.reason, "Command deadline exceeded (failed check: linux_runtime)")
         def late(op, req, identity):
             self.now[0] += 6
             return Observation(op, req, True, "Required state observed")
@@ -527,8 +528,8 @@ class AuditAdapterTests(unittest.TestCase):
         self.enterContext(patch.object(os, "O_NOFOLLOW", getattr(os, "O_NOFOLLOW", 0), create=True))
         self.enterContext(patch.object(os, "O_CLOEXEC", getattr(os, "O_CLOEXEC", 0), create=True))
         def file_stat(fd):
-            real_fstat(fd)
-            return types.SimpleNamespace(st_mode=0o100600, st_uid=1000, st_nlink=1)
+            # st_size is the real one: the ledger reads it to detect a torn last line (CA-17).
+            return types.SimpleNamespace(st_mode=0o100600, st_uid=1000, st_nlink=1, st_size=real_fstat(fd).st_size)
         self.enterContext(patch.object(os, "fstat", side_effect=file_stat))
         locks = types.SimpleNamespace(flock=Mock(), LOCK_EX=2)
         self.enterContext(patch.dict("sys.modules", {"fcntl": locks}))

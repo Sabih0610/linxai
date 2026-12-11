@@ -15,6 +15,11 @@ daemon running and the monitor writing ~/.linxai/security.sqlite. One run walks:
   POLICY  policy daemon reachable and kernel qualification recorded for this boot
 Nothing privileged is executed; admin steps are only previewed.
     LINXAI_TEST_INTEGRATED=1 python3 -B scripts/accept_integrated.py --out integrated.json
+
+By default the steps run against an agent built in this process from this checkout, so the
+running linxai-agent service is NOT exercised. `--running-agent` sends the same requests to
+the running agent's socket instead; the Node recipe step is then skipped, because it would
+write a project into the owner's real workspace.
 """
 import argparse
 import json
@@ -29,9 +34,31 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 
+DONE = {"succeeded", "failed", "review_required", "cancelled", "unknown", "interrupted_before_dispatch"}
+
+
+def scope_line(running):
+    if running:
+        return "SCOPE: requests went to the running agent's socket; the Node recipe step was skipped (it writes into the workspace)"
+    return ("SCOPE: an in-process agent built from this checkout was used; the running linxai-agent service was "
+            "not exercised (use --running-agent)")
+
+
+def wait_job(call, job_id, timeout=120, sleep=time.sleep, clock=time.monotonic):
+    """Poll the running agent until the job ends; a job still in flight is returned as it is."""
+    deadline = clock() + timeout
+    while True:
+        row = call("job", id=job_id)
+        if row.get("state") in DONE or clock() >= deadline:
+            return row
+        sleep(0.5)
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", default="integrated.json")
+    parser.add_argument("--running-agent", action="store_true",
+                        help="send the requests to the running agent (~/.linxai/agent.sock) instead of an in-process one")
     args = parser.parse_args(argv)
     if os.environ.get("LINXAI_TEST_INTEGRATED") != "1":
         print("PENDING: opt in with LINXAI_TEST_INTEGRATED=1 on the prepared target"); return 3
@@ -49,11 +76,17 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix="linxai-int-", dir=Path.home()) as temp:
         os.chmod(temp, 0o700)
         workspace = Path(temp) / "work"; workspace.mkdir(mode=0o700)
-        agent = Agent(state, str(workspace))
-        call = lambda method, **fields: agent.handle(uid, {"version": 1, "method": method, **fields})
+        if args.running_agent:
+            from operations.agent import AgentClient
+            call = AgentClient(state / "agent.sock").call
+        else:
+            agent = Agent(state, str(workspace))
+            call = lambda method, **fields: agent.handle(uid, {"version": 1, "method": method, **fields})
 
         def run_job(row):
             call("confirm", id=row["id"], digest=row["digest"])
+            if args.running_agent:
+                return wait_job(call, row["id"])
             agent.jobs.process(row["id"])
             return call("job", id=row["id"])
 
@@ -106,8 +139,11 @@ def main(argv=None):
         job_text = " ".join(call("explain", id=row["id"])["explanation"])
         step("explain_incident_and_job", incident is not None and "attempt" in " ".join(explained["explanation"])
              and "verified" in job_text)
-        modules = {r["module"] for r in call("timeline", limit=100)["timeline"]}
-        step("timeline_cross_module", {"operations", "audit", "security"} <= modules, modules=sorted(modules))
+        timeline = call("timeline", limit=100)["timeline"]
+        modules, sources = {r["module"] for r in timeline}, {r.get("source") for r in timeline}
+        # Since the RC-8 fix (11 Dec 2026) ledger rows carry their real module and source "audit".
+        step("timeline_cross_module", {"operations", "security"} <= modules and {"job", "audit", "security"} <= sources,
+             modules=sorted(modules), sources=sorted(s for s in sources if s))
 
         child = subprocess.Popen(["/usr/bin/sleep", "120"])
         try:
@@ -122,8 +158,11 @@ def main(argv=None):
         owner = json.loads((inspected.get("result") or {}).get("stdout") or "{}").get("chain", [{}])[0].get("owner")
         step("path_inspection", inspected["state"] == "succeeded" and owner == "root", owner=owner)
 
-        recipe = run_job(call("preview", text="create a node project in web"))
-        step("devops_node_recipe", recipe["state"] == "succeeded" and (workspace / "web/package.json").exists(), state=recipe["state"])
+        if args.running_agent:
+            print("SKIP devops_node_recipe (would write into the running agent's workspace)", flush=True)
+        else:
+            recipe = run_job(call("preview", text="create a node project in web"))
+            step("devops_node_recipe", recipe["state"] == "succeeded" and (workspace / "web/package.json").exists(), state=recipe["state"])
 
         from security.lake import Lake
         lake = Lake(Store(state / "lake.sqlite"), Store(state / "security.sqlite"))
@@ -139,7 +178,9 @@ def main(argv=None):
         except Exception as exc:
             step("policy_daemon_qualified", False, error=type(exc).__name__ + ": " + str(exc)[:120])
 
+    steps["scope"] = {"ok": True, "agent": "running" if args.running_agent else "in-process", "note": scope_line(args.running_agent)}
     Path(args.out).write_text(json.dumps(steps, indent=2, default=str) + "\n")
+    print(scope_line(args.running_agent))
     passed = all(s["ok"] for s in steps.values())
     print(("PASS" if passed else "FAIL"), f"{sum(s['ok'] for s in steps.values())}/{len(steps)} steps")
     return 0 if passed else 1

@@ -64,21 +64,34 @@ def _normalize(user_input: str) -> str:
     text = text.replace("'", "")
     text = re.sub(r"[?!;,]+", " ", text)
     text = re.sub(r"\s+", " ", text)
-    return text.strip()
+    return _end_of_sentence(text)
+
+
+def _end_of_sentence(text: str) -> str:
+    """Drop sentence-final full stops (audit RA-2, 11 Dec 2026): "Show memory usage." missed every
+    rule and "restart nginx." named the unit "nginx..service". Dots inside a word stay:
+    nginx.service, notes.txt, 10.0.0.1."""
+    return re.sub(r"[\s.]+$", "", text)
 
 
 def _normalize_file_create(user_input: str) -> str:
     text = (user_input or "").strip()
     text = re.sub(r"[?!;,]+", " ", text)
     text = re.sub(r"\s+", " ", text)
-    return text.strip()
+    return _end_of_sentence(text)
 
 
 def _strip_stopwords(text: str) -> str:
-    return " ".join(
+    return _end_of_sentence(" ".join(
         token for token in text.split()
         if token and token not in STOPWORDS
-    )
+    ))
+
+
+def _service_name(raw: str) -> str:
+    """A service name as typed, without trailing punctuation; "" when nothing usable is left."""
+    name = raw.rstrip(".")
+    return "" if not name or ".." in name else name
 
 
 def _base(intent: str, target: str = "", **slots) -> dict:
@@ -180,7 +193,9 @@ def _conditional_service(text: str) -> dict | None:
     )
     if not match or not 1 <= int(match.group("port")) <= 65535:
         return None
-    action, service = match.group("action"), match.group("service")
+    action, service = match.group("action"), _service_name(match.group("service"))
+    if not service:
+        return None
     service = service.removesuffix(".service")
     service = SERVICE_ALIASES.get(service, service)
     state = match.group("state")
@@ -279,8 +294,8 @@ def _service_count(text: str) -> dict | None:
         match = re.match(pattern, text)
         if not match:
             continue
-        service = match.group("service")
-        if service in {"many", "service", "services", "process", "processes"}:
+        service = _service_name(match.group("service"))
+        if not service or service in {"many", "service", "services", "process", "processes"}:
             return None
         return _base(
             "process_list",
@@ -334,7 +349,8 @@ def _service(text: str) -> dict | None:
         service = match.group("service")
         port = match.group("port") or ""
 
-    if service in {"any", "port", "ports", "package", "file", "folder"}:
+    service = _service_name(service)
+    if not service or service in {"any", "port", "ports", "package", "file", "folder"}:
         return None
 
     intent = {

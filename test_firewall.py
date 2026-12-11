@@ -61,20 +61,26 @@ class FirewallProgramTests(unittest.TestCase):
         report = self.report(443)
         self.assertEqual([r["handle"] for r in report["rules"]], [5])          # udp 443 is not tcp 443
         self.assertEqual(report["rules"][0]["verdict"], "drop")
-        self.assertIn("drop or reject tcp port 443", report["verdict"])
+        self.assertEqual(report["decision"], "block")                          # RA-7: decided by hook, order and policy
+        self.assertIn("inbound tcp port 443 is blocked", report["verdict"])
         self.assertEqual(report["chains"], [{"family": "inet", "table": "filter", "name": "input", "hook": "input", "policy": "drop"}])
         self.assertIn("443/tcp DENY IN Anywhere", report["ufw"])
         self.assertNotIn("8443/tcp ALLOW IN Anywhere", report["ufw"])         # 8443 is not port 443
         self.assertEqual(report["backends"], ["nftables", "ufw"])
 
     def test_accept_range_and_default_policy_verdicts(self):
-        self.assertIn("accept tcp port 22", self.report(22)["verdict"])
+        accepted = self.report(22)
+        self.assertEqual((accepted["ipv4"], accepted["ipv6"]), ("accept", "block"))    # this ufw list has no IPv6 rule for 22
+        self.assertIn("IPv4 accepted", accepted["verdict"])
+        self.assertEqual(self.report(22, ufw=None)["decision"], "accept")
         ranged = self.report(6005)
         self.assertEqual(ranged["rules"][0]["verdict"], "jump lan")
-        self.assertIn("drops by default", self.report(8080)["verdict"])
-        self.assertIn("accept udp port 443", self.report(443, "udp")["verdict"])
+        self.assertEqual(ranged["decision"], "block")                          # the jumped chain is empty; the policy drops
+        self.assertIn("policy drop", " ".join(self.report(8080)["basis"]))
+        self.assertEqual(self.report(443, "udp", ufw=None)["decision"], "accept")
+        self.assertEqual(self.report(443, "udp")["decision"], "block")         # nftables accepts it, the ufw list does not
         open_policy = {"nftables": [{"chain": {"family": "ip", "table": "t", "name": "in", "hook": "input", "policy": "accept"}}]}
-        self.assertIn("accept by default", self.report(8080, nft=open_policy, ufw=None)["verdict"])
+        self.assertIn("is accepted", self.report(8080, nft=open_policy, ufw=None)["verdict"])
 
     def test_unreadable_firewall_and_bad_arguments_fail(self):
         self.assertEqual(run_program(443, nft=None, ufw=None)[0], 3)

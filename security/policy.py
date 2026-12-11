@@ -26,6 +26,7 @@ class Authority:
                 raise ValueError("Invalid target scope")
             self.targets.add((str(ipaddress.IPv4Address(target["address"])), target["port"]))
         self.config, self.store, self.kernel, self.evidence, self.clock = config, store, kernel, evidence, clock or kernel.now
+        self.tick_errors, self.qualify_attempts = 0, 0     # reported by the daemon's status answer
         self.config_hash = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
 
     def preview(self, actor_uid, parameters, *, revoke=False):
@@ -116,28 +117,42 @@ class Authority:
         return policy
 
     def tick(self):
+        """One lifecycle pass. A policy row that cannot be handled (malformed, or its kernel entry
+        cannot be changed) is marked review_required and counted; it must not stop the expiry
+        and restoration of the others, or end the daemon (audit CS-11)."""
         for policy in self.store.list("policy", 1000):
-            if policy["state"] in {"installed", "active", "installing"}:
-                if self.clock() >= policy["expires_ns"] or policy["provenance"].get("boot") != self.kernel.boot:
-                    self.kernel.remove(policy)
-                    policy["state"] = "expired"
-                elif not self.kernel.contains(policy):
-                    # A restarted daemon loads a fresh, empty kernel map. Restore a policy that an
-                    # authorized operation (owner-approved or automatic) already installed, for its
-                    # original remaining time only, and only while the root owner configuration,
-                    # program and qualification are unchanged. Manual blocks used to be dropped here
-                    # whenever automatic mode was off (analysis 6 Dec 2026, item 5).
-                    permitted = (policy["state"] in {"installed", "active"}
-                                 and policy["uid"] == self.config["owner_uid"]
-                                 and (policy["address"], policy["port"]) in self.targets
-                                 and policy["provenance"]["config"] == self.config_hash
-                                 and policy["provenance"]["kernel"] == self.kernel.digest
-                                 and self.kernel.qualified())
-                    if permitted:
-                        self.kernel.install(policy)  # Original expiry is retained; no model or UI flag.
-                        if not self.kernel.contains(policy): policy["state"] = "review_required"
-                    else:
-                        policy["state"] = "review_required"
+            try:
+                self._tick_one(policy)
+            except Exception:
+                self.tick_errors += 1
+                try:
+                    policy["state"] = "review_required"    # leaves the lifecycle; never retried 4 times a second
+                    self.store.put("policy", policy["id"], policy)
+                except Exception:
+                    pass
+
+    def _tick_one(self, policy):
+        if policy["state"] in {"installed", "active", "installing"}:
+            if self.clock() >= policy["expires_ns"] or policy["provenance"].get("boot") != self.kernel.boot:
+                self.kernel.remove(policy)
+                policy["state"] = "expired"
+            elif not self.kernel.contains(policy):
+                # A restarted daemon loads a fresh, empty kernel map. Restore a policy that an
+                # authorized operation (owner-approved or automatic) already installed, for its
+                # original remaining time only, and only while the root owner configuration,
+                # program and qualification are unchanged. Manual blocks used to be dropped here
+                # whenever automatic mode was off (analysis 6 Dec 2026, item 5).
+                permitted = (policy["state"] in {"installed", "active"}
+                             and policy["uid"] == self.config["owner_uid"]
+                             and (policy["address"], policy["port"]) in self.targets
+                             and policy["provenance"]["config"] == self.config_hash
+                             and policy["provenance"]["kernel"] == self.kernel.digest
+                             and self.kernel.qualified())
+                if permitted:
+                    self.kernel.install(policy)  # Original expiry is retained; no model or UI flag.
+                    if not self.kernel.contains(policy): policy["state"] = "review_required"
                 else:
-                    continue
-                self.store.put("policy", policy["id"], policy)
+                    policy["state"] = "review_required"
+            else:
+                return
+            self.store.put("policy", policy["id"], policy)

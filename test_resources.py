@@ -13,6 +13,16 @@ from operations.service import LocalPolicy
 LINUX = sys.platform == "linux"
 
 
+def priority_targets(base):
+    """(a nice value to lower a child to, a value between that and `base`) for a child that starts
+    at nice `base`, or None when there is no room. A child inherits the test runner's nice value
+    and an ordinary account can never go below it, so nothing here may assume nice 0 (T-3)."""
+    if not 0 <= base <= 17:           # below 0 no restoration is offered; above 17 two steps do not fit
+        return None
+    lowered = min(base + 7, 19)
+    return lowered, max(lowered - 2, base + 1)
+
+
 class ResourceContractTests(unittest.TestCase):
     registry = ActionRegistry(actor_uid=1000)
 
@@ -109,7 +119,7 @@ class NativeResourceTests(unittest.TestCase):
         self.uid, self.proc_stat = os.getuid(), proc_stat
         self.child = subprocess.Popen(["/bin/sleep", "60"])
         self.addCleanup(lambda: (self.child.kill(), self.child.wait()))
-        self.start = proc_stat(self.child.pid)[0]
+        self.start, self.base = proc_stat(self.child.pid)[:2]
         self.service = OperationService(ActionRegistry(actor_uid=self.uid), WorkflowSystem(), LocalPolicy(self.uid), MemoryAudit())
 
     def run_action(self, action, **params):
@@ -140,19 +150,29 @@ class NativeResourceTests(unittest.TestCase):
         value = json.loads(result.stdout)
         self.assertGreater(value["observed"], 0)
         self.assertLessEqual(len(value["processes"]), 50)
+        self.assertTrue(0 <= value["cpu_percent"] <= 100, value["cpu_percent"])
+        self.assertGreater(value["memory"]["MemTotal"], value["memory"]["MemAvailable"])
+        self.assertGreater(value["memory"]["MemAvailable"], 0)
+        me = [row for row in value["processes"] if row["pid"] == os.getpid()]
+        for row in me:                 # the runner itself, when it is among the busiest 50
+            self.assertEqual((row["uid"], row["nice"]), (self.uid, self.base))
 
     def test_lower_verifies_and_captures_admin_restoration(self):
-        result = self.run_action("process.priority.lower", pid=self.child.pid, start_ticks=self.start, nice=7)
+        targets = priority_targets(self.base)
+        if targets is None:
+            self.skipTest(f"the test runner is at nice {self.base}: a child cannot be lowered twice from there")
+        lowered, between = targets
+        result = self.run_action("process.priority.lower", pid=self.child.pid, start_ticks=self.start, nice=lowered)
         self.assertEqual((result.status, result.verified), ("succeeded", True), result.reason)
-        self.assertEqual(self.proc_stat(self.child.pid)[1], 7)
+        self.assertEqual(self.proc_stat(self.child.pid)[1], lowered)
         self.assertEqual(result.recovery, "available_for_review")
         self.assertEqual(result.restoration, {"action": "process.priority.restore",
-                                              "parameters": {"pid": self.child.pid, "start_ticks": self.start, "nice": 0}})
-        again = self.run_action("process.priority.lower", pid=self.child.pid, start_ticks=self.start, nice=5)
+                                              "parameters": {"pid": self.child.pid, "start_ticks": self.start, "nice": self.base}})
+        again = self.run_action("process.priority.lower", pid=self.child.pid, start_ticks=self.start, nice=between)
         self.assertEqual(again.status, "validation_failed")       # cannot raise priority as ordinary user
-        restore = self.run_action("process.priority.restore", pid=self.child.pid, start_ticks=self.start, nice=0)
+        restore = self.run_action("process.priority.restore", pid=self.child.pid, start_ticks=self.start, nice=self.base)
         self.assertFalse(restore.executed)                         # admin action: never dispatched locally
-        self.assertEqual(self.proc_stat(self.child.pid)[1], 7)
+        self.assertEqual(self.proc_stat(self.child.pid)[1], lowered)
 
     def test_forecast_runs_and_verifies_on_target(self):
         result = self.run_action("resource.forecast", samples=6, horizon_s=60)
@@ -162,9 +182,9 @@ class NativeResourceTests(unittest.TestCase):
         self.assertLessEqual(len(value["recommendations"]), 5)
 
     def test_stale_identity_is_refused_without_change(self):
-        result = self.run_action("process.priority.lower", pid=self.child.pid, start_ticks=self.start + 1, nice=9)
+        result = self.run_action("process.priority.lower", pid=self.child.pid, start_ticks=self.start + 1, nice=19)
         self.assertEqual((result.status, result.executed), ("validation_failed", False))
-        self.assertEqual(self.proc_stat(self.child.pid)[1], 0)
+        self.assertEqual(self.proc_stat(self.child.pid)[1], self.base)     # unchanged, whatever the runner's nice is
 
 
 if __name__ == "__main__":

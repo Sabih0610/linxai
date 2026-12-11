@@ -90,7 +90,8 @@ class AuthVoiceTests(unittest.TestCase):
         return Operation(str(uuid4()),PeerDouble().validate(),'{}',ActionRegistry(actor_uid=1000).prepare(action,parameters))
     def test_unavailable_face_falls_back_to_os_auth_enrollment_always_password(self):
         runner=Mock();runner._run.return_value=Execution('id',(),0)
-        with patch.object(FaceClient,'authorize',side_effect=OSError('camera absent')) as face:
+        # Face is only tried from an active local session (audit CP-4); that rule has its own tests in test_fix_auth.
+        with patch('security.face.local_active_session',return_value=True),patch.object(FaceClient,'authorize',side_effect=OSError('camera absent')) as face:
             auth=Polkit(runner)
             self.assertTrue(auth.authorize(PeerDouble(),self.operation()))
             self.assertEqual(auth.last_method,'polkit')

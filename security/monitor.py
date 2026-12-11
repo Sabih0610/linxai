@@ -10,6 +10,7 @@ import time
 from operations.store import Store
 from operations.supervised import SupervisedLinuxAdapter
 from .events import detect, validate, watched
+from .exfil import Correlator
 from .sensor import SensorClient
 
 
@@ -17,11 +18,68 @@ BATCH = 32          # sensor serves at most 32 events per poll
 DRAIN_POLLS = 16    # polls per wake while the sensor still has a full batch
 EVENT_LIMIT, INCIDENT_LIMIT = 2000, 1000
 LAKE_INTERVAL_S = 600   # medallion refresh cadence
+# Capture loss (audit CS-05, CS-06). The sensor's own health returns to "ready" 10 s after a
+# loss; the monitor keeps the state "degraded" for LOSS_HOLD_S so the owner can see it, and
+# keeps the cumulative counts for good (they survive sensor and monitor restarts).
+LOSS_COUNTERS = ("kernel_lost", "queue_dropped", "buffer_evicted")
+LOSS_HOLD_S = 900.0
+# Incident flood (CS-05): at most INCIDENT_BURST incidents of one rule for one account are
+# stored per INCIDENT_WINDOW_S; the rest are counted in status["suppressed"] and their events
+# are kept and labelled, so a loop of cheap detections cannot push other incidents out.
+INCIDENT_BURST, INCIDENT_WINDOW_S, BURST_KEYS = 30, 60.0, 512
+_NOT_RUNNING = frozenset({"FileNotFoundError", "ConnectionRefusedError", "ConnectionResetError", "BrokenPipeError"})
+
+
+def _count(value):
+    return value if type(value) is int and value >= 0 else 0
+
+
+def _plural(number, word):
+    return f"{number} {word}" + ("" if number == 1 else "s")
+
+
+def describe(status):
+    """One plain sentence saying why the state is not "ready" ("" when it is).
+
+    Built only from counters and fixed words, never from evidence text."""
+    state, health, loss = status.get("state"), status.get("health") or {}, status.get("loss") or {}
+    if state == "ready":
+        return ""
+    if state == "unavailable" and status.get("error"):
+        if status.get("error_stage") == "store":
+            return "The monitor could not write its own records; it keeps retrying"
+        if status["error"] in _NOT_RUNNING:
+            return "The kernel sensor is not running, so nothing is being checked"
+        if status["error"] in {"TimeoutError", "timeout"}:
+            return "The kernel sensor did not answer in time; events are waiting in its buffer"
+        return "The monitor could not read the kernel sensor"
+    if state == "unavailable":
+        return "The kernel sensor is running but could not attach its probes"
+    if state == "starting":
+        return "The kernel sensor is still starting"
+    if health.get("capture_stale"):
+        return "The kernel sensor has stopped delivering events"
+    if loss.get("recent"):
+        parts = []
+        if loss.get("total"):
+            parts.append(_plural(loss["total"], "event") + (" has" if loss["total"] == 1 else " have")
+                         + f" been lost before being checked (all-time total; latest loss in the last {int(LOSS_HOLD_S // 60)} minutes)")
+        if loss.get("sensor_restarts"):
+            parts.append("the kernel sensor restarted " + _plural(loss["sensor_restarts"], "time")
+                         + ", and events from just before a restart may be missing")
+        text = "; ".join(parts)
+        return text[:1].upper() + text[1:] if text else "Capture loss was recorded recently"
+    if health.get("recent_loss"):
+        return "The kernel sensor reported a capture or evidence-storage problem in the last few seconds"
+    if status.get("invalid"):
+        return "Some events were malformed and could not be checked"
+    return "Capture is degraded"
 
 
 class Monitor:
-    def __init__(self, store, source, baseline=None, lineage=None, facts=None):
+    def __init__(self, store, source, baseline=None, lineage=None, facts=None, *, clock=time.time, monotonic=time.monotonic):
         self.store, self.source = store, source
+        self.clock, self.monotonic = clock, monotonic       # wall time for records, monotonic for windows
         # Requirement 42: procfs ancestry for real-kernel incidents only (evidence, not authority).
         if lineage is None and source.trusted:
             from .lineage import lineage
@@ -36,9 +94,50 @@ class Monitor:
         self.last_batch = 0
         # Optional learned gold baseline (security.lake); advisory anomalies only.
         self.baseline = baseline
+        self.exfil = Correlator()                            # requirement 38, advisory only
+        self.bursts = {}                                     # (rule, uid) -> [window start, stored]
+
+    def _within_budget(self, bursts, incident):
+        """True while this rule and account may still store an incident in the current window."""
+        key, now = (incident["rule"], incident["evidence"].get("uid")), self.monotonic()
+        window = bursts.get(key)
+        if window is None or now - window[0] >= INCIDENT_WINDOW_S:
+            if window is None and len(bursts) >= BURST_KEYS:
+                bursts.pop(next(iter(bursts)))
+            window = bursts[key] = [now, 0]
+        window[1] += 1
+        return window[1] <= INCIDENT_BURST
+
+    def _account_loss(self, pending, batch, now):
+        """Fold the sensor's counters into lasting totals and decide the reported state."""
+        previous = self.status.get("health") if isinstance(self.status.get("health"), dict) else {}
+        carry = self.status.get("carry") if isinstance(self.status.get("carry"), dict) else {}
+        loss = dict(self.status.get("loss") or {})
+        restarted = bool(batch.get("reset")) and self.status.get("epoch") is not None
+        if restarted:
+            # A restarted sensor counts from zero and cannot say what it had not delivered, so
+            # the old totals are carried forward and the restart itself is recorded as a loss.
+            carry = {name: _count(previous.get(name)) for name in LOSS_COUNTERS}
+        health = dict(batch["health"])
+        for name in LOSS_COUNTERS:
+            health[name] = _count(carry.get(name)) + _count(health.get(name))
+        grown = any(health[name] > _count(previous.get(name)) for name in LOSS_COUNTERS) or batch["gap"] > 0
+        loss["sensor_restarts"] = _count(loss.get("sensor_restarts")) + int(restarted)
+        if grown or restarted:
+            loss["last"] = now
+        # Events the monitor never saw: lost in the kernel ring, dropped at the sensor queue, or
+        # evicted before the monitor read them (gaps). buffer_evicted is the sensor's view of
+        # that last kind and is not added again.
+        loss["total"] = health["kernel_lost"] + health["queue_dropped"] + pending["gaps"]
+        last = loss.get("last")
+        loss["recent"] = isinstance(last, (int, float)) and 0 <= now - last < LOSS_HOLD_S
+        pending.update(health=health, carry={name: _count(carry.get(name)) for name in LOSS_COUNTERS}, loss=loss)
+        if pending["state"] == "ready" and loss["recent"]:
+            pending["state"] = "degraded"
 
     def tick(self):
         self.last_batch = 0
+        mark, stage = self.exfil.snapshot(), "sensor"
         try:
             batch = self.source.poll(self.status["cursor"], self.status["epoch"])
             if batch.get("schema") != 1 or not isinstance(batch.get("events"), list) or len(batch["events"]) > BATCH:
@@ -47,17 +146,29 @@ class Monitor:
                 raise ValueError("Invalid batch cursor/loss")
             if not isinstance(batch.get("health"), dict) or batch["health"].get("state") not in {"starting", "ready", "degraded", "unavailable"}:
                 raise ValueError("Invalid capture health")
+            now, stage = self.clock(), "store"
             pending = dict(self.status)
-            pending.update(state=batch["health"]["state"], health=batch["health"], trusted_source=bool(self.source.trusted),
-                           epoch=batch["epoch"], updated=time.time())
+            pending.update(state=batch["health"]["state"], trusted_source=bool(self.source.trusted),
+                           epoch=batch["epoch"], updated=now)
             pending["gaps"] += batch["gap"]
+            self._account_loss(pending, batch, now)
+            bursts = {key: list(window) for key, window in self.bursts.items()}
+            suppressed = dict(pending.get("suppressed") or {})
+            suppressed_rules, dropped = dict(suppressed.get("rules") or {}), 0
             events, incidents, anomalies, seen = [], [], [], set()
             for event in batch["events"]:
                 try:
                     validate(event)
+                except Exception:
+                    pending["invalid"] += 1
+                    pending["state"] = "degraded"
+                    continue
+                # Outside the per-event guard: a store that cannot be read fails the whole batch,
+                # which is retried, instead of counting good events as invalid and skipping them.
+                if event["id"] in seen or self.store.get("event", event["id"]): continue
+                seen.add(event["id"])
+                try:
                     if not self.source.trusted: event["source"] = "simulated"
-                    if event["id"] in seen or self.store.get("event", event["id"]): continue
-                    seen.add(event["id"])
                     if self.facts and (event["kind"] in {"process_exec", "network_connect"}
                                        or event["kind"] == "file_open" and watched(event["target"].get("path"))):
                         try:
@@ -72,8 +183,20 @@ class Monitor:
                             incident["lineage"] = self.lineage(event)
                         except Exception:
                             incident["lineage"] = {"identity": "unavailable", "chain": []}
-                    if incident: incidents.append(incident)
-                    elif self.baseline and self.source.trusted:
+                    found = [incident] if incident else []
+                    try:
+                        related = self.exfil.observe(event, incident, lineage=self.lineage)
+                        if related: found.append(related)
+                    except Exception:
+                        pass                              # the correlation is advisory; the rules above stand
+                    for item in found:
+                        if self._within_budget(bursts, item):
+                            incidents.append(item)
+                        else:
+                            dropped += 1
+                            suppressed_rules[item["rule"]] = _count(suppressed_rules.get(item["rule"])) + 1
+                            event.setdefault("suppressed_rule", item["rule"])     # security.lake never trains on it
+                    if not incident and self.baseline and self.source.trusted:
                         from .lake import score
                         anomaly = score(event, self.baseline)
                         if anomaly: anomalies.append(anomaly)
@@ -81,14 +204,19 @@ class Monitor:
                     pending["invalid"] += 1
                     pending["state"] = "degraded"
             pending["events"] += len(events)
-            pending["incidents"] += len(incidents)
+            pending["incidents"] += len(incidents) + dropped       # every detection; stored ones are fewer in a flood
+            if dropped:
+                suppressed.update(total=_count(suppressed.get("total")) + dropped, rules=suppressed_rules, last=now)
+                pending["suppressed"] = suppressed
             pending["cursor"] = batch["cursor"]
             pending.pop("error", None)
+            pending.pop("error_stage", None)
+            pending["anomalies"] = pending.get("anomalies", 0) + len(anomalies)
+            pending["reason"] = describe(pending)
             records = ([("event", e["id"], e, False, EVENT_LIMIT) for e in events]
                        + [("incident", i["id"], i, False, INCIDENT_LIMIT) for i in incidents]
                        + [("anomaly", a["id"], a, False, INCIDENT_LIMIT) for a in anomalies]
                        + [("monitor", "status", pending, True, 1000)])
-            pending["anomalies"] = pending.get("anomalies", 0) + len(anomalies)
             prune = {}
             if anomalies: prune["anomaly"] = max(0, INCIDENT_LIMIT - len(anomalies))
             if events: prune["event"] = max(0, EVENT_LIMIT - len(events))
@@ -96,11 +224,19 @@ class Monitor:
             # One durable transaction per batch: events, incidents and the advanced
             # cursor commit together, so a failure retries the whole batch.
             self.store.write_batch(records, prune=prune)
-            self.status = pending
+            self.status, self.bursts = pending, bursts
             self.last_batch = len(batch["events"])
         except Exception as exc:
-            self.status.update(state="unavailable", error=type(exc).__name__, updated=time.time())
-            self.store.put("monitor", "status", self.status)
+            self.exfil.restore(mark)                      # the batch is retried: correlate it once
+            self.status.update(state="unavailable", error=type(exc).__name__, error_stage=stage, updated=self.clock())
+            self.status["reason"] = describe(self.status)
+            try:
+                self.store.put("monitor", "status", self.status)
+            except Exception:
+                # Audit CA-20: a second failed write (locked database, full disk) used to leave
+                # tick() and end the process. The row on disk goes stale, which readers report,
+                # and the next tick writes again.
+                self.status["write_errors"] = _count(self.status.get("write_errors")) + 1
         return self.status
 
     def drain(self, stop=None):
@@ -110,6 +246,21 @@ class Monitor:
             if self.last_batch < BATCH or (stop is not None and stop.is_set()):
                 break
         return self.status
+
+
+def refresh_baseline(monitor, lake):
+    """Medallion refresh: bronze -> silver -> gold, then reload the baseline.
+
+    A failure is carried in the monitor status as lake_error (class name only) until a later
+    cycle succeeds, so a baseline that stopped training is visible (audit CS-15)."""
+    try:
+        lake.run_cycle()
+        monitor.baseline = lake.model()
+        monitor.status.pop("lake_error", None)
+        return True
+    except Exception as exc:
+        monitor.status["lake_error"] = type(exc).__name__
+        return False
 
 
 def main(argv=None):
@@ -134,14 +285,14 @@ def main(argv=None):
     next_cycle = time.monotonic() + LAKE_INTERVAL_S
     try:
         while not stop.is_set():
-            monitor.drain(stop)
+            try:
+                monitor.drain(stop)
+            except Exception as exc:
+                # tick() contains its own failures; this is the last line that keeps detection
+                # alive if something unforeseen escapes it.
+                monitor.status.update(state="unavailable", error=type(exc).__name__, updated=time.time())
             if time.monotonic() >= next_cycle:
-                # Medallion refresh: bronze -> silver -> gold, then reload the baseline.
-                try:
-                    lake.run_cycle()
-                    monitor.baseline = lake.model()
-                except Exception as exc:
-                    monitor.status["lake_error"] = type(exc).__name__
+                refresh_baseline(monitor, lake)
                 next_cycle = time.monotonic() + LAKE_INTERVAL_S
             stop.wait(0.5)
     finally:

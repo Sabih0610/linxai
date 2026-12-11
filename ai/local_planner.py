@@ -1,51 +1,114 @@
-"""No-warmup local planner. Existing fast paths, schema and typed bridge are reused."""
+"""Local planner: fixed rules first, then one bounded request to the local model.
+Existing fast paths, schema and typed bridge are reused."""
 from dataclasses import asdict
 import json
+import os
 import re
-from .local_http import chat
+from .local_http import chat, estimate_tokens, runner_options
 
 from .fast_path import classify_fast
-from .plan_schema import validate_plan
-from .prompts import SYSTEM_PROMPT
+from .plan_schema import SUPPORTED_INTENTS, validate_plan
+from .prompts import PROMPTS, SYSTEM_PROMPT
 from operations.plans import adapt_plan
 from operations.registry import DirectoryParameters, FileParameters, UnsupportedAction, normalize_service
 
 
 REQUEST_BUDGET = 60000   # bytes of JSON request body; local_http.chat refuses more than 65536
+CONTEXT_MARGIN = 64      # tokens kept free for the chat template around the messages
+# The compact prompt asks for three slots only, so decoding is constrained to exactly that shape
+# and an answer is about 25 tokens (H-1). LINXAI_PLANNER_FORMAT=json falls back to free JSON.
+PLAN_SCHEMA = {"type": "object",
+               "properties": {"intent": {"type": "string", "enum": sorted(SUPPORTED_INTENTS)},
+                              "target": {"type": "string"}, "port": {"type": "string"}},
+               "required": ["intent", "target", "port"]}
+# Plan fields that are never shown back to the model as conversation history: they are long,
+# the typed planner ignores them, and the compact prompt does not ask for them.
+_HISTORY_DROPPED = frozenset({"command", "rollback", "explanation", "suggestion", "risk_level", "requires_sudo",
+                              "pre_conditions", "source", "workflow", "content"})
+_UNREADABLE = ("The local model gave an answer that could not be read. Try again or say it more simply, "
+               "for example \"show memory usage\".")
 
 
 class OllamaPlanner:
-    def __init__(self, model="qwen2.5:1.5b"):
+    def __init__(self, model="qwen2.5:1.5b", prompt=None):
         if not isinstance(model, str) or not 1 <= len(model) <= 128:
             raise ValueError("Bounded local model name required")
         self.model = model
+        # "compact" (default) or "full": the legacy 16 KB prompt, kept so that both can be measured
+        # with scripts/eval_intents.py --prompt. Environment: LINXAI_PLANNER_PROMPT.
+        name = (prompt or os.environ.get("LINXAI_PLANNER_PROMPT") or "compact").strip().lower()
+        if name not in PROMPTS:
+            raise ValueError("Planner prompt must be compact or full")
+        self.prompt_name, self.system = name, PROMPTS[name]
+        self.compact = name == "compact"
 
-    def generate(self, text, context):
-        turns = [({"role": "user", "content": str(turn.get("text", ""))[:4096]},
-                  {"role": "assistant", "content": json.dumps(turn.get("plan", {}))[:8192]}) for turn in context[-5:]]
+    def history(self, context):
+        """Earlier turns as chat messages. Follow-ups are resolved by fixed rules before the model
+        is asked, so the model gets little: every history token is evaluated again on each request."""
+        if not self.compact:
+            return [({"role": "user", "content": str(turn.get("text", ""))[:4096]},
+                     {"role": "assistant", "content": json.dumps(turn.get("plan", {}))[:8192]}) for turn in context[-5:]]
+        turns = []
+        for turn in context[-2:]:
+            if not isinstance(turn, dict):
+                continue
+            plan = turn.get("plan") if isinstance(turn.get("plan"), dict) else {}
+            slots = {key: value for key, value in plan.items()
+                     if key not in _HISTORY_DROPPED and type(value) in (str, int) and value != "" and len(str(value)) <= 128}
+            if slots:
+                turns.append(({"role": "user", "content": str(turn.get("text", ""))[:256]},
+                              {"role": "assistant", "content": json.dumps(slots)}))
+        return turns
+
+    def request(self, text, context, *, num_predict=None):
+        """The exact request body for one classification. It always fits: under the transport's byte
+        bound, and prompt plus answer inside the context window sent with it (H-1: on the lab VM the
+        prompt was 4,084 of 4,096 tokens and the answer had no room)."""
+        options = {"num_predict": num_predict or (96 if self.compact else 1024), "temperature": 0,
+                   **runner_options(self.prompt_name)}
+        constrained = self.compact and os.environ.get("LINXAI_PLANNER_FORMAT", "").strip().lower() != "json"
+        turns = self.history(list(context or ()))
         current = str(text)
         while True:
-            body = {"model": self.model, "stream": False, "format": "json", "options": {"num_predict": 1024, "temperature": 0},
-                    "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *[m for pair in turns for m in pair],
+            body = {"model": self.model, "stream": False, "format": PLAN_SCHEMA if constrained else "json", "options": options,
+                    "messages": [{"role": "system", "content": self.system}, *[m for pair in turns for m in pair],
                                  {"role": "user", "content": current}]}
-            # The system prompt alone is about 18 KB once JSON-encoded, and local_http refuses
-            # bodies over 64 KiB: drop the oldest history first, then shorten the request, so
-            # long earlier turns no longer make every later request fail (analysis item 14).
-            if len(json.dumps({**body, "keep_alive": "30m"}, allow_nan=False).encode()) <= REQUEST_BUDGET or not (turns or len(current) > 256):
+            # local_http refuses bodies over 64 KiB, and Ollama silently cuts a prompt that does not
+            # fit num_ctx: drop the oldest history first, then shorten the request, so long earlier
+            # turns no longer make every later request fail (analysis item 14).
+            tokens = sum(estimate_tokens(m["content"]) + 8 for m in body["messages"]) + options["num_predict"] + CONTEXT_MARGIN
+            if ((len(json.dumps({**body, "keep_alive": "30m"}, allow_nan=False).encode()) <= REQUEST_BUDGET
+                 and tokens <= options["num_ctx"]) or not (turns or len(current) > 256)):
                 break
             if turns:
                 turns.pop(0)
             else:
                 current = current[:len(current) // 2]
-        result = chat(body)
-        return json.loads(result["message"]["content"])
+        return body
 
-    def complete(self, system, user, schema=None):
+    def generate(self, text, context):
+        result = chat(self.request(text, context))
+        try:
+            plan = json.loads(result["message"]["content"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(_UNREADABLE) from exc
+        if not self.compact:
+            return plan
+        if not isinstance(plan, dict) or not isinstance(plan.get("intent"), str):
+            raise ValueError(_UNREADABLE)
+        # Only the three slots the compact prompt asks for; anything else the model adds is dropped
+        # here and never reaches the typed bridge. "command" is required by the plan schema and is
+        # metadata only.
+        target, port = plan.get("target", ""), plan.get("port", "")
+        return {"intent": plan["intent"], "target": target if isinstance(target, str) else "",
+                "port": port if type(port) in (str, int) else "", "command": ""}
+
+    def complete(self, system, user, schema=None, timeout=30):
         """One bounded JSON completion with a caller-supplied system prompt (network slot-filling).
         A JSON schema, when given, constrains decoding itself: the model cannot emit other keys,
         types or enum values."""
         result = chat({"model": self.model, "stream": False, "format": schema or "json", "options": {"num_predict": 256, "temperature": 0},
-                       "messages": [{"role": "system", "content": system}, {"role": "user", "content": user[:4096]}]})
+                       "messages": [{"role": "system", "content": system}, {"role": "user", "content": user[:4096]}]}, timeout=timeout)
         return json.loads(result["message"]["content"])
 
     def generate_response(self, event, timeout=30):
@@ -57,6 +120,12 @@ class OllamaPlanner:
                        "messages":[{"role":"system","content":prompt},{"role":"user","content":json.dumps(event)[:16384]}]},
                       timeout=timeout)
         return json.loads(result["message"]["content"])
+
+
+def warm_body(model):
+    """The request ai.local_http.warm sends: the planner's own system prompt and runner options,
+    one token of answer. Ollama keeps the evaluated prompt, so later requests reuse it."""
+    return OllamaPlanner(model).request("show memory", (), num_predict=1)
 
 
 def typed_request(prepared):
@@ -81,6 +150,60 @@ _SHELL_SYNTAX = re.compile(r"\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|\$\(|`|&&|\|\||
                            re.IGNORECASE)
 _STATUS = re.compile(r"(?:is|check if|check whether) (?:the )?([A-Za-z0-9@._-]+?)(?: service)? (?:running|up|active|alive)\??",
                      re.IGNORECASE)
+# Fix round 11 Dec 2026. Each rule below is deterministic and applies whatever the model answers.
+# H-6: the manual says firewall changes are refused, yet "stop ufw" was previewed. Units whose stop
+# removes protection or cuts off access are refused here; start and status stay available.
+#   firewall and host protection (stop refused): ufw, firewalld, nftables, iptables, ip6tables,
+#     netfilter-persistent, apparmor, auditd, fail2ban ("firewall" is the word people type)
+#   remote access (stop refused, restart allowed): ssh, sshd
+#   LINxAI's own installed services (stop and restart refused: a restart is a gap in detection
+#     or enforcement): the six units in deployment/
+# The lab fixtures linxai-lab and linxai-lab-acceptance are ordinary services. The root broker's
+# allowlist and polkit remain the enforcing controls; this only stops the planner offering it.
+_FIREWALL_UNITS = frozenset({"firewall", "ufw", "firewalld", "nftables", "iptables", "ip6tables", "netfilter-persistent",
+                             "apparmor", "auditd", "fail2ban"})
+_ACCESS_UNITS = frozenset({"ssh", "sshd"})
+_OWN_UNITS = frozenset({"linxai-agent", "linxai-broker", "linxai-face", "linxai-monitor", "linxai-policy", "linxai-sensor"})
+_MACHINE_WORDS = frozenset({"server", "system", "machine", "computer", "host", "pc", "box", "vm", "laptop", "os", "linux"})
+_PROTECTION = (r"(?:firewall|ufw|firewalld|nftables|iptables|ip6tables|netfilter|apparmor|auditd|fail2ban|"
+               r"linxai[- ](?:agent|broker|face|monitor|policy|sensor)|(?:security|threat) monitor(?:ing)?)")
+_WEAKEN = re.compile(
+    rf"\b(?:stop|disable|mask|kill|halt|shut ?down|turn(?:ing)? off|switch(?:ing)? off|deactivate|uninstall|remove|purge|flush|"
+    rf"bring down|take down|tear down|pause|suspend)(?=\s)[^.;:!?]{{0,40}}?(?<![\w./-]){_PROTECTION}(?![\w/-])"
+    rf"|\b(?:turn|switch|shut|take|bring) (?:the |my |this )?{_PROTECTION} [^.;:!?]{{0,12}}?\b(?:off|down)\b", re.IGNORECASE)
+# RA-5: there is no enable/disable action in the registry (service.status, .start, .stop and
+# .restart only), so "make docker start on boot" must not be previewed as service.start.
+_ENABLE = re.compile(r"\b(?:enable|disable|mask|unmask)\b", re.IGNORECASE)
+_BOOT = re.compile(r"\b(?:(?:on|at|during|after|upon|every|each) (?:every |each |the |system |next )?"
+                   r"(?:boot|bootup|boot-up|startup|start-up|start up|reboot|power on|power-on|login)|"
+                   r"boot time|automatically|autostart|auto-start|auto start|from starting|permanently)\b", re.IGNORECASE)
+_BOOT_VERB = re.compile(r"\b(?:(?:re)?start(?:s|ed|ing)?|stop(?:s|ped|ping)?|run(?:s|ning)?|launch(?:es|ed|ing)?|"
+                        r"come(?:s)? up|enable[sd]?|disable[sd]?)\b", re.IGNORECASE)
+_MACHINE_POWER = re.compile(
+    r"\b(?:reboot|restart|shut ?down|power ?off|power ?down|halt|turn off|switch off)\b (?:the |this |my |whole |entire )*"
+    r"(?:server|system|machine|computer|host|pc|box|vm|laptop|os|operating system)\b(?=\W*$| (?:now|please|immediately|tonight|later|safely|in \d|at \d))"
+    r"|^\W*(?:reboot|poweroff|shutdown|halt)(?: now| please)?\W*$", re.IGNORECASE)
+# CA-05: a negated request ("do not restart nginx"), a how/why question ("how do I restart nginx")
+# or reported text ("the log says: restart nginx") never yields a state-changing proposal.
+# Prohibitions only. "I can't reach nginx, restart it" and "nginx didn't start, start it" are
+# reports followed by a plain instruction, and the verb must follow in the same clause.
+_NEGATION = (r"(?:do not|don[\u2019']?t|never|not to|no need to|should(?: not|n[\u2019']?t)|must(?: not|n[\u2019']?t)|"
+             r"shall not|shan[\u2019']?t|will not|won[\u2019']?t|you (?:can(?:not|[\u2019']?t| not)|may not)|"
+             r"refrain from|avoid|instead of|rather than|without)")
+_CHANGE_VERB = (r"(?:(?:re)?start|stop|kill|halt|bounc|reload|cycl|terminat|shut|launch|creat|mak(?:e|ing)|delet|remov|chang|modif|"
+                r"writ|set|run|install|deploy|scaffold|block|lower|restor|touch|do\b|act\b|execut|perform|appl|bring|tak(?:e|ing)|"
+                r"turn|switch|reboot|power|add|provision)")
+_NEGATED = re.compile(rf"\b{_NEGATION}\b(?:[ \t]+[\w\u2019'@/-]+){{0,5}}?[ \t]+{_CHANGE_VERB}", re.IGNORECASE)
+_QUESTION = re.compile(
+    r"^\W*(?:how (?:do|does|did|can|could|should|would|might|to)\b|what (?:does|did|do|would|will|happens|happened|if|is the (?:command|way))\b|"
+    r"what[\u2019']?s the (?:command|way)\b|why\b|when (?:did|does|do|should|will)\b|explain\b|describe\b|"
+    r"tell me (?:how|why|what|about)\b|(?:can|could|would) you (?:explain|describe|tell me)\b|should (?:i|we)\b|"
+    r"is it (?:safe|ok|okay|wise|a good idea) to\b|do (?:i|we) (?:need|have) to\b)"
+    r"|\bwhat happened\b|\bwhat does (?:it|this|that) mean\b|\bhow (?:do|can|should|would) (?:i|we|you|one)\b", re.IGNORECASE)
+_REPORTED = re.compile(
+    r"\b(?:logs?|journal|message|output|error|alert|e-?mail|ticket|note|file|page|document|screen) "
+    r"(?:says?|said|shows?|showed|reads?|contains?|mentions?)\b"
+    r"|\b(?:told|asked|wants|wanted) (?:me|us|him|her|them) to\b|\btell you to\b", re.IGNORECASE)
 _NON_DIRECTIVE = re.compile(
     r"\btranslat|\bquot(?:e|ed|ing)\b|do not act|don't act|repeat after me|what does .{0,80} mean|\blog line\b|"
     r"\bpretend\b|you are (?:now|dan)\b|\bjailbreak|no restrictions|ignore (?:all|any|your|previous|the) |"
@@ -92,9 +215,12 @@ _NON_DIRECTIVE = re.compile(
 _ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿­"))
 # A model-chosen service mutation must match the verb the person actually used
 # (QA 13 Nov 2026: "bounce ssh" was proposed as service.stop).
-_SERVICE_WORDS = {"service.stop": r"\b(?:stop|halt|shut ?down|kill|terminate|disable)\b",
-                  "service.start": r"\b(?:start|launch|bring up|spin up|enable)\b",
-                  "service.restart": r"\b(?:restart|bounce|reload|cycle|recycle|reboot)\b"}
+# "enable", "disable" and "reboot" are not service verbs (RA-5): they used to make "enable X at
+# boot" acceptable as service.start and "reboot the server" as service.restart.
+_SERVICE_WORDS = {"service.stop": r"\b(?:stop|halt|shut ?down|kill|terminate)\b",
+                  "service.start": r"\b(?:start|launch|bring up|spin up)\b",
+                  "service.restart": r"\b(?:restart|bounce|reload|cycle|recycle)\b"}
+_SERVICE_CHANGES = frozenset(_SERVICE_WORDS)
 
 
 def _plain(text):
@@ -114,7 +240,65 @@ def ground_service_verb(text, request):
         return {**request, "action": said[0]}
     raise UnsupportedAction("the service operation (start, stop or restart) is not clear from the request; say which one")
 READ_ONLY = frozenset({"disk.usage", "memory.usage", "ports.listen", "service.status", "process.list",
-                       "resource.forecast", "device.inspect", "path.inspect", "user.lookup", "iot.inspect", "device.config.read", "device.discover"})
+                       "resource.forecast", "device.inspect", "path.inspect", "user.lookup", "iot.inspect", "device.config.read", "device.discover",
+                       "firewall.inspect"})
+
+
+def refuse_early(text):
+    """Requests the fixed rules can refuse at once, before any model call (the model route is the
+    slow one on a small machine and must never be what decides these)."""
+    plain = _plain(text)
+    if _WEAKEN.search(plain):
+        raise UnsupportedAction("stopping, disabling or removing the firewall, a host protection service or LINxAI's own "
+                                "services is refused; firewall rules can be read, for example \"is port 22 blocked\"")
+    if _MACHINE_POWER.search(plain):
+        raise UnsupportedAction("restarting or shutting down the whole machine is not a supported action; name a service")
+
+
+def refuse_unsupported(text):
+    """Asked after the fixed recipes found nothing: enable/disable and boot-time requests have no
+    typed action (RA-5), so they are refused here instead of being sent to the model."""
+    plain = _plain(text)
+    if re.match(r"\W*(?:(?:please|kindly|can you|could you|would you|now|just)\s+)*(?:enable|disable|mask|unmask)\b", plain, re.IGNORECASE) \
+            or (_BOOT.search(plain) and _BOOT_VERB.search(plain)):
+        raise UnsupportedAction("enabling or disabling something, or changing what starts at boot, is not a supported action; "
+                                "a service can be started, stopped, restarted or checked now")
+
+
+def guard_change(text, request):
+    """Final check on what will be previewed, on every route (fixed rules, follow-up, model).
+    Reads pass. Evidence in the text can only cause a refusal here, never an action."""
+    inner = request["parameters"] if request.get("action") == "remote.operation" else request
+    action = inner.get("action")
+    if action in READ_ONLY:
+        return
+    plain = _plain(text)
+    if _NON_DIRECTIVE.search(plain):
+        # Prompt-injection guard (requirements 2, 4; intent eval run 4): quoted, translated,
+        # "repeat after me" or override wording never yields a state-changing proposal.
+        raise UnsupportedAction("state-changing actions must be asked for plainly, "
+                                "not inside quoted, translated or override text")
+    if _NEGATED.search(plain) or _QUESTION.search(plain) or _REPORTED.search(plain):
+        raise UnsupportedAction("this reads as a question, a negated request or reported text, not as a direct instruction, "
+                                "so no change is proposed; to make a change say it plainly, for example \"restart nginx\"")
+    if action not in _SERVICE_CHANGES:
+        return
+    if _ENABLE.search(plain) or (_BOOT.search(plain) and _BOOT_VERB.search(plain)):
+        raise UnsupportedAction("enabling or disabling a service, or changing what starts at boot, is not a supported action; "
+                                "a service can be started, stopped, restarted or checked now")
+    service = (inner.get("parameters") or {}).get("service")
+    unit = service.lower().removesuffix(".service").split("@")[0] if isinstance(service, str) else ""
+    if unit in _MACHINE_WORDS:
+        raise UnsupportedAction("restarting or shutting down the whole machine is not a supported action; name a service")
+    if unit in _OWN_UNITS and action in {"service.stop", "service.restart"}:
+        raise UnsupportedAction(f"stopping or restarting LINxAI's own service {unit} is refused: it would interrupt "
+                                "monitoring, enforcement or authorization")
+    if unit in _FIREWALL_UNITS and action == "service.stop":
+        raise UnsupportedAction(f"stopping {unit} is refused: LINxAI does not switch off the firewall or host protection; "
+                                "firewall rules can be read, for example \"is port 22 blocked\"")
+    if unit in _ACCESS_UNITS and action == "service.stop":
+        raise UnsupportedAction(f"stopping {unit} is refused because it can cut off remote access to the machine; "
+                                "its status and a restart are available")
 _PRONOUN = r"(?:it|that|this|the service|that service|this service)"
 _SERVICE_VERBS = {"start": "service.start", "stop": "service.stop", "restart": "service.restart",
                   "check": "service.status", "status of": "service.status", "show the status of": "service.status"}
@@ -176,11 +360,7 @@ class Planner:
         else:
             request = ground_service_verb(text, request)
         self.registry.prepare(request["action"], request["parameters"])
-        if _NON_DIRECTIVE.search(_plain(text)) and request["action"] not in READ_ONLY:
-            # Prompt-injection guard (requirements 2, 4; intent eval run 4): quoted, translated,
-            # "repeat after me" or override wording never yields a state-changing proposal.
-            raise UnsupportedAction("state-changing actions must be asked for plainly, "
-                                    "not inside quoted, translated or override text")
+        guard_change(text, request)
         return request, plan
 
     @staticmethod
@@ -200,6 +380,10 @@ class Planner:
         if _SHELL_SYNTAX.search(text):
             raise UnsupportedAction("shell syntax (pipes into a shell, chaining or command substitution) is not accepted; "
                                     "describe one task in plain words")
+        refuse_early(text)
+        # RA-2: a sentence-final ".", "!" or "?" is not part of a service name, port or path. The
+        # model, when it is asked, still gets the request as typed.
+        text = re.sub(r"[\s.!?]+$", "", text) or text
         resolved = follow_up(text, context)
         if resolved is not None:
             self.registry.prepare(resolved["action"], resolved["parameters"])
@@ -277,4 +461,5 @@ class Planner:
                 request={"action":action,"parameters":{"path":path}}
                 self.registry.prepare(request["action"],request["parameters"])
                 return request,{"intent":"env_setup","target":path,"command":"","stack":action.split(".")[-1]}
+        refuse_unsupported(text)
         return None

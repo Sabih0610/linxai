@@ -23,9 +23,66 @@ def canonical(path):
     return posixpath.normpath("/" + path.lstrip("/"))     # normpath keeps a leading '//' (POSIX); Linux does not
 
 
-def watched(path):
+# How the sensor (or the monitor) placed a name the process typed (security.procfacts.resolve_path).
+# A resolved path is judged as it stands. The others are never treated as safe (CS-01, 11 Dec 2026):
+#   unresolved  the path is the part that could not be placed (a relative name): judged by its tail
+#   parent_cwd  a guess from the parent's directory: the path and the typed name are both judged
+#   truncated   the name filled the probe's buffer: judged by what the visible part can still reach
+RESOLUTIONS = frozenset({"cwd", "parent_cwd", "dirfd", "proc_link", "exe", "truncated", "unresolved"})
+NAME_LIMIT = 127        # bytes of a name the probes copy
+
+
+def _tails(pattern):
+    """'/etc/sudoers.d/' -> ('/etc/sudoers.d/', '/sudoers.d/'): what a relative name can match."""
+    return tuple(pattern[i:] for i, char in enumerate(pattern) if char == "/" and len(pattern) - i > 1)
+
+
+def _tail(name):
+    """A relative name as '/tail' with './' and leading '../' removed, or None when nothing is left."""
+    import posixpath
+    if not isinstance(name, str) or not name or name.startswith("/"):
+        return None
+    parts = [part for part in posixpath.normpath(name).split("/") if part not in ("", ".", "..")]
+    return "/" + "/".join(parts) if parts else None
+
+
+def resolution_of(target):
+    """The resolution to judge a file or exec target by. A relative path with no statement from
+    the sensor is unresolved; a 127-byte path from a sensor that does not say is taken as cut."""
+    how, path = target.get("resolution"), target.get("path")
+    if how in RESOLUTIONS:
+        return how
+    if isinstance(path, str) and path and not path.startswith("/"):
+        return "unresolved"
+    if isinstance(path, str) and len(path.encode(errors="replace")) == NAME_LIMIT:
+        return "truncated"
+    return None
+
+
+def _watched_tail(name):
+    tail = _tail(name)
+    return bool(tail) and (any(tail == end for item in WATCHED_FILES for end in _tails(item))
+                           or any(tail.startswith(end) for item in WATCHED_DIRS for end in _tails(item)))
+
+
+def watched(path, resolution=None, typed=None):
+    if not isinstance(path, str):
+        return False
+    if not path.startswith("/"):
+        return _watched_tail(path)                         # unresolved: 'shadow', '../etc/shadow', 'sudoers.d/x'
     path = canonical(path)
-    return path in WATCHED_FILES or (isinstance(path, str) and path.startswith(WATCHED_DIRS))
+    if path in WATCHED_FILES or path.startswith(WATCHED_DIRS):
+        return True
+    if resolution == "truncated":
+        return any(item.startswith(path) for item in tuple(WATCHED_FILES) + WATCHED_DIRS)
+    return resolution == "parent_cwd" and _watched_tail(typed)
+
+
+def temp_executable(path, resolution=None):
+    if not isinstance(path, str) or not path.startswith("/"):
+        return False                                       # unresolved: the directory is not known
+    path = canonical(path)
+    return path.startswith(TEMP_DIRS) or (resolution == "truncated" and any(item.startswith(path) for item in TEMP_DIRS))
 
 
 # Persistence (13 Nov 2026): places an attacker writes to survive a logout or reboot. Only
@@ -44,13 +101,39 @@ def writes(flags):
     return type(flags) is int and bool(flags & WRITE_FLAGS)
 
 
-def persistence_target(path, uid=None):
+_PREFIX_TAILS = tuple(end for item in PERSISTENCE_PREFIXES for end in _tails(item))
+_PART_TAILS = tuple(end for item in PERSISTENCE_PARTS for end in _tails(item))
+
+
+def _persistence_tail(name, uid):
+    """A name whose directory is not known: can it be a persistence location in some directory?"""
+    tail = _tail(name) or ("/" + name if isinstance(name, str) and name and not name.startswith("/") else None)
+    if not tail:
+        return False
+    if uid == 0:
+        return (tail.endswith(ROOT_PERSISTENCE[1:]) or any(item.endswith(tail) for item in ROOT_PERSISTENCE[1:])
+                or any(tail == end for end in _tails(ROOT_PERSISTENCE[0])))
+    return (tail.endswith(PERSISTENCE_SUFFIXES) or any(item.endswith(tail) for item in PERSISTENCE_SUFFIXES)
+            or tail.startswith(_PREFIX_TAILS) or any(item in tail for item in PERSISTENCE_PARTS) or tail.startswith(_PART_TAILS))
+
+
+def persistence_target(path, uid=None, resolution=None, typed=None):
     if not isinstance(path, str) or not path:
         return False
-    path = canonical(path) if path.startswith("/") else "/" + path      # relative: judged by its tail
+    if not path.startswith("/"):
+        return _persistence_tail(path, uid)                 # unresolved: judged by its tail
+    path = canonical(path)
     if uid == 0:
-        return path.startswith(ROOT_PERSISTENCE[:1]) or path.endswith(ROOT_PERSISTENCE[1:])
-    return path.endswith(PERSISTENCE_SUFFIXES) or path.startswith(PERSISTENCE_PREFIXES) or any(p in path for p in PERSISTENCE_PARTS)
+        found = path.startswith(ROOT_PERSISTENCE[:1]) or path.endswith(ROOT_PERSISTENCE[1:])
+        prefixes = ROOT_PERSISTENCE[:1]
+    else:
+        found = path.endswith(PERSISTENCE_SUFFIXES) or path.startswith(PERSISTENCE_PREFIXES) or any(p in path for p in PERSISTENCE_PARTS)
+        prefixes = PERSISTENCE_PREFIXES
+    if found:
+        return True
+    if resolution == "truncated":
+        return any(item.startswith(path) for item in prefixes)
+    return resolution == "parent_cwd" and _persistence_tail(typed, uid)
 
 
 AF_INET, AF_INET6 = 2, 10
@@ -79,12 +162,53 @@ def admit(record):
         return True
     kind = record.get("event_type")
     if kind == "file_open":
-        filename = payload.get("filename")
-        return watched(filename) or (writes(payload.get("flags")) and persistence_target(filename, payload.get("uid")))
+        try:
+            target = file_target(payload)
+        except ValueError:
+            return True
+        path, how, typed = target["path"], resolution_of(target), target.get("typed", target["path"])
+        return watched(path, how, typed) or (writes(payload.get("flags")) and persistence_target(path, payload.get("uid"), how, typed))
     if kind == "network_connect":
         family = payload.get("family")
         return family in (None, AF_INET, AF_INET6) and payload.get("dest_port") not in (0, None)
     return True
+
+
+def file_target(payload):
+    """The target of a file or exec record: the path to judge, plus the name as typed and how it
+    was placed when the sensor resolved it. A resolved path that is not usable is not trusted:
+    the record falls back to the typed name, unresolved."""
+    typed = text(payload.get("filename", ""))
+    how, resolved = payload.get("path_how"), payload.get("path")
+    if how not in RESOLUTIONS:
+        return {"path": typed}
+    if how == "unresolved":
+        usable = isinstance(resolved, str) and resolved and not resolved.startswith("/")
+    else:
+        usable = isinstance(resolved, str) and resolved.startswith("/")
+    if usable:
+        try:
+            text(resolved)
+        except ValueError:
+            usable = False
+    if not usable:
+        resolved, how = typed, "unresolved"
+    target = {"path": resolved, "resolution": how}
+    if typed != resolved:
+        target["typed"] = typed
+    return target
+
+
+def redundant_connect(event):
+    """True for the syscall-level half of a connection the transport hook also reports.
+
+    The kernel sensor records connect() at the system call (no protocol known there) and again
+    in the TCP hook. Sensors since 11 Dec 2026 pair the two and send one record, marking a
+    system-call record that had no transport twin `syscall_only`. From an older sensor both
+    arrive, and the unmarked one would double every TCP incident and make a UDP connect look
+    like a shell connection (RB-03 / CS-12), so no rule fires on it."""
+    return (event.get("kind") == "network_connect" and event.get("source") == "kernel"
+            and event.get("protocol") not in ("tcp", "udp") and event.get("syscall_only") is not True)
 
 
 def integer(value, minimum=0):
@@ -119,17 +243,22 @@ def normalize(record, host, boot, *, source):
         target["port"] = integer(payload.get("dest_port"), 1)
         if target["port"] > 65535: raise ValueError("Invalid event port")
     else:
-        target["path"] = text(payload.get("filename", ""))
+        target = file_target(payload)
         if record["event_type"] == "file_open" and type(payload.get("flags")) is int:
             target["write"] = writes(payload["flags"])
     subject = hashlib.sha256(f"{host}:{boot}:{uid}:{pid}:{start}".encode()).hexdigest() if start else None
-    return {"schema": 1, "id": str(uuid4()), "host": text(host, 128), "boot": text(boot, 128),
+    event = {"schema": 1, "id": str(uuid4()), "host": text(host, 128), "boot": text(boot, 128),
             "kind": record["event_type"], "protocol": {6:"tcp",17:"udp"}.get(payload.get("protocol"),"unknown"), "uid": uid, "pid": pid, "ppid": integer(payload.get("ppid", 0)),
             "start_ns": start, "subject": subject, "process": text(payload.get("process", ""), 128),
             "monotonic_ns": timestamp, "received_ns": time.monotonic_ns(),
             "received_boottime_ns": time.clock_gettime_ns(time.CLOCK_BOOTTIME) if hasattr(time,"CLOCK_BOOTTIME") else None, "target": target,
             "source": source, "identity_quality": "kernel_start_identity" if start and timestamp and source == "kernel" else "incomplete_or_simulated",
             "result": "entry_observation; syscall outcome unknown"}
+    if payload.get("start_clock") == "boottime":
+        event["start_clock"] = "boottime"                  # start_ns is on the clock of /proc/<pid>/stat (CS-02)
+    if record["event_type"] == "network_connect" and payload.get("syscall_only") is True:
+        event["syscall_only"] = True
+    return event
 
 
 def validate(event):
@@ -146,30 +275,42 @@ def validate(event):
         if not 1 <= integer(event["target"]["port"], 1) <= 65535: raise ValueError("Invalid port")
     else:
         text(event["target"]["path"])
+        if "typed" in event["target"]: text(event["target"]["typed"])
+        if event["target"].get("resolution") not in RESOLUTIONS | {None}: raise ValueError("Invalid path resolution")
     return event
 
 
 def detect(event):
     validate(event)
     rule, severity = None, "warning"
-    path = canonical(event["target"].get("path", ""))
+    target = event["target"]
+    path, how, typed = target.get("path", ""), None, target.get("typed", target.get("path", ""))
     facts = event.get("facts") if isinstance(event.get("facts"), dict) else {}    # procfs facts (security.procfacts)
+    if event["kind"] != "network_connect":
+        how = resolution_of(target)
+        placed = facts.get("resolved_path")
+        if how == "unresolved" and event["kind"] == "process_exec" and isinstance(placed, str) and placed.startswith("/"):
+            path, how = placed, "cwd"                      # the monitor placed it for a sensor that did not
+        if path.startswith("/"): path = canonical(path)
+    twin = redundant_connect(event)        # the transport record of the same connection carries the rules
+    # Real-kernel connects are TCP when the transport hook says so; other sources may not say.
+    tcp = event.get("protocol") == "tcp" or (event.get("source") != "kernel" and event.get("protocol") != "udp")
     if event["kind"] == "process_exec" and facts.get("stdio_tcp") in {"self", "parent"}:
         rule, severity = "remote_shell_socket_stdio", "critical"     # reverse or bind shell, whatever launched it
-    elif facts.get("tool_identity"):
+    elif facts.get("tool_identity") and not twin:
         rule = "masqueraded_tool_execution" if event["kind"] == "process_exec" else "masqueraded_tool_connection"
         severity = "high"
-    elif event["kind"] == "file_open" and event["target"].get("write") and persistence_target(path, event["uid"]):
+    elif event["kind"] == "file_open" and target.get("write") and persistence_target(path, event["uid"], how, typed):
         rule = "persistence_write_attempt"
-    elif event["kind"] == "file_open" and event["uid"] != 0 and not facts.get("privileged") and watched(path):
+    elif event["kind"] == "file_open" and event["uid"] != 0 and not facts.get("privileged") and watched(path, how, typed):
         rule = "sensitive_file_attempt"
-    elif event["kind"] == "process_exec" and path.startswith(TEMP_DIRS):
+    elif event["kind"] == "process_exec" and temp_executable(path, how):
         rule = "temporary_executable_attempt"
     elif event["kind"] == "process_exec" and path.rsplit("/", 1)[-1] in ATTACK_TOOLS:
         rule = "attack_tool_execution"
-    elif event["kind"] == "network_connect" and event.get("protocol") != "udp" and event.get("process") in SHELL_TOOLS:
-        rule = "shell_network_connection"
-    elif event["kind"] == "network_connect" and event["target"]["port"] in UNUSUAL_PORTS:
+    elif event["kind"] == "network_connect" and tcp and not twin and (event.get("process") in SHELL_TOOLS or facts.get("shell_exe")):
+        rule = "shell_network_connection"                  # shell_exe: a shell by its executable, whatever its task name
+    elif event["kind"] == "network_connect" and not twin and target["port"] in UNUSUAL_PORTS:
         rule = "unusual_connection_attempt"
     if rule is None: return None
     return {"schema": 1, "id": event["id"], "event_id": event["id"], "state": "observed",

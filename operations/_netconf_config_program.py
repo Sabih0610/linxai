@@ -139,13 +139,13 @@ def _undo_xml(path, prior, prefixes, depth):
 def _is_restored(m, path, prior):
     n, t, _, _ = read_target(m, path)
     return n is None if not prior else set(_leaves(prior)) <= set(_leaves(t))
-def _provisional(m, xml):
+def _provisional(m, xml, until=None):
     """Stage, validate and confirmed-commit WITHOUT confirming (lock-or-refuse, private-candidate fallback)."""
     def stage():                       # any failure leaves the candidate clean
         _discard(m)
         try:
             m.edit_config(target='candidate', config=xml); m.validate(source='candidate')
-            _busy(lambda: m.commit(confirmed=True, timeout=str(CONFIRM_TIMEOUT_S)))
+            _busy(lambda: m.commit(confirmed=True, timeout=str(CONFIRM_TIMEOUT_S)), until)
         except Exception:
             _discard(m); raise
     try: m.lock('candidate')
@@ -168,55 +168,145 @@ def _compensate(m, mine):
         return True
     except Exception:
         return False
+# Time limits of a coordinated change (audit CA-07). The supervisor kills the worker at
+# BATCH_KILL_S (apply: the device.config.batch contract in registry.py; check/verify: the 25 s in
+# workflow_contracts._batch). A killed worker cannot report and can die between two confirming
+# commits, so the engine stops by itself BATCH_MARGIN_S earlier, never starts confirming without
+# time for every confirm, bounds every RPC by the time left, and always says what each device holds.
+BATCH_KILL_S = {'check': 25, 'apply': 30, 'verify': 25}
+BATCH_MARGIN_S = 8          # interpreter start, cancelling up to 4 provisional commits, the report
+BATCH_CONFIRM_S = 2         # one confirming commit
+class BatchStopped(Exception): pass
 def batch_main():
     """Coordinated change: ordered changes on up to 4 devices. Each device gets ONE provisional
     confirmed commit holding all its changes; all are read back, then all confirmed; any failure
-    cancels every provisional commit (the timer and session drop are backstops)."""
+    cancels every provisional commit (the timer and session drop are backstops).
+
+    Report states: untouched (nothing was sent), rolled_back (provisional commit cancelled here),
+    rollback_pending (not cancelled here: the device undoes it when this session closes, at the
+    latest after CONFIRM_TIMEOUT_S), compensated (confirmed, then undone and read back), changed
+    (confirmed and still in place), uncertain (confirm sent, no answer), changed_verified (success)."""
     global asset, state_dir
     changes, devices, token = json.loads(params['changes_json']), request['assets'], params['transaction_id']
-    conns, items = {}, []
-    try:
-        for i, ch in enumerate(changes):
-            name = ch['asset']; asset = devices[name]; state_dir = pathlib.Path(asset['state_dir']); chain(state_dir, True)
-            if name not in conns: conns[name] = connect(write=True)
-            path, config = resolve(ch['feature'], ch['settings'], _asset_resolved())
-            node, text, current, prefixes = read_target(conns[name], path)
-            if mode in ('check', 'apply') and current != ch['expected_revision']:
-                raise ValueError('%s: device state changed; read and preview again' % name)
-            items.append({'m': conns[name], 'ch': ch, 'path': path, 'config': config, 'prior': text, 'prefixes': prefixes,
-                          'state_dir': state_dir, 'token': str(uuid.uuid5(uuid.UUID(token), '%s/%d' % (name, i)))})
-        if mode == 'check':
-            print(json.dumps({'devices': list(conns)})); return
-        if mode == 'apply':
-            for it in items:                # one single-node transaction per change enables typed restores
-                txdir = it['state_dir'] / 'transactions'
-                if not txdir.exists(): txdir.mkdir(mode=0o700)
-                atomic(txdir / (it['token'] + '.json'), encoded({'schema': 1, 'asset': it['ch']['asset'], 'uid': uid,
-                       'feature': it['ch']['feature'], 'settings': it['ch']['settings'], 'prior': it['prior'],
-                       'prefixes': it['prefixes'], 'existing_depth': it.setdefault('depth', existing_depth(it['m'], it['path'])),
-                       'created': time.time(), 'state': 'captured', 'operation_id': request['operation_id'], 'batch': token}), True)
-            committed, confirmed = [], []
+    started = time.monotonic()
+    kill_at = started + BATCH_KILL_S.get(mode, 25)
+    stop_at = kill_at - BATCH_MARGIN_S
+    left = lambda: stop_at - time.monotonic()
+    def gate(step):
+        if left() <= 0: raise BatchStopped('the time limit was reached before ' + step)
+    def bound(m, at=None, floor=1.0):          # no RPC may wait past the stop time (ncclient honours .timeout)
+        m.timeout = max(floor, min(20.0, (at or stop_at) - time.monotonic()))
+    conns, items, report = {}, [], {ch['asset']: 'untouched' for ch in changes}
+    mine = lambda name: [it for it in items if it['ch']['asset'] == name]
+    def mark(name, progress, state=None):      # the transaction files say how far each device got, even after a kill
+        for it in mine(name):
+            tx = it['state_dir'] / 'transactions' / (it['token'] + '.json')
             try:
-                for name, m in conns.items():
-                    _provisional(m, _wrap(''.join(render(it['path'], it['config']) for it in items if it['ch']['asset'] == name)))
-                    committed.append(name)
-                if not all(matches(read_target(it['m'], it['path'])[0], it['config']) for it in items):
-                    raise ValueError('Read-back failed on at least one device')
-                for name in committed: _busy(conns[name].commit); confirmed.append(name)
-            except Exception as exc:
-                for name in committed:
-                    if name not in confirmed: _cancel(conns[name])
-                undone = [name for name in confirmed if _compensate(conns[name], [it for it in items if it['ch']['asset'] == name])]
-                if confirmed:
-                    raise ValueError('Batch failed after %s confirmed: %s; compensated %s; NOT compensated %s'
-                                     % (confirmed, exc, undone, [n for n in confirmed if n not in undone])) from exc
-                raise
-        if not all(matches(read_target(it['m'], it['path'])[0], it['config']) for it in items):
-            raise ValueError('Batch postcondition failed')
-        restorations = [{'action': 'device.config.restore', 'parameters': {'asset': it['ch']['asset'], 'feature': it['ch']['feature'],
-                         'settings': it['ch']['settings'], 'transaction_id': it['token'],
-                         'expected_revision': read_target(it['m'], it['path'])[2]}} for it in reversed(items)]
+                saved = json.loads(read(tx)); saved['progress'] = progress
+                if state: saved['state'] = state
+                atomic(tx, encoded(saved))
+            except Exception: pass
+    def give_up(exc):
+        """One JSON report on stdout, one plain sentence on stderr, exit 1."""
+        cause = ' '.join(str(exc).split())[:300] or type(exc).__name__
+        restorations = []
+        for name in [n for n, s in report.items() if s == 'changed']:
+            for it in reversed(mine(name)):
+                try:
+                    bound(it['m'], kill_at - 1)
+                    restorations.append({'action': 'device.config.restore', 'parameters': {'asset': name, 'feature': it['ch']['feature'],
+                                         'settings': it['ch']['settings'], 'transaction_id': it['token'],
+                                         'expected_revision': read_target(it['m'], it['path'])[2]}})
+                except Exception: pass
+        groups = [(label, [n for n, s in report.items() if s == state]) for state, label in (
+                  ('changed', 'changed and left in place'), ('uncertain', 'uncertain'), ('compensated', 'changed then undone'),
+                  ('rolled_back', 'rolled back'), ('rollback_pending', 'left for the device to roll back within %d s' % CONFIRM_TIMEOUT_S),
+                  ('untouched', 'untouched'))]
+        kept = any(s in ('changed', 'uncertain') for s in report.values())
+        sentence = ('Coordinated change not applied: %s. %s%s.' % (cause, '' if kept else 'In the end no device was changed; ',
+                    '; '.join('%s: %s' % (label, ', '.join(names)) for label, names in groups if names)))
+        print(json.dumps({'verified': False, 'platform': 'netconf', 'batch': True, 'devices': list(conns), 'report': report,
+                          'reason': cause, 'restorations': restorations}))
+        if mode != 'apply':        # check and verify send no change, so they make no claim about device state
+            sentence = 'Coordinated change %s failed: %s. This step changed nothing.' % (mode, cause)
+        sys.stderr.write(sentence.replace('In the end no', 'no') + '\n')
+        raise SystemExit(1)
+    try:
+        try:
+            for i, ch in enumerate(changes):
+                name = ch['asset']; asset = devices[name]; state_dir = pathlib.Path(asset['state_dir']); chain(state_dir, True)
+                if name not in conns:
+                    gate('connecting to ' + name)
+                    conns[name] = connect(write=True, timeout=max(1.0, min(20.0, left())))
+                gate('reading ' + name); bound(conns[name])
+                path, config = resolve(ch['feature'], ch['settings'], _asset_resolved())
+                node, text, current, prefixes = read_target(conns[name], path)
+                if mode in ('check', 'apply') and current != ch['expected_revision']:
+                    raise ValueError('%s: device state changed; read and preview again' % name)
+                items.append({'m': conns[name], 'ch': ch, 'path': path, 'config': config, 'prior': text, 'prefixes': prefixes,
+                              'state_dir': state_dir, 'token': str(uuid.uuid5(uuid.UUID(token), '%s/%d' % (name, i)))})
+            if mode == 'check':
+                print(json.dumps({'devices': list(conns)})); return
+            if mode == 'apply':
+                for it in items:                # one single-node transaction per change enables typed restores
+                    gate('recording the snapshot of ' + it['ch']['asset']); bound(it['m'])
+                    if len(it['prior']) > 60000: raise ValueError('%s: target too large to snapshot safely' % it['ch']['asset'])
+                    txdir = it['state_dir'] / 'transactions'
+                    if not txdir.exists(): txdir.mkdir(mode=0o700)
+                    prune_transactions(txdir)
+                    if sum(1 for _ in txdir.iterdir()) >= 1000: raise ValueError('Transaction retention full; archive before mutation')
+                    atomic(txdir / (it['token'] + '.json'), encoded({'schema': 1, 'asset': it['ch']['asset'], 'uid': uid,
+                           'feature': it['ch']['feature'], 'settings': it['ch']['settings'], 'prior': it['prior'],
+                           'prefixes': it['prefixes'], 'existing_depth': it.setdefault('depth', existing_depth(it['m'], it['path'])),
+                           'created': time.time(), 'state': 'captured', 'progress': 'captured',
+                           'operation_id': request['operation_id'], 'batch': token}), True)
+                staged, confirmed = [], []
+                try:
+                    for name, m in conns.items():
+                        gate('staging ' + name); bound(m)
+                        staged.append(name); report[name] = 'rollback_pending'     # until it answers, it may hold the commit
+                        try: _provisional(m, _wrap(''.join(render(it['path'], it['config']) for it in mine(name))), stop_at)
+                        except (RPCError, ValueError):
+                            staged.remove(name); report[name] = 'untouched'; raise   # refused by the device: nothing committed there
+                        mark(name, 'provisional')
+                    for it in items:
+                        gate('reading back ' + it['ch']['asset']); bound(it['m'])
+                        if not matches(read_target(it['m'], it['path'])[0], it['config']):
+                            raise ValueError('%s: read-back did not match' % it['ch']['asset'])
+                    if left() < BATCH_CONFIRM_S * len(staged):
+                        raise BatchStopped('the time limit was reached before the confirming commits')
+                    for name in staged:         # no time check from here on: stopping half-way is the state to avoid
+                        report[name] = 'uncertain'; bound(conns[name], kill_at - 2, BATCH_CONFIRM_S)
+                        _busy(conns[name].commit, kill_at - 2)
+                        confirmed.append(name); report[name] = 'changed'; mark(name, 'confirmed')
+                except BaseException as exc:
+                    for name in staged:
+                        if name in confirmed: continue
+                        m = conns[name]
+                        if kill_at - time.monotonic() <= 2: continue       # no time: the session close rolls it back
+                        m.timeout = 1.5
+                        try: m.cancel_commit(); cancelled = True
+                        except Exception: cancelled = False
+                        try: _discard(m)
+                        except Exception: pass
+                        if cancelled: report[name] = 'rolled_back'; mark(name, 'cancelled', 'cancelled')
+                    for name in confirmed:
+                        if kill_at - time.monotonic() <= 5: continue       # stays "changed"; the restore request is reported
+                        bound(conns[name], kill_at - 2)
+                        if _compensate(conns[name], mine(name)): report[name] = 'compensated'
+                    raise
+            gate('the final read'); [bound(m) for m in conns.values()]
+            if not all(matches(read_target(it['m'], it['path'])[0], it['config']) for it in items):
+                raise ValueError('Batch postcondition failed')
+            restorations = [{'action': 'device.config.restore', 'parameters': {'asset': it['ch']['asset'], 'feature': it['ch']['feature'],
+                             'settings': it['ch']['settings'], 'transaction_id': it['token'],
+                             'expected_revision': read_target(it['m'], it['path'])[2]}} for it in reversed(items)]
+        except SystemExit: raise
+        except Exception as exc:
+            if mode != 'apply': report.clear()
+            give_up(exc)
         print(json.dumps({'verified': True, 'platform': 'netconf', 'batch': True, 'devices': list(conns),
+                          'report': {name: 'changed_verified' for name in conns} if mode == 'apply' else {},
                           'restorations': restorations}))           # restore in this order (reverse of apply)
     finally:
         for m in conns.values():

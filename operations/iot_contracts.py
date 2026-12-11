@@ -83,6 +83,8 @@ def validate_asset(asset, InvalidParameters):
         if not _NAME.fullmatch(name) or not isinstance(point, dict):
             raise InvalidParameters("Invalid point name")
         if platform == "modbus":
+            if "values" in point:                # CA-13: a value list would bypass min/max and the 16-bit range
+                raise InvalidParameters(f"Point {name}: Modbus points take min/max, not enumerated values")
             if point.get("kind") not in {"holding", "coil", "input", "discrete"} or type(point.get("address")) is not int \
                     or not 0 <= point["address"] <= 65535:
                 raise InvalidParameters(f"Point {name}: kind and address 0..65535 required")
@@ -97,10 +99,16 @@ def validate_asset(asset, InvalidParameters):
             command = point.get("command_topic")
             if command is not None and (not isinstance(command, str) or not _TOPIC.fullmatch(command)):
                 raise InvalidParameters(f"Point {name}: literal command topic required (no wildcards)")
-            if command is not None and not (isinstance(point.get("values"), list) and 1 <= len(point["values"]) <= 16
-                                            and all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", v) for v in point["values"])
-                                            or type(point.get("min")) is int and type(point.get("max")) is int and point["min"] <= point["max"]):
-                raise InvalidParameters(f"Point {name}: writable MQTT point needs enumerated values or integer min/max")
+            # CA-13: every bound that is present must be well formed (a string as `values` used to pass
+            # when min/max were also given), and a writable point has exactly one bound form.
+            listed, ranged = "values" in point, "min" in point or "max" in point
+            if listed and not (isinstance(point["values"], list) and 1 <= len(point["values"]) <= 16
+                               and all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", v) for v in point["values"])):
+                raise InvalidParameters(f"Point {name}: values must be a list of 1..16 short words")
+            if ranged and not (type(point.get("min")) is int and type(point.get("max")) is int and point["min"] <= point["max"]):
+                raise InvalidParameters(f"Point {name}: integer min <= max required")
+            if listed and ranged or command is not None and not (listed or ranged):
+                raise InvalidParameters(f"Point {name}: writable MQTT point needs enumerated values or integer min/max, not both")
 
 
 def writable(asset, point):
@@ -112,8 +120,9 @@ def check_value(asset, point, value, InvalidParameters):
     spec = asset["points"][point]
     if asset["platform"] == "modbus" and spec["kind"] == "coil":
         if type(value) is not bool: raise InvalidParameters("Coil value must be true or false")
-    elif "values" in spec:
-        if value not in spec["values"]: raise InvalidParameters("Value is not one of the configured values")
+    elif "values" in spec and asset["platform"] != "modbus":
+        if not isinstance(value, str) or not isinstance(spec["values"], list) or value not in spec["values"]:
+            raise InvalidParameters("Value is not one of the configured values")
     elif type(value) is not int or not spec["min"] <= value <= spec["max"]:
         raise InvalidParameters(f"Value must be an integer from {spec['min']} through {spec['max']}")
     return value

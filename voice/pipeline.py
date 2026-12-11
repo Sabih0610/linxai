@@ -4,6 +4,7 @@ from pathlib import Path
 import queue
 import re
 import time
+import unicodedata
 import wave
 
 SAMPLE_RATE=16000
@@ -70,13 +71,25 @@ def transcribe(pcm,model_path,model=None):
     return text
 
 
+def score_words(value):
+    """Words of a transcript as they are scored: case, sentence punctuation and symbols are not
+    word errors (the usual normalisation before word error rate). A recogniser writes
+    "Show disk usage." for the reference "show disk usage"; the old token rule kept the full stop
+    and counted it as a wrong word. Apostrophes join (what's -> whats), a decimal point between
+    digits stays (3.12, 10.0.0.1), digit grouping commas go (1,000 -> 1000), and every other
+    symbol separates (ethernet-1/1 -> ethernet 1 1, notes.txt -> notes txt), in the reference
+    and the transcript alike. Number words are not converted ("eighty" is not "80")."""
+    if not isinstance(value,str) or len(value)>16384:raise ValueError('Bounded text required')
+    text=unicodedata.normalize('NFKC',value).casefold()
+    text=re.sub(r"(?<=\w)['’](?=\w)",'',text)
+    text=re.sub(r'(?<=\d),(?=\d)','',text)
+    result=re.findall(r'\d+(?:\.\d+)+|[^\W_]+',text)
+    if len(result)>1024:raise ValueError('WER word budget exceeded')
+    return result
+
+
 def wer(reference,hypothesis):
-    def words(value):
-        if not isinstance(value,str) or len(value)>16384:raise ValueError('Bounded text required')
-        result=re.findall(r"[\w.+/-]+",value.casefold())
-        if len(result)>1024:raise ValueError('WER word budget exceeded')
-        return result
-    expected,actual=words(reference),words(hypothesis)
+    expected,actual=score_words(reference),score_words(hypothesis)
     if not expected:raise ValueError('Nonempty reference required')
     previous=list(range(len(actual)+1))
     for index,word in enumerate(expected,1):

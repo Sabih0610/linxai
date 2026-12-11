@@ -33,6 +33,12 @@ def _port(value: object) -> int:
     return validate_port(value)
 
 
+def _service_target(value: object) -> object:
+    """A plan's service target without sentence punctuation after the name (audit RA-2: "restart
+    nginx." became nginx..service). Anything else about the name is left for normalize_service."""
+    return value.strip().rstrip(".!?,;:") if isinstance(value, str) else value
+
+
 def _conditions(plan: dict, action: str, parameters: dict) -> None:
     conditions = plan.get("pre_conditions", [])
     if not isinstance(conditions, list) or len(conditions) > 64:
@@ -42,7 +48,7 @@ def _conditions(plan: dict, action: str, parameters: dict) -> None:
             raise InvalidParameters("each declared condition must be an object")
         check = condition.get("check")
         if check == "service_exists" and action.startswith("service."):
-            if set(condition) != {"check", "service"} or normalize_service(condition["service"]) != parameters["service"]:
+            if set(condition) != {"check", "service"} or normalize_service(_service_target(condition["service"])) != parameters["service"]:
                 raise InvalidParameters("service condition must match the action target")
         elif check in ("port_free", "port_occupied") and action in {"service.start", "service.stop", "service.restart"}:
             if set(condition) != {"check", "port"}:
@@ -101,7 +107,7 @@ def adapt_plan(plan: dict, registry: ActionRegistry) -> PreparedAction:
     used = set()
     parameters = {}
     if action.startswith("service."):
-        parameters["service"] = normalize_service(plan.get("target"))
+        parameters["service"] = normalize_service(_service_target(plan.get("target")))
         used.add("target")
         # A legacy listener-config request must not become a plain service action.
         if plan.get("port", "") != "":

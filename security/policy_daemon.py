@@ -6,6 +6,7 @@ import signal
 import socket
 import stat
 import threading
+import time
 
 from operations import ipc
 from operations.broker import RootAudit
@@ -13,7 +14,10 @@ from operations.store import Store
 from operations.supervised import SupervisedLinuxAdapter
 from .kernel import Kernel
 from .policy import Authority
-from .sensor import SensorClient
+from .sensor import CLIENT_DEADLINE, Connections, SensorClient
+
+TICK_INTERVAL_S = 0.25     # policy lifecycle pass (expiry, restoration)
+QUALIFY_RETRY_S = 60.0     # first retry of a failed start-up qualification; doubles up to 16 minutes
 
 
 class PolicyClient:
@@ -42,8 +46,12 @@ def handle(authority, uid, request, audit):
     if method not in fields or set(request)!={"version","method"}|fields[method]: raise ValueError("Unsupported policy request")
     if uid not in {0,authority.config["owner_uid"]}: raise PermissionError("Wrong policy peer")
     if method=="status":
+        # max_duration lets the unprivileged response worker ask for a duration root will accept;
+        # the two counters make contained failures visible (linxai --status). None grants anything.
         return {"owner_uid":authority.config["owner_uid"],"qualified":authority.kernel.qualified(),
-                "auto_enabled":authority.config["auto_enabled"],"policies":authority.store.list("policy",32)}
+                "auto_enabled":authority.config["auto_enabled"],"policies":authority.store.list("policy",32),
+                "max_duration":authority.config["max_duration"],"tick_errors":getattr(authority,"tick_errors",0),
+                "qualify_attempts":getattr(authority,"qualify_attempts",0)}
     if uid!=0: raise PermissionError("Only the independently authorized root broker may request mutation/evidence checks")
     if method=="preview":
         if type(request["revoke"]) is not bool: raise ValueError("Invalid revocation selector")
@@ -79,6 +87,60 @@ def startup_qualify(kernel, log=print):
         return False
 
 
+class Requalifier:
+    """Retry a failed start-up qualification (audit CS-11).
+
+    The probes run as the owner's uid, so a process of that account can kill one and make the
+    single start-up attempt fail; every block was then refused until the daemon was restarted.
+    While unqualified, qualification is tried again after QUALIFY_RETRY_S, then at doubling
+    intervals. Once it has passed for this boot and program it is never run again."""
+    def __init__(self, kernel, *, passed=False, log=print, now=0.0):
+        self.kernel, self.log, self.passed, self.attempts = kernel, log, bool(passed), 0
+        self.next = now + QUALIFY_RETRY_S
+
+    def due(self, now):
+        """Call from the daemon loop; returns whether the kernel is qualified."""
+        if self.passed or now < self.next:
+            return self.passed
+        self.attempts += 1
+        self.next = now + QUALIFY_RETRY_S * 2 ** min(self.attempts, 4)
+        self.passed = startup_qualify(self.kernel, self.log)
+        return self.passed
+
+
+def safe_tick(authority, log=print):
+    """One lifecycle pass that cannot end the daemon (audit CS-11).
+
+    authority.tick() ran outside any guard in the accept loop, so one exception stopped the
+    daemon and with it every kernel block until systemd restarted it. The failure is counted
+    (status reports tick_errors) and logged at 1, 10, 100, ... so the journal is not flooded."""
+    try:
+        authority.tick()
+        return True
+    except Exception as exc:
+        authority.tick_errors = count = getattr(authority, "tick_errors", 0) + 1
+        if count in {1, 10, 100} or count % 1000 == 0:
+            log(f"linxai-policy: lifecycle pass failed ({type(exc).__name__}); {count} failure(s) so far, still running", flush=True)
+        return False
+
+
+def serve(conn, uid, authority, audit, lock):
+    """One policy request on its own thread. Reading from the peer happens outside the lock, so a
+    client that connects and sends nothing delays nobody (audit CS-07); the request itself runs
+    under the lock, one at a time, exactly as before, because it touches the kernel maps."""
+    try:
+        conn.settimeout(CLIENT_DEADLINE)
+        request=ipc.receive(conn,timeout=CLIENT_DEADLINE)
+        with lock:
+            result=handle(authority,uid,request,audit)
+        response={"status":"ok","result":result}
+    except Exception as exc:
+        response={"status":"error","reason":type(exc).__name__}
+    try:
+        conn.settimeout(CLIENT_DEADLINE);ipc.send(conn,response)
+    except Exception:pass
+
+
 def main():
     from broker_entry import verify_bundle
     verify_bundle(Path(__file__).absolute().parent.parent)
@@ -98,26 +160,34 @@ def main():
         if not stat.S_ISSOCK(info.st_mode) or info.st_uid!=0: raise PermissionError("Unknown policy socket entry")
         socket_path.unlink()
     kernel=Kernel(store,config["owner_uid"])
-    startup_qualify(kernel)
+    retry=Requalifier(kernel,passed=startup_qualify(kernel),now=time.monotonic())
     source=SensorClient()
     authority=Authority(config,store,kernel,lambda key:source.call("event",id=key)["event"])
     audit=RootAudit("/var/lib/linxai-policy/audit.jsonl", module="policy")
+    busy=threading.Lock()      # one request or lifecycle pass at a time touches the kernel maps
+    clients=Connections(lambda conn,uid:serve(conn,uid,authority,audit,busy))
+    next_tick=0.0
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as server:
-        server.bind(str(socket_path));socket_path.chmod(0o666);server.listen(4);server.settimeout(0.25)
+        server.bind(str(socket_path));socket_path.chmod(0o666);server.listen(16);server.settimeout(TICK_INTERVAL_S)
         try:
             while not stop.is_set():
-                authority.tick()
+                now=time.monotonic()
+                if now>=next_tick:
+                    next_tick=now+TICK_INTERVAL_S
+                    with busy:
+                        safe_tick(authority)
+                        retry.due(now);authority.qualify_attempts=retry.attempts
                 try:conn,_=server.accept()
                 except socket.timeout:continue
-                with conn:
-                    try:
-                        conn.settimeout(2);uid=ipc.credentials(conn)[1]
-                        if uid not in {0,config["owner_uid"]}:raise PermissionError("Wrong policy peer")
-                        request=ipc.receive(conn,timeout=2)
-                        result=handle(authority,uid,request,audit)
-                        ipc.send(conn,{"status":"ok","result":result})
-                    except Exception as exc:
-                        try:ipc.send(conn,{"status":"error","reason":type(exc).__name__})
-                        except Exception:pass
+                try:
+                    uid=ipc.credentials(conn)[1]   # a socket option: never waits for the peer
+                    if uid not in {0,config["owner_uid"]}:
+                        conn.settimeout(0)         # the refusal is sent only if it cannot block
+                        try:ipc.send(conn,{"status":"error","reason":"PermissionError"})
+                        finally:conn.close()
+                    else:clients.submit(conn,uid)
+                except Exception:
+                    try:conn.close()
+                    except Exception:pass
         finally:
             socket_path.unlink(missing_ok=True);os.close(lock)

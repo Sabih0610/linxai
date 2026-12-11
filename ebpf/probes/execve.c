@@ -1,5 +1,8 @@
 /* ebpf/probes/execve.c */
 
+/* Built with -DLINXAI_BASELINE this file is the probe as verified on the lab VM on 8 Dec 2026;
+ * ebpf/daemon.py falls back to that build when the current one does not load. Everything
+ * added on 11 Dec 2026 is inside the conditionals. */
 #include <uapi/linux/ptrace.h>
 #include <linux/sched.h>
 
@@ -33,7 +36,11 @@ int trace_execve(struct pt_regs *ctx) {
     struct execve_event_t event = {};
     event.monotonic_ns = bpf_ktime_get_ns();
     struct task_struct *leader = ((struct task_struct *)bpf_get_current_task())->group_leader;
+#ifdef LINXAI_BASELINE
     event.start_ns = leader->start_time;
+#else
+    event.start_ns = leader->start_boottime;   /* the clock of /proc/<pid>/stat (CS-02) */
+#endif
     struct task_struct *task = (struct task_struct *)bpf_get_current_task();
 
     event.pid  = bpf_get_current_pid_tgid() >> 32;
@@ -50,3 +57,29 @@ int trace_execve(struct pt_regs *ctx) {
     if (execve_events.ringbuf_output(&event, sizeof(event), BPF_RB_NO_WAKEUP) != 0) execve_drop();
     return 0;
 }
+
+#ifndef LINXAI_BASELINE
+/* CS-03: execveat(dirfd, pathname, argv, envp, flags) reaches the same exec path (fexecve,
+ * AT_EMPTY_PATH). The body is trace_execve with the pathname taken from the second argument. */
+int trace_execveat(struct pt_regs *ctx) {
+
+    struct execve_event_t event = {};
+    event.monotonic_ns = bpf_ktime_get_ns();
+    struct task_struct *leader = ((struct task_struct *)bpf_get_current_task())->group_leader;
+    event.start_ns = leader->start_boottime;
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+
+    event.pid  = bpf_get_current_pid_tgid() >> 32;
+    event.ppid = task->real_parent->tgid;
+    event.uid  = bpf_get_current_uid_gid() & 0xFFFFFFFF;
+
+    bpf_get_current_comm(&event.comm, sizeof(event.comm));
+    struct pt_regs *inner = (struct pt_regs *)PT_REGS_PARM1(ctx);
+    u64 filename_ptr = 0;
+    bpf_probe_read_kernel(&filename_ptr, sizeof(filename_ptr), &inner->si);
+    bpf_probe_read_user_str(&event.filename, sizeof(event.filename), (void *)filename_ptr);
+
+    if (execve_events.ringbuf_output(&event, sizeof(event), BPF_RB_NO_WAKEUP) != 0) execve_drop();
+    return 0;
+}
+#endif

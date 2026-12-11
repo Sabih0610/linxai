@@ -1,4 +1,10 @@
-"""Fixed /proc resource worker run with `python3 -I -c`; never receives shell text."""
+"""Fixed /proc resource worker run with `python3 -I -c`; never receives shell text.
+
+PROC_FACTS is the read-only /proc reader. The worker runs it, and the ordinary-user agent runs
+the same text in-process (operations/system.py: proc_facts, process_inventory, ResourceSampler),
+so the typed `process.list` read, the automatic priority policy and the tests cannot disagree
+about a CPU figure or a process class.
+"""
 # Pure forecasting math, shared verbatim with tests (requirement 50).
 FORECAST_MATH = r'''
 def trend(values, dt):
@@ -16,65 +22,110 @@ def forecast(values, dt, horizon, low=0.0, high=100.0):
     slope, level = trend(values, dt)
     return max(low, min(high, level + slope * horizon)), slope, level
 '''
-RESOURCE_PROGRAM = FORECAST_MATH + r'''
+PROC_FACTS = r'''
 import json, os, sys, time
+PROC = "/proc"
 INTERACTIVE = {"gnome-shell", "Xorg", "Xwayland", "firefox", "chrome", "chromium", "code",
                "gnome-terminal-", "konsole", "plasmashell", "kwin_x11", "kwin_wayland"}
 def stat(pid, tid=None):
-    path = f"/proc/{pid}/stat" if tid is None else f"/proc/{pid}/task/{tid}/stat"
+    path = f"{PROC}/{pid}/stat" if tid is None else f"{PROC}/{pid}/task/{tid}/stat"
     with open(path, "rb") as f: text = f.read(4096).decode("utf-8", "replace")
     rest = text[text.rindex(")") + 2:].split()
     return {"comm": text[text.index("(") + 1:text.rindex(")")][:64], "state": rest[0], "ppid": int(rest[1]),
             "tty": int(rest[4]), "ticks": int(rest[11]) + int(rest[12]), "nice": int(rest[16]),
             "threads": int(rest[17]), "start": int(rest[19])}
 def owner_of(pid):
-    with open(f"/proc/{pid}/status", "rb") as f:
+    with open(f"{PROC}/{pid}/status", "rb") as f:
         for line in f.read(8192).decode("utf-8", "replace").splitlines():
             if line.startswith("Uid:"): return int(line.split()[1])
     raise ValueError("uid unavailable")
-def classify(s, owner):
+def cgroup_of(pid):
+    # The systemd cgroup path (unified "0::" line, or "name=systemd" on cgroup v1); "" when unreadable.
+    try:
+        with open(f"{PROC}/{pid}/cgroup", "rb") as f: lines = f.read(8192).decode("utf-8", "replace").splitlines()
+    except OSError: return ""
+    for line in lines:
+        part = line.split(":", 2)
+        if len(part) == 3 and (part[0] == "0" or part[1] == "name=systemd"): return part[2]
+    return ""
+def display_of(pid):
+    # True/False: the process environment names a graphical display or not. None: unknown
+    # (unreadable, empty or cut off), which is never taken as "no display".
+    try:
+        with open(f"{PROC}/{pid}/environ", "rb") as f: data = f.read(65537)
+    except OSError: return None
+    for item in data[:65536].split(b"\0"):
+        name, _, value = item.partition(b"=")
+        if name in (b"DISPLAY", b"WAYLAND_DISPLAY") and value: return True
+    return None if not data or len(data) > 65536 else False
+def basic_class(s, owner):
     if owner < 1000 or s["ppid"] in (0, 2): return "system"
-    return "interactive" if s["tty"] != 0 or s["comm"] in INTERACTIVE else "background"
-def identity(pid, start, owner):
-    s = stat(pid)
-    if s["start"] != start or owner_of(pid) != owner: raise PermissionError("process identity changed")
-    return s
-def tids(pid):
-    names = os.listdir(f"/proc/{pid}/task")
-    if len(names) > 1024: raise ValueError("thread count exceeds bound")
-    return [int(n) for n in names]
+    if s["tty"] != 0 or s["comm"] in INTERACTIVE: return "interactive"
+    return None
+def classify(s, owner, cgroup="", display=None):
+    # "background" needs positive evidence, because background work may be deprioritized without
+    # asking: a managed service, or a process with neither a terminal nor a graphical display.
+    # A program started from the desktop (an "app-" slice or scope, a snap scope, the session
+    # slice) is interactive whatever its name, and so is anything the evidence does not settle.
+    kind = basic_class(s, owner)
+    if kind: return kind
+    parts = [p for p in cgroup.split("/") if p]
+    if any(p.startswith("app-") or p == "session.slice" or (p.startswith("snap.") and p.endswith(".scope")) for p in parts):
+        return "interactive"
+    if parts and parts[-1].endswith(".service") and not parts[-1].startswith(("dbus", "user@")):
+        return "background"
+    return "background" if display is False else "interactive"
+def classify_pid(pid, s, owner):
+    return basic_class(s, owner) or classify(s, owner, cgroup_of(pid), display_of(pid))
 def cpu_total():
-    with open("/proc/stat", "rb") as f: v = [int(x) for x in f.readline().split()[1:]]
+    with open(f"{PROC}/stat", "rb") as f: v = [int(x) for x in f.readline().split()[1:]]
     return sum(v), v[3] + (v[4] if len(v) > 4 else 0)
-cmd = sys.argv[1]
-if cmd == "list":
-    limit = int(sys.argv[2])
-    pids = [int(n) for n in os.listdir("/proc") if n.isdigit()][:4096]
+def memory():
+    found = {}
+    with open(f"{PROC}/meminfo") as f:
+        for line in f:
+            key, value = line.split(":", 1)
+            if key in ("MemTotal", "MemAvailable"): found[key] = int(value.split()[0]) * 1024
+    return found
+def inventory(limit, pause=0.5):
+    pids = [int(n) for n in os.listdir(PROC) if n.isdigit()][:4096]
     def sample():
         out = {}
         for p in pids:
             try: out[p] = stat(p)
             except (OSError, ValueError, IndexError): pass
         return out
-    t1, i1 = cpu_total(); a = sample(); time.sleep(0.5); t2, i2 = cpu_total(); b = sample()
+    t1, i1 = cpu_total(); a = sample(); time.sleep(pause); t2, i2 = cpu_total(); b = sample()
     span, ncpu = max(t2 - t1, 1), os.cpu_count() or 1
+    busy = [(round(100.0 * (s["ticks"] - a[p]["ticks"]) * ncpu / span, 1), p, s)
+            for p, s in b.items() if p in a and a[p]["start"] == s["start"]]
+    busy.sort(key=lambda r: r[0], reverse=True)
     procs = []
-    for p, s in b.items():
-        if p not in a or a[p]["start"] != s["start"]: continue
-        try: owner = owner_of(p)
-        except (OSError, ValueError): continue
+    for cpu, p, s in busy:
+        if len(procs) >= limit: break
+        # Only the rows that are reported are classified (cgroup and environment reads).
+        try:
+            owner = owner_of(p); kind = classify_pid(p, s, owner)
+            if stat(p)["start"] != s["start"]: continue
+        except (OSError, ValueError, IndexError): continue
         procs.append({"pid": p, "start_ticks": s["start"], "uid": owner, "comm": s["comm"], "nice": s["nice"],
-                      "state": s["state"], "threads": s["threads"], "class": classify(s, owner),
-                      "cpu_percent": round(100.0 * (s["ticks"] - a[p]["ticks"]) * ncpu / span, 1)})
-    procs.sort(key=lambda r: r["cpu_percent"], reverse=True)
-    with open("/proc/loadavg") as f: load = [float(x) for x in f.read().split()[:3]]
-    memory = {}
-    with open("/proc/meminfo") as f:
-        for line in f:
-            key, value = line.split(":", 1)
-            if key in ("MemTotal", "MemAvailable"): memory[key] = int(value.split()[0]) * 1024
-    print(json.dumps({"cpu_percent": round(100.0 * (1 - (i2 - i1) / span), 1), "cpus": ncpu, "load": load,
-                      "memory": memory, "observed": len(procs), "processes": procs[:limit]}))
+                      "state": s["state"], "threads": s["threads"], "class": kind, "cpu_percent": cpu})
+    with open(f"{PROC}/loadavg") as f: load = [float(x) for x in f.read().split()[:3]]
+    return {"cpu_percent": round(100.0 * (1 - (i2 - i1) / span), 1), "cpus": ncpu, "load": load,
+            "memory": memory(), "observed": len(busy), "processes": procs}
+'''
+RESOURCE_PROGRAM = FORECAST_MATH + PROC_FACTS + r'''
+def identity(pid, start, owner):
+    s = stat(pid)
+    if s["start"] != start or owner_of(pid) != owner: raise PermissionError("process identity changed")
+    return s
+def tids(pid):
+    names = os.listdir(f"{PROC}/{pid}/task")
+    if len(names) > 1024: raise ValueError("thread count exceeds bound")
+    return [int(n) for n in names]
+cmd = sys.argv[1]
+if cmd == "list":
+    print(json.dumps(inventory(int(sys.argv[2]))))
 elif cmd in ("lower", "restore"):
     pid, start, nice, owner = map(int, sys.argv[2:6])
     if cmd == "lower" and os.getuid() != owner: raise PermissionError("lowering runs as the process owner")
@@ -130,7 +181,7 @@ elif cmd == "forecast":
             try:
                 s, owner = stat(int(name)), owner_of(int(name))
             except (OSError, ValueError, IndexError): continue
-            if owner == me and classify(s, owner) == "background" and s["nice"] < 19:
+            if owner == me and s["nice"] < 19 and classify_pid(int(name), s, owner) == "background":
                 candidates.append({"pid": int(name), "start_ticks": s["start"], "comm": s["comm"], "nice": s["nice"], "ticks": s["ticks"]})
         candidates = sorted(candidates, key=lambda c: c["ticks"], reverse=True)[:5]
     print(json.dumps({"samples": samples, "interval_s": dt, "horizon_s": horizon,

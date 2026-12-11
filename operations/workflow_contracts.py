@@ -105,11 +105,18 @@ AGENTLESS_ACTIONS=frozenset({'disk.usage','memory.usage','ports.listen','service
 # an owner-configured `services` allowlist.
 CRITICAL_REMOTE_SERVICES=frozenset({'ssh.service','sshd.service','dbus.service','polkit.service','systemd-logind.service',
                                     'systemd-networkd.service','systemd-resolved.service','NetworkManager.service','networking.service',
-                                    'sshd','ssh','winrm','termservice','rpcss','lanmanserver','eventlog','mpssvc'})
+                                    'sshd','ssh','winrm','termservice','rpcss','lanmanserver','eventlog','mpssvc',
+                                    # Audit 11 Dec 2026 (CA-09): Windows network stack, filtering engine and Defender.
+                                    'dhcp','nlasvc','bfe','windefend'})
 # Compared without the .service suffix and case: the registry normalizes every name to '<name>.service'
 # (so 'winrm' arrives as 'winrm.service'), and Windows service names are case-insensitive.
 def _service_base(name):return name.removesuffix('.service').lower()
 CRITICAL_REMOTE_BASES=frozenset(_service_base(s) for s in CRITICAL_REMOTE_SERVICES)
+def _refuse_critical(action,service,InvalidParameters):
+    """Every kind of remote target. Audit 11 Dec 2026 (CA-09): this was applied to agentless
+    targets only, so "on peer1 stop ssh" was previewed for a typed linux_ssh peer."""
+    if action in {'service.start','service.stop','service.restart'} and _service_base(service) in CRITICAL_REMOTE_BASES:
+        raise InvalidParameters('Changing '+service+' remotely could cut off access to the target; do it at the console')
 
 
 def _agentless(registry,contract,name,asset,parameters):
@@ -131,8 +138,7 @@ def _agentless(registry,contract,name,asset,parameters):
     if 'service' in values:values={'service':values['service']}
     if parameters['action'] in {'service.start','service.stop','service.restart'}:
         service=values['service']
-        if _service_base(service) in CRITICAL_REMOTE_BASES:
-            raise InvalidParameters('Changing '+service+' remotely could cut off access to the target; do it at the console')
+        _refuse_critical(parameters['action'],service,InvalidParameters)
         if 'services' in asset and service.removesuffix('.service') not in {s.removesuffix('.service') for s in asset['services']}:
             raise InvalidParameters('Service is not in this asset\'s owner-approved services list')
     encoded=json.dumps(values,sort_keys=True,separators=(',',':'),allow_nan=False)
@@ -237,7 +243,9 @@ def prepare(registry,identifier,parameters,contract):
             # Missing asset fields are invalid parameters, not a KeyError from the code below.
             if type(asset.get('expected_uid')) is not int or asset['expected_uid']<=0:raise InvalidParameters('Invalid SSH port/UID')
             # Validate nested parameters with a lexical remote workspace; the peer supplies its own real root.
-            ActionRegistry('/remote-permitted',actor_uid=asset['expected_uid']).prepare(parameters['action'],parameters['parameters'])
+            nested=ActionRegistry('/remote-permitted',actor_uid=asset['expected_uid']).prepare(parameters['action'],parameters['parameters'])
+            # The peer's own broker allowlist and polkit still decide everything else.
+            _refuse_critical(parameters['action'],getattr(nested.parameters,'service',''),InvalidParameters)
             encoded=json.dumps(parameters['parameters'],sort_keys=True,separators=(',',':'),allow_nan=False)
             if len(encoded.encode())>32768:raise InvalidParameters('Remote parameters exceed bound')
             typed=Remote(name,parameters['action'],encoded)

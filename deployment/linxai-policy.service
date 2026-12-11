@@ -16,6 +16,10 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectHome=yes
 PrivateTmp=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
 Restart=on-failure
 RestartSec=5
 

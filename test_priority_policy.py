@@ -1,7 +1,7 @@
 """Original requirements 48/49 (decision D3): opt-in automatic priority lowering and restoration.
 
-Offline: the clock, process table, identity reader, action runner, store and audit ledger are
-injected. No real process is reniced and no subprocess is started.
+Offline: the clock, process table (the observer), identity reader, action runner, store and
+audit ledger are injected. No real process is reniced and no subprocess is started.
 """
 import json
 import os
@@ -67,13 +67,15 @@ class Audit:
 
 
 class World:
-    """A fake process table plus the typed runner the policy calls instead of the real service."""
+    """A fake process table: the observer the policy reads it through, and the typed runner the
+    policy calls instead of the real service when it changes something."""
 
     def __init__(self):
         self.registry = ActionRegistry(actor_uid=OWNER)
         self.system_cpu = 95.0
         self.procs = {}
         self.calls = []
+        self.observations = 0
         self.list_fails = False
         self.lower_result = None          # override for one call: a callable(request) -> OperationResult
 
@@ -88,16 +90,19 @@ class World:
         p = self.procs.get(pid)
         return None if p is None else {k: p[k] for k in ("start_ticks", "nice", "uid", "ppid")}
 
+    def observe(self, limit):
+        """What operations.system.process_inventory returns: read in-process, nothing audited (RB-05)."""
+        self.observations += 1
+        if self.list_fails:
+            raise OSError("process table unreadable")
+        rows = [{k: v for k, v in p.items() if k != "ppid"} for p in self.procs.values()]
+        rows.sort(key=lambda r: r["cpu_percent"], reverse=True)
+        return json.loads(json.dumps({"cpu_percent": self.system_cpu, "processes": rows[:limit]}))
+
     def run(self, request):
         self.calls.append(json.loads(json.dumps(request)))
         prepared = self.registry.prepare(request["action"], request["parameters"])   # the same typed validation
-        if request["action"] == "process.list":
-            if self.list_fails:
-                return OperationResult("op-list", "failed", "worker failed", executed=True)
-            rows = [{k: v for k, v in p.items() if k != "ppid"} for p in self.procs.values()]
-            rows.sort(key=lambda r: r["cpu_percent"], reverse=True)
-            return OperationResult("op-list", "succeeded", "ok", executed=True, verified=True,
-                                   stdout=json.dumps({"cpu_percent": self.system_cpu, "processes": rows[:prepared.parameters.limit]}))
+        # Observation never goes through the audited runner: 16 ledger records per look (RB-05).
         assert request["action"] == "process.priority.lower", request
         if self.lower_result:
             result, self.lower_result = self.lower_result(request), None
@@ -124,7 +129,8 @@ class Harness(unittest.TestCase):
     def make(self, store=None):
         return PriorityPolicy(uid=OWNER, runner=self.world.run, config_loader=lambda: self.loader(),
                               store=store or self.store, audit=self.audit, registry=self.world.registry,
-                              identity=self.world.identity, protected_pids=(AGENT,), clock=self.clock, wall=self.clock)
+                              identity=self.world.identity, protected_pids=(AGENT,), clock=self.clock, wall=self.clock,
+                              observer=self.world.observe)
 
     def loader(self):
         return (self.settings, "enabled", "") if self.settings else (None, "disabled_no_config", "off by default")
@@ -203,7 +209,7 @@ class LoweringTests(Harness):
         self.settings = None
         self.world.add(4000)
         self.ticks(20)
-        self.assertEqual(self.world.calls, [])
+        self.assertEqual((self.world.calls, self.world.observations), ([], 0))
         self.assertFalse(self.policy.status()["enabled"])
         self.assertEqual(len(self.audit.events("config", "disabled_no_config")), 1)
 

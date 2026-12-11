@@ -8,6 +8,9 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+from collections import deque
 from contextlib import ExitStack
 
 from .registry import Privilege
@@ -23,6 +26,128 @@ def proc_stat(pid):
         uid = next(int(line.split()[1]) for line in stream.read(8192).decode("utf-8", "replace").splitlines()
                    if line.startswith("Uid:"))
     return int(rest[19]), int(rest[16]), uid
+
+
+def proc_facts(root="/proc"):
+    """The /proc reader of the `process.list` worker (operations/_resource_program.PROC_FACTS) as a
+    namespace of functions. It is the worker's own text, so a figure or a process class read here
+    cannot differ from the typed read. Read-only; `root` is replaced only by tests."""
+    from ._resource_program import PROC_FACTS
+    facts = {}
+    exec(compile(PROC_FACTS, "<linxai PROC_FACTS>", "exec"), facts)    # fixed package text, never request data
+    facts["PROC"] = root
+    return facts
+
+
+_FACTS = None
+
+
+def _shared_facts():
+    global _FACTS
+    if _FACTS is None:
+        _FACTS = proc_facts()
+    return _FACTS
+
+
+def process_inventory(limit=50, *, facts=None):
+    """What the typed `process.list` action reports (two samples half a second apart), read
+    in-process by the ordinary-user agent. Nothing is spawned and no audit record is written, so
+    a background observer can look every few seconds without filling the ledger (RB-05). An owner
+    request still goes through the typed, audited action."""
+    if type(limit) is not int or not 1 <= limit <= 50:
+        raise ValueError("limit must be an integer from 1 through 50")
+    return (facts or _shared_facts())["inventory"](limit)
+
+
+def read_cpu_memory(facts=None):
+    """(total jiffies, idle jiffies, MemTotal bytes, MemAvailable bytes): two small /proc reads."""
+    facts = facts or _shared_facts()
+    total, idle = facts["cpu_total"]()
+    memory = facts["memory"]()
+    return total, idle, memory["MemTotal"], memory["MemAvailable"]
+
+
+class ResourceSampler:
+    """Requirement 46: whole-system CPU and memory sampled at one-second intervals.
+
+    Each sample is the busy share of all CPUs since the previous reading and the share of memory
+    not available, kept in a fixed-size window (default 300 samples, five minutes). The cost is
+    two small /proc reads a second: no per-process scan, no subprocess, no file and no audit
+    record. It belongs to the ordinary-user agent: nothing runs until the owner of the object
+    starts `thread`, and `run` refuses to sample in a root process. Read it with `status()`.
+    """
+
+    def __init__(self, *, window=300, interval_s=1.0, read=None, clock=time.monotonic, wall=time.time, euid=None):
+        if type(window) is not int or not 1 <= window <= 3600:
+            raise ValueError("window must be an integer from 1 through 3600 samples")
+        if isinstance(interval_s, bool) or not isinstance(interval_s, (int, float)) or not 0 < interval_s <= 60:
+            raise ValueError("interval_s must be above 0 and at most 60 seconds")
+        self.interval_s, self.capacity = float(interval_s), window
+        self.read, self.clock, self.wall = read or read_cpu_memory, clock, wall
+        self.euid = euid or getattr(os, "geteuid", lambda: -1)
+        self.samples = deque(maxlen=window)         # (wall time, cpu %, memory %, seconds covered)
+        self.previous = None                        # (total jiffies, idle jiffies, clock)
+        self.state, self.error = "starting", ""
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.run, daemon=True, name="linxai-resources")
+
+    def sample(self):
+        """Take one reading. True when it added a sample; the first reading is only the baseline."""
+        try:
+            total, idle, mem_total, mem_available = self.read()
+            now = self.clock()
+            if min(total, idle, mem_available) < 0 or mem_total <= 0:
+                raise ValueError("implausible reading")
+        except Exception as exc:
+            with self.lock:
+                self.previous, self.state, self.error = None, "failed", type(exc).__name__
+            return False
+        with self.lock:
+            previous, self.previous = self.previous, (total, idle, now)
+            self.state, self.error = "sampling", ""
+            if previous is None or total <= previous[0]:
+                return False                        # nothing to compare with, or no CPU time has passed
+            busy = 1 - (idle - previous[1]) / (total - previous[0])
+            self.samples.append((self.wall(), round(100.0 * min(max(busy, 0.0), 1.0), 1),
+                                 round(100.0 * min(max(1 - mem_available / mem_total, 0.0), 1.0), 1),
+                                 max(now - previous[2], 0.0)))
+            return True
+
+    def run(self):
+        if self.euid() == 0:
+            with self.lock:
+                self.state = "refused_root"         # monitoring belongs to the unprivileged agent
+            return
+        due = self.clock()
+        while not self.stop.is_set():
+            self.sample()
+            due += self.interval_s
+            delay = due - self.clock()
+            if delay < -self.interval_s:            # far behind (suspend, stopped process): do not burst
+                due, delay = self.clock(), 0.0
+            if self.stop.wait(max(delay, 0.0)):
+                break
+
+    def status(self, last=60):
+        """Bounded, JSON-ready summary of the newest `last` samples (at most the whole window)."""
+        if type(last) is not int or last < 1:
+            raise ValueError("last must be a positive integer")
+        with self.lock:
+            rows = list(self.samples)[-last:]
+            state, error = self.state, self.error
+        def summary(index):
+            values = [row[index] for row in rows]
+            return {"mean": round(sum(values) / len(values), 1), "min": min(values), "max": max(values)} if values else None
+        out = {"state": state, "interval_s": self.interval_s, "capacity": self.capacity, "samples": len(rows),
+               "span_s": round(sum(row[3] for row in rows), 1),
+               "gaps": sum(row[3] > 2 * self.interval_s for row in rows),
+               "latest": {"time": rows[-1][0], "cpu_percent": rows[-1][1], "memory_percent": rows[-1][2]} if rows else None,
+               "cpu_percent": summary(1), "memory_percent": summary(2),
+               "series": [[row[0], row[1], row[2]] for row in rows]}
+        if error:
+            out["error"] = error
+        return out
 
 
 class LinuxSystemAdapter:

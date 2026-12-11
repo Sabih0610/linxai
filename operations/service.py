@@ -3,6 +3,7 @@ from dataclasses import asdict, dataclass
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import threading
 import time
@@ -31,6 +32,42 @@ class Observation:
     ok: bool
     reason: str
     evidence: str = ""
+    # Raw failure text for the audit record only (for example a worker traceback); the owner
+    # is shown `reason`, which adapters keep to one plain sentence.
+    detail: str = ""
+
+
+def error_block(text):
+    """The final error of a Python traceback, class name included; other text unchanged."""
+    text = text if isinstance(text, str) else ""
+    marker = "Traceback (most recent call last)"
+    if marker not in text:
+        return text
+    lines = text[text.rindex(marker):].splitlines()[1:]
+    # Frames, source lines and carets are indented; the error starts at the first line that is not.
+    start = next((i for i, line in enumerate(lines) if line[:1].strip()), len(lines))
+    return "\n".join(lines[start:])
+
+
+def plain_cause(text, limit=200):
+    """One bounded line of printable text for the owner from a failure text.
+
+    Audit 11 Dec 2026 (H-3 / RC-10): the first 200 characters of a worker traceback were shown
+    ("...did not pass completely: Traceback (most recent..."), which cut the error itself off.
+    A traceback is reduced to its final error; a class name in front of a worded message is
+    dropped. Everything is flattened to printable characters on one line because the text can
+    come from a remote device, a command or a file name. The full text belongs in the audit
+    record, never here, and this text is display only: nothing decides on it.
+    """
+    block = error_block(text)
+    if block != text:
+        name, _, message = block.partition(":")
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", name) and " " in message.strip():
+            block = message
+    text = " ".join("".join(c if c.isprintable() else " " for c in block).split())
+    if len(text) > limit:
+        text = text[:limit - 3].rstrip() + "..."
+    return text or "no error text was reported"
 
 
 @dataclass(frozen=True)
@@ -87,6 +124,11 @@ class OperationResult:
     recovery: str = "unsupported"
     audit_complete: bool = True
     restoration: dict | None = None
+    # Requirement 25 (audit 11 Dec 2026, RB-07). New keys are appended; none is renamed.
+    # returncode: exit status of the dispatched command; None when nothing ran or it is unknown.
+    # duration_s: wall-clock seconds the dispatched command took; None when nothing was dispatched.
+    returncode: int | None = None
+    duration_s: float | None = None
 
 
 @dataclass(frozen=True)
@@ -123,6 +165,9 @@ class OperationService:
     system, policy and audit are trusted server dependencies, never request fields.
     run() is the normal entry; prepare()/execute() permit reviewed delayed dispatch.
     """
+    # Measures the dispatched command only. Separate from `clock`, which decides deadlines.
+    timer = staticmethod(time.monotonic)
+
     def __init__(self, registry: ActionRegistry, system, policy: LocalPolicy, audit,
                  *, clock=time.monotonic, approval_ttl_s=30.0, validation_timeout_s=5.0):
         if not 0 < approval_ttl_s <= 60 or not 0 < validation_timeout_s <= 30:
@@ -140,11 +185,12 @@ class OperationService:
         except Exception as exc:
             raise _Stop("audit_failed", f"Required {phase} audit write failed: {exc}") from exc
 
-    def _finish(self, op_id, status, reason, digest="", execution=None, verified=False):
+    def _finish(self, op_id, status, reason, digest="", execution=None, verified=False, duration=None):
+        returncode = execution.returncode if execution and type(execution.returncode) is int else None
         result = OperationResult(op_id, status, reason, digest,
                                  execution.started if execution else False, verified,
                                  execution.stdout if execution else "", execution.stderr if execution else "",
-                                 audit_complete=status != "audit_failed")
+                                 audit_complete=status != "audit_failed", returncode=returncode, duration_s=duration)
         if verified and execution and getattr(self, "_current_prepared", None) and self._current_prepared.contract.recovery_supported:
             try:
                 from dataclasses import replace
@@ -163,11 +209,11 @@ class OperationService:
                 result = replace(result, recovery="requires_review")
         try:
             self._emit(op_id, "result", status, digest, reason=reason, executed=result.executed,
-                       verified=verified, recovery=result.recovery)
+                       verified=verified, recovery=result.recovery, returncode=returncode, duration_s=duration)
         except Exception as exc:
             return OperationResult(op_id, "audit_failed", f"{status}: {reason}; result audit failed: {exc}",
                                    digest, result.executed, verified, result.stdout, result.stderr,
-                                   audit_complete=False)
+                                   audit_complete=False, returncode=returncode, duration_s=duration)
         return result
 
     def _identity(self):
@@ -182,7 +228,11 @@ class OperationService:
     def _authorize(self, identity, prepared):
         # This gate is unconditional, even if a custom policy mistakenly allows admin.
         if prepared.contract.privilege is Privilege.AUTHENTICATED_ADMIN:
-            raise _Stop("authentication_authorization_required", "Trusted privilege broker is unavailable; administrative actions cannot execute")
+            # Audit 11 Dec 2026 (H-10): this said "Trusted privilege broker is unavailable" while the
+            # broker was ready. The broker is never asked on this path; say that instead.
+            raise _Stop("authentication_authorization_required",
+                        "This direct typed request does not use the privilege broker, so administrative actions "
+                        "cannot run here; use linxai --ask and confirm the preview")
         if self.policy.allows(identity, prepared.contract.identifier) is not True:
             raise _Stop("authorization_denied", "Account/action is not allowed by the independent operation policy")
 
@@ -211,18 +261,24 @@ class OperationService:
                 observed = Observation(operation.operation_id, required, False, f"Observation failed: {exc}")
             valid = (isinstance(observed, Observation) and observed.operation_id == operation.operation_id
                      and observed.requirement == required and type(observed.ok) is bool
-                     and isinstance(observed.reason, str) and isinstance(observed.evidence, str))
+                     and isinstance(observed.reason, str) and isinstance(observed.evidence, str)
+                     and isinstance(observed.detail, str))
             passed = valid and observed.ok and self.clock() < deadline
+            # The audit record keeps the adapter's full reason and, when given, its raw detail.
+            extra = {"detail": observed.detail[:4096]} if valid and observed.detail else {}
             self._emit(operation.operation_id, phase, "passed" if passed else "failed", digest,
                        requirement=required.identifier,
                        reason=observed.reason if valid else "Missing, malformed or uncorrelated observation",
-                       evidence_sha256=hashlib.sha256(observed.evidence.encode()).hexdigest() if valid else "")
+                       evidence_sha256=hashlib.sha256(observed.evidence.encode()).hexdigest() if valid else "",
+                       **extra)
             if not passed:
                 # SQA 7 Dec 2026: health showed only "did not pass completely" while the audit held
                 # the cause ("Command deadline exceeded"). The owner now sees the cause too.
+                # Audit 11 Dec 2026 (H-3): the cause comes first, as one plain line, because the
+                # health view shows 80 characters and the old prefix used 57 of them.
                 cause = ("Missing, malformed or uncorrelated observation" if not valid else
                          observed.reason if not observed.ok else "observation arrived after the deadline")
-                raise _Stop(f"{phase}_failed", f"Required {required.identifier} did not pass completely: {cause[:200]}")
+                raise _Stop(f"{phase}_failed", f"{plain_cause(cause)} (failed check: {required.identifier})")
             observations.append(observed)
         return tuple(observations)
 
@@ -276,7 +332,7 @@ class OperationService:
             return self._finish(op_id, "preparation_failed", str(exc), digest)
 
     def execute(self, approval: Approval) -> OperationResult:
-        execution = None
+        execution = duration = None
         # Only server-issued tokens are recognized. Always use the server ID for audit.
         with self._lock:
             pending = (self._pending.pop(approval.token, None)
@@ -307,12 +363,15 @@ class OperationService:
             self._emit(op_id, "execution", "starting", digest, argv=list(operation.prepared.argv[:3]))
             if self.clock() >= pending.expires:
                 raise _Stop("approval_expired", "Approval expired before dispatch; revalidation is required")
+            began = self.timer()
             try:
                 returned = self.system.execute(op_id, operation.prepared, identity)
             except Exception as exc:
+                duration = round(self.timer() - began, 3)
                 execution = Execution(op_id, operation.prepared.argv, None, started=None,
                                       error=f"Execution adapter failed; side effects are unconfirmed: {exc}")
                 raise _Stop("execution_failed", execution.error) from exc
+            duration = round(self.timer() - began, 3)
             if (not isinstance(returned, Execution) or returned.operation_id != op_id
                     or returned.argv != operation.prepared.argv
                     or type(returned.started) is not bool
@@ -321,15 +380,19 @@ class OperationService:
                 raise _Stop("execution_failed", "Adapter returned an uncorrelated execution result")
             execution = returned
             self._emit(op_id, "execution", "completed", digest, returncode=execution.returncode,
-                       started=execution.started, error=execution.error)
+                       started=execution.started, error=execution.error, duration_s=duration)
             if not execution.started or execution.error or type(execution.returncode) is not int or execution.returncode != 0:
-                raise _Stop("execution_failed", execution.error or f"Command exited {execution.returncode}")
+                reason = execution.error or f"Command exited {execution.returncode}"
+                if not execution.error and execution.stderr.strip():
+                    # The command's own last error, as one line; all of stderr stays in the result.
+                    reason += ": " + plain_cause(execution.stderr, 160)
+                raise _Stop("execution_failed", reason)
             self._observations(operation, "verification", execution)
-            return self._finish(op_id, "succeeded", "All required postconditions verified", digest, execution, True)
+            return self._finish(op_id, "succeeded", "All required postconditions verified", digest, execution, True, duration)
         except _Stop as exc:
-            return self._finish(op_id, exc.status, exc.reason, digest, execution)
+            return self._finish(op_id, exc.status, exc.reason, digest, execution, duration=duration)
         except Exception as exc:
-            return self._finish(op_id, "operation_failed", str(exc), digest, execution)
+            return self._finish(op_id, "operation_failed", str(exc), digest, execution, duration=duration)
 
     def run(self, request: dict) -> OperationResult:
         prepared = self.prepare(request)

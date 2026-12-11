@@ -1,0 +1,47 @@
+# RESOURCES package notes (11 December 2026)
+
+Files changed: `operations/_resource_program.py`, `operations/system.py`, `operations/priority_policy.py`,
+`scripts/bench_resources.py`, `test_resources.py`, `test_priority_policy.py`; new `test_fix_resources.py` (34 tests).
+`operations/resource_contracts.py` is unchanged. Nothing outside the package was edited.
+Diff note: `operations/priority_policy.py` and `test_priority_policy.py` are untracked files, so
+`git diff <snapshot> -- path` shows them as deleted; compare with `git show refs/linxai-snapshots/pre-fix-20261211:<path>`.
+
+## Defects
+
+| ID | Status | Files and functions | Test that proves it | Still open |
+|---|---|---|---|---|
+| RB-05 | FIXED, tested (offline) | `priority_policy.py`: new `observer` dependency, default `operations.system.process_inventory` (in-process read-only /proc; no subprocess, no audit record); `_observe` no longer calls the audited runner; new `step()` records a repeating worker error once and its end once. `system.py`: `proc_facts`, `process_inventory`. | `test_fix_resources.LedgerVolumeTests`: real `OperationService` as runner, 360 ticks (one hour) write 1 record (`priority.config enabled`) instead of 5,761; a lowering writes `decided` + `lowered` + its operation trail once; default observer never calls the runner. Reproduced before the fix: 5,760 extra records in 360 ticks. | Not run on the VM. Health polling uses the same audited runner (CA-03, CLI-AUDIT). An actual lowering still writes a full operation trail (about 16 records), at most 16 processes held. |
+| RB-06 | FIXED, tested at logic level; UNVERIFIED on a real desktop | `_resource_program.py`: shared `PROC_FACTS` source with `cgroup_of`, `display_of`, `basic_class`, `classify(s, owner, cgroup, display)`, `classify_pid`, `inventory`; `forecast` recommendations use `classify_pid`. "background" now needs positive evidence: a managed `.service` cgroup leaf (not `dbus*`, not `user@`), or readable environment with no `DISPLAY`/`WAYLAND_DISPLAY` and no terminal. `app-*` slice or scope, `snap.*.scope`, `session.slice`, unknown or unreadable evidence give "interactive". | `ClassificationTests` (5), `InventoryTests` (4, including the worker program's `list` command run end to end against a fake /proc), `ThresholdTests.test_a_browser_tab_is_never_lowered`. Before: audit script `rb_tmp/classify.py` printed background for the Firefox tab, vlc, soffice.bin. | A GUI program run as a plain systemd user service outside an `app-` slice (for example an Emacs daemon) is still "background"; the owner's `exclude` list is the remedy. Reading `/proc/<pid>/environ` in the agent thread can block if the target holds its memory lock; it is read only for the reported rows that cgroup evidence does not settle. `observed` now counts every process seen in both samples. |
+| T-3 | FIXED, UNVERIFIED (Linux-only tests) | `test_resources.py`: `priority_targets(base)`; `NativeResourceTests` take targets from the child's real nice value; skip with a reason only when the runner is at nice 18 or 19 (or below 0); stale-identity test asserts "unchanged". Inventory test now asserts CPU and memory values. | `NicedRunnerTests.test_targets_follow_the_runner` (arithmetic and contract validity for every base). | Must be run niced on the VM. |
+| Req 46 | PARTLY: implemented and tested, not started | `system.py`: `ResourceSampler` (one reading a second, two small /proc reads, fixed deque window default 300, `status()`, own daemon thread object, `run` refuses euid 0), `read_cpu_memory`. `bench_resources.py`: `monitoring_cost()` reports sampler and inventory CPU cost. | `SamplerTests` (7): values, fixed window, gap counting, reader failure and recovery, real reader on fake /proc, thread start/stop, root refusal. | Nothing starts it: needs `operations/agent.py` (below) and a view. Cost not measured on Linux. |
+| Req 48 | FIXED, tested | `priority_policy.py` `DEFAULTS["system_cpu_high_percent"]` 85 -> 80. | `ThresholdTests` (79 % sustained: nothing; 82 %: lowered; owner value 90 still honoured). | Comparison is `>=` 80, the requirement says "exceeds". Automatic policy never run on the VM. |
+| Req 49 | Checked; two loss paths FIXED, tested. No unattended restore added | `priority_policy.py`: restart reload reads up to 1,000 rows (was 200: an open record older than 200 finished ones was silently dropped) and loads every open record (was cut at 16); `_persist` + `unsaved` keep a record whose save failed (busy database) and save it again each tick, one bounded attempt; `status()["unsaved_records"]`. | `RestoreQueueTests` (7). `test_old_open_record_is_found_after_many_newer_closed_ones` failed before the fix for that reason. | A `review_required` record has no queued restoration (manual `process.priority.restore`). |
+
+### Requirement 49 behaviour, plainly
+The policy never restores a priority itself. When load has stayed low for the window (or the policy is disabled) it queues one restoration per lowered process, shows it under `pending_restorations`, and waits; the owner previews and confirms it and the OS asks for administrator authorization. The queue is the stored record keyed by `pid:start_ticks`: one entry per process, survives restart, cannot be duplicated. Confirming twice applies once (the second fails the `nice_direction` check and the worker's own "lower nice value" check). If pressure returns first, the pending entry is withdrawn and reappears when load drops again.
+
+## Verify on the VM after the soak
+1. `.venv/bin/python -B -m unittest test_resources test_fix_resources test_priority_policy -v` : OK, `NativeResourceTests` 5 run.
+2. `nice -n 19 .venv/bin/python -B -m unittest test_resources -v` : OK, exactly one skip in `NativeResourceTests` ("runner is at nice 19"). `nice -n 5 ...` : OK, no skip there.
+3. `.venv/bin/python -B -c "from operations.system import process_inventory as f; v=f(50); print(v['cpu_percent'], v['memory'], [(r['comm'], r['class']) for r in v['processes']])"` : plausible figures; in a desktop session Firefox content processes, vlc, soffice.bin show `interactive`; compare with `cat /proc/<pid>/cgroup`. Also `linxai --ask "show top processes"` (typed worker under `/usr/bin/python3 -I`) still succeeds and verifies.
+4. Sampler: `.venv/bin/python -B -c "from operations.system import ResourceSampler as R; import time; s=R(); s.thread.start(); time.sleep(10.5); s.stop.set(); s.thread.join(2); t=s.status(); print(t['state'], t['samples'], t['gaps'], t['latest'])"` : `sampling 10 0 {...}`.
+5. Cost (CPU-heavy script, only after the soak): `.venv/bin/python -B scripts/bench_resources.py --out /tmp/bench.json` ; first line `monitoring_overhead`: expect `sampler_percent_of_one_cpu_at_one_second` far below 0.1.
+6. RB-05 live: write `{"schema": 1, "enabled": true}` to `~/.linxai/priority_policy.json` (mode 0600), restart the agent, wait 10 minutes idle: `grep -c '"module": "priority"' ~/.linxai/operations.jsonl` grows by 1 (`priority.config enabled`), and no `process.list` operations appear. Then remove the file.
+
+## Needed from other owners
+- `scripts/test.py` (lead): register `test_fix_resources` in the offline group.
+- `operations/agent.py` (CLI-AUDIT), requirement 46. No change is needed for RB-05.
+  - `Agent.__init__`, after `self.priority = ...`: `from .system import ResourceSampler` ; `self.resources = ResourceSampler()`.
+  - method table (the dict near line 162): add `"resources": set()`; dispatch: `if method == "resources": return self.resources.status()`.
+  - `serve()`: `agent.resources.thread.start()` after `agent.priority.thread.start()`; in `finally`: `agent.resources.stop.set()`.
+- `ui/` (UI): show `resources` (latest CPU and memory percent, mean and max of the last minute); show `unsaved_records` of the priority status when not zero.
+- `deployment/` (PACKAGING): the agent user unit must not use `ProcSubset=pid` or a `ProtectProc=` value that hides `/proc/stat`, `/proc/meminfo` or the owner's own processes.
+
+## Documentation to update
+- `docs/PRIORITY_POLICY.md`: default `system_cpu_high_percent` is 80 (line 25); observation is an in-process read-only /proc inventory (the `process.list` worker's own source), not the typed action, and writes no audit record (lines 53-57, 73); audit section: worker errors are recorded when they start and when they end, plus `recovered`; add the restoration paragraph above; status has `unsaved_records`.
+- `docs/REQUIREMENTS_TRACEABILITY.md` row 46: one-second sampler `operations/system.py:ResourceSampler` exists and is tested offline, not yet started by the agent. Row 47: classification is by uid, kernel parent, terminal, a 12-name list, systemd cgroup and graphical-display environment; background needs positive evidence; tested offline, not yet on a desktop. Row 48: threshold 80 %; observation not audited. Row 49: add the plain behaviour statement.
+- `docs/VERIFICATION.md`: add the VM commands above as pending.
+
+## Last test commands
+- `python.exe -B -m unittest test_fix_resources test_priority_policy test_resources test_remote_health test_action_registry` : `Ran 124 tests ... OK (skipped=7)`.
+- `python.exe -B scripts/test.py offline` (run twice, the limit): `SUMMARY group=offline run=430 skipped=27 failures=4 errors=6` on the first run; the second listed 4 failures and 3 errors. All in other packages' modules mid-edit (`test_safety_regressions`, `test_local_http`, `test_firewall`, `test_stability` model test); none in mine. `test_fix_resources` is not in the group yet.

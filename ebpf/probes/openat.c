@@ -1,5 +1,8 @@
 /* ebpf/probes/openat.c */
 
+/* Built with -DLINXAI_BASELINE this file is the probe as verified on the lab VM on 8 Dec 2026;
+ * ebpf/daemon.py falls back to that build when the current one does not load. Everything
+ * added on 11 Dec 2026 is inside the conditionals. */
 #include <uapi/linux/ptrace.h>
 #include <linux/sched.h>
 
@@ -11,6 +14,9 @@ struct openat_event_t {
     char comm[16];
     char filename[128];
     int  flags;
+#ifndef LINXAI_BASELINE
+    int  dfd;       /* directory descriptor of openat/openat2; -100 (AT_FDCWD) for open. Fills the struct padding. */
+#endif
 };
 
 #define FILENAME_LEN 128
@@ -109,6 +115,15 @@ static __always_inline int should_skip_path(char *path) {
     char locale[] = "/locale";
 
     if (starts_with_bytes(path, proc, 5)) {
+#ifndef LINXAI_BASELINE
+        /* CS-01: /proc/<pid>/root/... and /proc/<pid>/cwd/... name ordinary files; user space
+         * resolves them. Everything else under /proc stays out, as before. */
+        char via_root[] = "/root/";
+        char via_cwd[] = "/cwd/";
+        if (contains_bytes(path, via_root, 6) || contains_bytes(path, via_cwd, 5)) {
+            return 0;
+        }
+#endif
         return 1;
     }
     if (starts_with_bytes(path, sys, 4)) {
@@ -135,6 +150,7 @@ static __always_inline int should_skip_path(char *path) {
     return 0;
 }
 
+#ifdef LINXAI_BASELINE
 TRACEPOINT_PROBE(syscalls, sys_enter_openat) {
     struct openat_event_t event = {};
     event.monotonic_ns = bpf_ktime_get_ns();
@@ -160,3 +176,46 @@ TRACEPOINT_PROBE(syscalls, sys_enter_openat) {
     if (openat_events.ringbuf_output(&event, sizeof(event), BPF_RB_NO_WAKEUP) != 0) openat_drop();
     return 0;
 }
+#else
+/* One body for the three ways to open by name (CS-03): openat, the older open, and openat2. */
+static __always_inline int open_emit(const char *filename, int flags, int dfd) {
+    struct openat_event_t event = {};
+    event.monotonic_ns = bpf_ktime_get_ns();
+    struct task_struct *leader = ((struct task_struct *)bpf_get_current_task())->group_leader;
+    event.start_ns = leader->start_boottime;   /* the clock of /proc/<pid>/stat (CS-02) */
+
+    event.pid   = bpf_get_current_pid_tgid() >> 32;
+    event.uid   = bpf_get_current_uid_gid() & 0xFFFFFFFF;
+    event.flags = flags;
+    event.dfd   = dfd;
+
+    bpf_get_current_comm(&event.comm, sizeof(event.comm));
+    bpf_probe_read_user_str(&event.filename, sizeof(event.filename), filename);
+
+    if (is_sensitive_path(event.filename)) {
+        if (openat_events.ringbuf_output(&event, sizeof(event), BPF_RB_NO_WAKEUP) != 0) openat_drop();
+        return 0;
+    }
+
+    if (should_skip_path(event.filename)) {
+        return 0;
+    }
+
+    if (openat_events.ringbuf_output(&event, sizeof(event), BPF_RB_NO_WAKEUP) != 0) openat_drop();
+    return 0;
+}
+
+TRACEPOINT_PROBE(syscalls, sys_enter_openat) {
+    return open_emit(args->filename, args->flags, args->dfd);
+}
+
+TRACEPOINT_PROBE(syscalls, sys_enter_open) {
+    return open_emit(args->filename, args->flags, -100);
+}
+
+TRACEPOINT_PROBE(syscalls, sys_enter_openat2) {
+    u64 how_flags = 0;                       /* struct open_how begins with u64 flags */
+    bpf_probe_read_user(&how_flags, sizeof(how_flags), args->how);
+    return open_emit(args->filename, (int)how_flags, args->dfd);
+}
+#endif

@@ -31,12 +31,18 @@ dev = ["uv==0.13.3"]
 # All current tests use Python's pinned-runtime standard-library unittest.
 test = []
 
-[tool.setuptools]
-py-modules = ["main"]
-
+# The legacy terminal (main.py) and cie/, logger/, resources/, system/ stay in the repository and
+# are not packaged. Supported code still imports three modules of executor/ and vps/
+# (ai.fast_path, security.face_capture, operations.workflows), so those two stay packages here
+# and the application is built from a copy that holds only the files named under
+# [tool.linxai.wheel.only] (scripts/setup_dev.py and scripts/package_candidate.py).
 [tool.setuptools.packages.find]
-include = ["ai*", "cie*", "discovery*", "ebpf*", "executor*", "logger*", "operations*", "security*", "voice*", "resources*", "system*", "ui*", "vps*"]
+include = ["ai*", "discovery*", "ebpf*", "executor", "operations*", "security*", "voice*", "ui*", "vps"]
 namespaces = true
+
+[tool.linxai.wheel.only]
+executor = ["__init__.py", "command_builder.py", "face_auth.py"]
+vps = ["__init__.py", "server_types.py"]
 
 [tool.setuptools.package-data]
 ebpf = ["probes/*.c"]

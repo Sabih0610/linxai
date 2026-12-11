@@ -23,6 +23,10 @@ from .events import KINDS, validate
 LAYER_LIMIT = 10000          # rows retained per layer (Store retention bound)
 MAX_KEYS = 500               # distinct behaviour keys per (uid, kind)
 MAX_ACCOUNTS = 64
+# The three bounds above allow far more than one stored record can hold (operations.store keeps
+# a record under 196,608 bytes). Past that the write was refused on every cycle and training
+# stopped without anyone being told (audit CS-15). The model is now trimmed to MODEL_BYTES.
+MODEL_BYTES = 180000
 READY_EVENTS = 200           # per (uid, kind) before the baseline scores anything
 ANOMALY_BITS = 6.0           # novelty alert when P(unseen key) < 1/64
 MODEL_ID = "gold:baseline"
@@ -46,6 +50,32 @@ def feature_key(event):
 def empty_model():
     return {"schema": 1, "id": MODEL_ID, "version": 0, "trained_events": 0, "window": [None, None],
             "counts": {}, "eligibility": "kernel identity, not simulated, not deterministic-incident evidence"}
+
+
+def _size(value):
+    return len(json.dumps(value, allow_nan=False, separators=(",", ":")).encode())
+
+
+def fit(model, limit=MODEL_BYTES):
+    """Drop the rarest keys (lowest count first, then by name) until the model fits one record.
+
+    Returns how many keys were dropped. Frequent behaviour, which is what scoring relies on,
+    is kept; a dropped key that comes back is simply learned again."""
+    size = _size(model)
+    if size <= limit:
+        return 0
+    counts = model["counts"]
+    entries = sorted((count, uid, kind, key) for uid, kinds in counts.items()
+                     for kind, bucket in kinds.items() for key, count in bucket.items())
+    index = 0
+    while size > limit and index < len(entries):
+        while size > limit and index < len(entries):
+            count, uid, kind, key = entries[index]
+            index += 1
+            del counts[uid][kind][key]
+            size -= len(json.dumps(key).encode()) + len(str(count)) + 1     # at least this much is freed
+        size = _size(model)
+    return index
 
 
 def score(event, model):
@@ -106,7 +136,9 @@ class Lake:
                           "process": str(event.get("process", ""))[:64], "source": event.get("source"),
                           "identity_quality": event.get("identity_quality"),
                           "hour": int(raw.get("received_ns", 0) // 3_600_000_000_000) if isinstance(raw.get("received_ns"), int) else None,
-                          "incident": event_id in incident_events}
+                          # Also evidence of an incident the monitor counted but did not store
+                          # separately during a flood (security.monitor, status["suppressed"]).
+                          "incident": event_id in incident_events or bool(raw.get("suppressed_rule"))}
                 silver["eligible"] = (silver["source"] == "kernel" and silver["identity_quality"] == "kernel_start_identity"
                                       and not silver["incident"])
             except (KeyError, ValueError, TypeError) as exc:
@@ -126,8 +158,13 @@ class Lake:
         if stats["trained"]:
             model.update(version=model["version"] + 1, trained_events=model["trained_events"] + stats["trained"],
                          window=[model["window"][0] or now, now], updated=now)
+        trimmed = fit(model)
+        if trimmed:
+            model["trimmed_keys"] = model.get("trimmed_keys", 0) + trimmed
         status = {"updated": now, "last_cycle": stats, "model_version": model["version"],
                   "trained_events": model["trained_events"],
+                  # full: this cycle had to drop rare keys to stay inside one record.
+                  "full": bool(trimmed), "trimmed_keys": model.get("trimmed_keys", 0), "model_bytes": _size(model),
                   "ready": sorted(f"{uid}:{kind}" for uid, kinds in counts.items() for kind, b in kinds.items()
                                   if sum(b.values()) >= READY_EVENTS)}
         writes += [("gold", MODEL_ID, model, True, 10), ("gold", "status", status, True, 10)]

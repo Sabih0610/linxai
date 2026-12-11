@@ -44,6 +44,26 @@ def standard(record, module):
     return out
 
 
+class MemoryTrail:
+    """In-memory audit sink for the read-only observations of the opt-in background workers
+    (health polls, the priority policy's process list). Audit 11 Dec 2026 (CA-03, RB-05): each
+    such read wrote about 18 phase records, so the 32 MiB ledger turned over in about a day and
+    pushed the owner's own records out. The worker keeps the trail here and decides what
+    reaches the ledger: state changes, a failing check's trail, a periodic summary. Bounded;
+    never used for an action that changes anything."""
+    LIMIT = 256
+
+    def __init__(self):
+        self.records = []
+
+    def append(self, record):
+        if not isinstance(record, dict):
+            raise TypeError("Audit record must be an object")
+        if len(self.records) >= self.LIMIT:
+            del self.records[0]
+        self.records.append(json.loads(json.dumps(record, allow_nan=False)))
+
+
 class JsonlAudit:
     MAX_BYTES = 8 * 1024 * 1024
     GENERATIONS = 3
@@ -100,16 +120,11 @@ class JsonlAudit:
                     for index in range(self.GENERATIONS, 0, -1):
                         if paths[index - 1].exists():
                             paths[index - 1].replace(paths[index])
-                fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                # Opened for reading too, only so the writer can see whether the last write was torn.
+                fd = os.open(self.path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
                 try:
                     self._safe_file(os.fstat(fd), uid)
-                    view = memoryview(line)
-                    while view:
-                        written = os.write(fd, view)
-                        if written <= 0:
-                            raise OSError("Incomplete audit write")
-                        view = view[written:]
-                    os.fsync(fd)
+                    self._write(fd, line)
                 finally:
                     os.close(fd)
                 # Appending changes file contents, not directory entries. Always fsync
@@ -118,6 +133,28 @@ class JsonlAudit:
                     self._sync_parent(parent)
             finally:
                 os.close(lock)
+
+    @staticmethod
+    def _torn(fd):
+        """True when the ledger does not end with a newline: a crash cut the last write short."""
+        size = os.fstat(fd).st_size
+        if size == 0:
+            return False
+        os.lseek(fd, size - 1, os.SEEK_SET)
+        return os.read(fd, 1) != b"\n"
+
+    @classmethod
+    def _write(cls, fd, line):
+        """Append one complete record to an O_APPEND descriptor and make it durable. After a
+        torn line the record starts on a new line; without that it was glued to the fragment
+        and readers dropped both (audit 11 Dec 2026, CA-17)."""
+        view = memoryview(b"\n" + line if cls._torn(fd) else line)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise OSError("Incomplete audit write")
+            view = view[written:]
+        os.fsync(fd)
 
     @staticmethod
     def _sync_parent(parent):

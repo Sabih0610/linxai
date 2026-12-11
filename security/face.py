@@ -80,6 +80,8 @@ class FaceAuthority:
     def authenticate(self,uid,operation_id,digest,nonce,label):
         if uid!=self.config['owner_uid'] or not re.fullmatch('[0-9a-f]{64}',digest):raise PermissionError('Wrong account or operation digest')
         ipc.request_id(operation_id);ipc.request_id(nonce)
+        # The label is what the owner reads while turning their head: one printable line.
+        if not isinstance(label,str) or not label or not label.isprintable():raise ValueError('Printable approval label required')
         profile=self.profile()
         if not self.config['primary_enabled'] or not self.qualified(profile):return {'authorized':False,'reason':'password_required; face not natively qualified'}
         with self.state_lock:
@@ -115,12 +117,43 @@ class FaceClient:
         if value.get('status')!='ok':raise PermissionError('Face mechanism refused; password required')
         return value['result']
     def authorize(self,peer,operation):
+        from operations.broker import approval_target
         from operations.service import fingerprint
         nonce=str(uuid4());digest=fingerprint(operation)
-        proof=self.call('authenticate',actor_uid=peer.uid,operation_id=operation.operation_id,digest=digest,nonce=nonce,label=operation.prepared.contract.identifier)
+        # Same words as the OS password prompt: the action and its exact target, not the action alone.
+        label=f'{operation.prepared.contract.identifier} on {approval_target(operation.prepared,peer.uid)}'
+        proof=self.call('authenticate',actor_uid=peer.uid,operation_id=operation.operation_id,digest=digest,nonce=nonce,label=label)
         return (proof.get('authorized') is True and proof.get('origin')=='actual_camera' and proof.get('uid')==peer.uid
                 and proof.get('operation_id')==operation.operation_id and proof.get('digest')==digest and proof.get('nonce')==nonce
                 and type(proof.get('expires_ns')) is int and time.monotonic_ns()<proof['expires_ns']<=time.monotonic_ns()+3_000_000_000)
+
+
+def local_active_session(peer,runner,operation_id,cgroup=None):
+    """True only when the peer is in an active, local login session of its own account.
+
+    The OS password prompt has this rule (the polkit actions are allow_active only); the face
+    path had none, so a request from an SSH session could start a camera challenge. The session
+    is read from the kernel's cgroup path, as sd_pid_get_session reads it. A process of the
+    account's own user manager (a user unit such as the agent) has no session and is judged by
+    the account's display session, as polkit judges it. Anything unreadable, unexpected or
+    failed is False, and the caller then uses the password path."""
+    try:
+        text=Path(f'/proc/{int(peer.pid)}/cgroup').read_text() if cgroup is None else cgroup
+        paths=dict(line.split(':',2)[1:] for line in text.splitlines() if line.count(':')>=2)
+        uid=int(peer.uid)
+        place=re.fullmatch(rf'/user\.slice/user-{uid}\.slice/(?:session-([A-Za-z0-9]{{1,32}})\.scope|user@{uid}\.service)(?:/.*)?',
+                           paths.get('name=systemd',paths.get('','')))
+        if not place:return False
+        runner._trusted_executable('/usr/bin/loginctl')
+        def show(*query):
+            result=runner._run(operation_id,('/usr/bin/loginctl',*query),b'',3)
+            if result.error or result.returncode!=0:raise RuntimeError('Login session query failed')
+            return dict(line.split('=',1) for line in result.stdout.splitlines() if '=' in line)
+        session=place.group(1) or show('show-user',str(uid),'--property=Display').get('Display','')
+        if not re.fullmatch('[A-Za-z0-9]{1,32}',session):return False
+        return show('show-session',session,'--property=Active','--property=Remote','--property=State','--property=User',
+                    '--property=Class')=={'Active':'yes','Remote':'no','State':'active','User':str(uid),'Class':'user'}
+    except Exception:return False
 
 
 def handle(authority,uid,request,audit):
@@ -141,8 +174,26 @@ def handle(authority,uid,request,audit):
     return value
 
 
+def serve(conn,authority,audit,refusals):
+    """One accepted connection. A refused peer or request leaves a bounded root audit line."""
+    stage,seen='peer',None
+    with conn:
+        try:
+            conn.settimeout(3);seen=ipc.credentials(conn);uid=seen[1]
+            if uid not in {0,authority.config['owner_uid']}:raise PermissionError('Wrong face peer')
+            stage='request'
+            value=handle(authority,uid,ipc.receive(conn,timeout=3),audit)
+            stage='reply'
+            ipc.send(conn,{'status':'ok','result':value})
+        except Exception as exc:
+            refusals.record(stage,type(exc).__name__,seen)
+            try:ipc.send(conn,{'status':'error','reason':type(exc).__name__})
+            except Exception:pass
+
+
 def main():
     from broker_entry import verify_bundle
+    from operations.broker import Refusals
     verify_bundle(Path(__file__).absolute().parent.parent)
     path=Path('/etc/linxai/face.json');system=SupervisedLinuxAdapter();system._directories(path.parent,0)
     info=path.lstat()
@@ -150,6 +201,7 @@ def main():
     config=json.loads(path.read_text());store=Store('/var/lib/linxai-face/state.sqlite',uid=0)
     authority=FaceAuthority(config,store,CameraProcess(config['owner_uid'],config['camera_index']))
     audit=RootAudit('/var/lib/linxai-face/audit.jsonl',module='face');slots=threading.BoundedSemaphore(4)
+    refusals=Refusals(audit)
     socket_path=Path('/run/linxai-face/control.sock');system._directories(socket_path.parent,0)
     import fcntl
     lock=os.open(socket_path.parent/'face.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600);fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -157,22 +209,14 @@ def main():
         info=socket_path.lstat()
         if not stat.S_ISSOCK(info.st_mode) or info.st_uid!=0:raise PermissionError('Unknown face socket')
         socket_path.unlink()
-    def serve(conn):
-        with conn:
-            try:
-                conn.settimeout(3);uid=ipc.credentials(conn)[1]
-                if uid not in {0,config['owner_uid']}:raise PermissionError('Wrong face peer')
-                value=handle(authority,uid,ipc.receive(conn,timeout=3),audit)
-                ipc.send(conn,{'status':'ok','result':value})
-            except Exception as exc:
-                try:ipc.send(conn,{'status':'error','reason':type(exc).__name__})
-                except Exception:pass
-            finally:slots.release()
+    def serve_one(conn):
+        try:serve(conn,authority,audit,refusals)
+        finally:slots.release()
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as server:
         server.bind(str(socket_path));socket_path.chmod(0o666);server.listen(8)
         try:
             while True:
                 conn,_=server.accept()
-                if slots.acquire(blocking=False):threading.Thread(target=serve,args=(conn,),daemon=True).start()
+                if slots.acquire(blocking=False):threading.Thread(target=serve_one,args=(conn,),daemon=True).start()
                 else:conn.close()
         finally:socket_path.unlink(missing_ok=True);os.close(lock)

@@ -42,7 +42,10 @@ def capture_stopped(thread, stop):
     failure and never restarted a sensor whose probes had stopped."""
     return not stop.is_set() and not thread.is_alive()
 STALE_AFTER = 3.0       # seconds without a capture-loop iteration
-LOSS_WINDOW = 10.0      # seconds a capture loss keeps health degraded
+LOSS_WINDOW = 10.0      # seconds a capture loss keeps the sensor's own health degraded; the monitor
+                        # keeps the loss visible for much longer (security.monitor.LOSS_HOLD_S)
+CLIENT_DEADLINE = 2.0   # seconds one client has for its whole request
+CLIENT_LIMITS = {"root": 8, "owner": 16}     # concurrent connections per kind of peer
 
 
 class Buffer:
@@ -51,11 +54,12 @@ class Buffer:
         self.events, self.lock = deque(maxlen=capacity), threading.RLock()
         self.epoch, self.sequence = str(uuid4()), 0
         self.last_loss = None
+        self.delivered = 0      # highest sequence a reader of this epoch has been given
         # status["state"] is the capture lifecycle (starting/ready/unavailable);
         # poll() derives the reported health from it plus staleness and recent loss.
         self.status = {"state": "starting", "kernel_lost": 0, "queue_dropped": 0, "buffer_evicted": 0,
-                       "invalid": 0, "filtered": 0, "store_errors": 0, "hooks": [], "source": source,
-                       "last_poll": None}
+                       "invalid": 0, "filtered": 0, "store_errors": 0, "clients_dropped": 0, "hooks": [],
+                       "source": source, "last_poll": None}
 
     def loss(self, counter, amount=1):
         """Count a capture loss (kernel/queue/invalid/storage) and mark it recent."""
@@ -65,6 +69,10 @@ class Buffer:
 
     def filtered(self, amount=1):
         with self.lock: self.status["filtered"] += int(amount)
+
+    def count(self, counter, amount=1):
+        """Count something that is not a capture loss (for example a cut-off idle client)."""
+        with self.lock: self.status[counter] += int(amount)
 
     def publish(self, record):
         """Normalize and publish one record; raises on invalid input (counted)."""
@@ -101,11 +109,16 @@ class Buffer:
                 # the events so detection continues, and health reports the loss.
                 self.loss("store_errors")
         with self.lock:
+            unread = 0
             for event in events:
-                if len(self.events) == self.events.maxlen: self.status["buffer_evicted"] += 1
+                # The ring is full from then on, so every append evicts. It is a loss only when
+                # no reader was ever given the evicted event (audit CS-05: 952 unread events were
+                # evicted while the state stayed "ready", and a reader that kept up was counted too).
+                if len(self.events) == self.events.maxlen and self.events[0]["sequence"] > self.delivered: unread += 1
                 self.sequence += 1
                 event["sequence"] = self.sequence
                 self.events.append(event)
+            if unread: self.loss("buffer_evicted", unread)
 
     def health(self):
         with self.lock:
@@ -126,6 +139,10 @@ class Buffer:
             oldest = self.events[0]["sequence"] if self.events else self.sequence + 1
             gap = max(0, oldest - cursor - 1)
             events = [dict(event) for event in self.events if event["sequence"] > cursor][:32]
+            # A reader following this epoch acknowledges what it holds and takes the next batch.
+            # A poll with a foreign or missing epoch (a health check, a first contact) is not
+            # counted, so a side reader cannot hide events the monitor has not seen.
+            if not reset: self.delivered = max(self.delivered, min(cursor, self.sequence), events[-1]["sequence"] if events else 0)
             return {"schema": 1, "epoch": self.epoch, "cursor": events[-1]["sequence"] if events else max(cursor, self.sequence),
                     "reset": reset, "gap": gap, "events": events, "health": self.health()}
 
@@ -147,6 +164,67 @@ class SensorClient:
             return ipc.receive(sock)
     def poll(self, cursor, epoch):
         return self.call("poll", cursor=cursor, epoch=epoch)
+
+
+class Connections:
+    """Serve each accepted connection on its own short-lived thread (audit CS-07).
+
+    The sensor and policy sockets used to serve one connection at a time, so a process of the
+    monitored account that connected and sent nothing held the socket for the whole read
+    deadline and the monitor's poll queued behind it. Connections are bounded per kind of peer
+    (root has its own slots, so owner connections can never use them up). When a kind is full
+    the longest-waiting connection is cut off and the new one is served: a real client finishes
+    in milliseconds, an idle one loses nothing. The monitor shares the owner's uid, so this
+    limits the stall; it cannot tell the monitor from other owner processes."""
+    def __init__(self, handler, *, limits=None, on_drop=None):
+        self.handler, self.limits, self.on_drop = handler, dict(limits or CLIENT_LIMITS), on_drop
+        self.open = {kind: {} for kind in self.limits}          # insertion order = oldest first
+        self.lock, self.dropped, self.serial = threading.Lock(), 0, 0
+
+    def active(self):
+        with self.lock: return sum(len(group) for group in self.open.values())
+
+    def submit(self, conn, uid):
+        kind, oldest = ("root" if uid == 0 else "owner"), None
+        with self.lock:
+            group = self.open[kind]
+            if len(group) >= self.limits[kind]:
+                oldest = group.pop(next(iter(group)))
+                self.dropped += 1
+            self.serial += 1
+            key = self.serial
+            group[key] = conn
+        if oldest is not None:
+            try: oldest.shutdown(socket.SHUT_RDWR)             # wakes its thread, which closes it
+            except Exception: pass
+            if self.on_drop:
+                try: self.on_drop()
+                except Exception: pass
+        threading.Thread(target=self._serve, args=(kind, key, conn, uid), daemon=True, name="linxai-client").start()
+        return True
+
+    def _serve(self, kind, key, conn, uid):
+        try:
+            with conn: self.handler(conn, uid)
+        except Exception:
+            pass                                                # malformed and disconnected peers end here
+        finally:
+            with self.lock: self.open[kind].pop(key, None)
+
+
+def serve(conn, uid, buffer, state):
+    """One sensor request. The peer's uid was checked by the accept loop before a thread was spent."""
+    conn.settimeout(CLIENT_DEADLINE)
+    if uid != 0: Peer.read(conn)
+    request = ipc.receive(conn, timeout=CLIENT_DEADLINE)
+    if request.get("version") != 1 or type(request.get("version")) is not int: raise ValueError("Version required")
+    if request.get("method") == "poll" and set(request) == {"version", "method", "cursor", "epoch"}:
+        result = buffer.poll(request["cursor"], request["epoch"])
+    elif request.get("method") == "event" and set(request) == {"version", "method", "id"}:
+        result = {"event": stored_event(state, ipc.request_id(request["id"]))}
+    else: raise ValueError("Unsupported sensor request")
+    conn.settimeout(CLIENT_DEADLINE)                            # ipc.receive leaves what was left of its own deadline
+    ipc.send(conn, result)
 
 
 def capture(buffer, stop):
@@ -237,10 +315,11 @@ def main():
         path.unlink()
     thread = threading.Thread(target=capture, args=(buffer, stop), daemon=True)
     thread.start()
+    clients = Connections(lambda conn, uid: serve(conn, uid, buffer, state), on_drop=lambda: buffer.count("clients_dropped"))
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
         server.bind(str(path))
         path.chmod(0o666)
-        server.listen(4)
+        server.listen(16)
         server.settimeout(0.25)
         try:
             while not stop.is_set():
@@ -248,22 +327,12 @@ def main():
                     raise RuntimeError("Capture thread stopped: " + str(buffer.status.get("error", "unknown")))
                 try: conn, _ = server.accept()
                 except socket.timeout: continue
-                with conn:
-                    try:
-                        conn.settimeout(2)
-                        peer_uid = ipc.credentials(conn)[1]
-                        if peer_uid not in {0, owner_uid}: raise PermissionError("Wrong sensor peer")
-                        if peer_uid != 0: Peer.read(conn)
-                        request = ipc.receive(conn, timeout=2)
-                        if request.get("version") != 1 or type(request.get("version")) is not int: raise ValueError("Version required")
-                        if request.get("method") == "poll" and set(request) == {"version", "method", "cursor", "epoch"}:
-                            result = buffer.poll(request["cursor"], request["epoch"])
-                        elif request.get("method") == "event" and set(request) == {"version", "method", "id"}:
-                            result = {"event": stored_event(state, ipc.request_id(request["id"]))}
-                        else: raise ValueError("Unsupported sensor request")
-                        ipc.send(conn, result)
-                    except Exception:
-                        pass
+                try:
+                    peer_uid = ipc.credentials(conn)[1]          # a socket option: never waits for the peer
+                    if peer_uid not in {0, owner_uid}: raise PermissionError("Wrong sensor peer")
+                    clients.submit(conn, peer_uid)
+                except Exception:
+                    conn.close()
         finally:
             stop.set()
             thread.join(timeout=2)

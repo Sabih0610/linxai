@@ -4,21 +4,76 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import sqlite3
 import stat
 import threading
+import time
 
 from ai.local_planner import Planner
 from . import ipc
-from .audit import JsonlAudit
+from .audit import JsonlAudit, MemoryTrail
 from .broker import BrokerClient
-from .jobs import Jobs
+from .jobs import Jobs, is_read
 from .registry import ActionRegistry, UnsupportedAction
 from .service import LocalPolicy, OperationService
 from .store import Store
 from .supervised import SupervisedLinuxAdapter
 from .workflows import WorkflowSystem, assets
+
+
+BUSY = ("The security monitor is writing a large batch (for example while catching up after a restart); "
+        "this view refreshes when it finishes. If it does not, try again in a few seconds")
+ID_FIELD = re.compile(r"[0-9A-Za-z-]{8,64}")
+
+
+class Busy(RuntimeError):
+    """The monitor held its database's write lock longer than the 5 s wait; nothing is wrong."""
+
+
+def _locked(exc):
+    return isinstance(exc, sqlite3.OperationalError) and any(word in str(exc).lower() for word in ("locked", "busy"))
+
+
+def error_reply(exc):
+    """The reply for a refused or failed request. `reason` keeps its "Class: text" form for
+    existing readers; `message` is the text alone, for people; `error` is the class name."""
+    message = str(exc)[:512]
+    return {"status": "error", "reason": f"{type(exc).__name__}: {message}", "error": type(exc).__name__, "message": message}
+
+
+def background_runner(service, stop):
+    """runner(request, trail=None) for the opt-in background workers (health polling and the
+    priority policy).
+
+    Their read-only observations go through the ordinary operation service, with every check,
+    but the phase records go to `trail` (a MemoryTrail the worker reads, or one that is dropped)
+    and not to the owner's ledger: each read wrote about 18 records, and that turned the whole
+    32 MiB ledger over in about a day (audit 11 Dec 2026, CA-03 and RB-05). The workers record
+    their own decisions and state changes. A request that is not a read (the priority policy
+    lowering a process) always gets the ledger, whatever the caller passes.
+
+    service(event, audit) -> OperationService; stop() -> the worker's stop event."""
+    def run(request, trail=None):
+        try:
+            quiet = is_read(request)
+        except (KeyError, TypeError):
+            quiet = False
+        sink = (MemoryTrail() if trail is None else trail) if quiet else None
+        return service(stop(), sink).run(request)
+    return run
+
+
+def job_summary(row, now):
+    """One line for a job list: the first line of its result, or where it stands."""
+    from .explain import outcome, result_text
+    lines = result_text(row)
+    if not lines:
+        return outcome(row, now)[:240]
+    if lines[0].endswith(":") and len(lines) > 1:      # a heading: add its first entry
+        return (lines[0] + " " + lines[1].strip())[:240]
+    return lines[0][:240]
 
 
 class Agent:
@@ -34,12 +89,12 @@ class Agent:
         from ai.network_planner import NetworkPlanner
         self.network = NetworkPlanner(self.registry, self.device_profile, self.planner.model)
         self.audit = JsonlAudit(self.state / "operations.jsonl")
-        def service(event):
+        def service(event, audit=None):
             adapter = WorkflowSystem()
             adapter.cancel_event = event
-            return OperationService(self.registry, adapter, LocalPolicy(self.uid), self.audit)
+            return OperationService(self.registry, adapter, LocalPolicy(self.uid), self.audit if audit is None else audit)
         self.jobs = Jobs(self.store, self.registry, self.uid, service, broker or BrokerClient(),
-                         incidents=self.recent_incidents, conflicts=self.analyze_conflicts)
+                         incidents=self.recent_incidents, conflicts=self.analyze_conflicts, audit=self.audit)
         from security.response import Responses, ResponseWorker
         self.responses = Responses(self.registry, self.jobs, model)
         self.response_worker = ResponseWorker(lambda: Store(self.state / "security.sqlite"), self.responses)
@@ -50,58 +105,99 @@ class Agent:
             uid=self.uid, store=self.store, registry=self.registry,
             audit=JsonlAudit(self.state / "operations.jsonl", module="priority"),
             config_loader=lambda: load_config(self.state / CONFIG_NAME, self.uid, self.registry.permitted_workspace),
-            runner=lambda request: self.jobs.service_factory(self.priority.stop).run(request),
+            runner=background_runner(service, lambda: self.priority.stop),
             protected_pids=(os.getpid(),))
+        # Requirement 46: one-second CPU and memory samples in a fixed window; unprivileged, read-only.
+        from .system import ResourceSampler
+        self.resources = ResourceSampler()
         # Opt-in health polling of configured assets (requirement 56, D6): read-only typed actions
         # through the ordinary operation service; off unless the owner's private config enables it.
         from .remote_health import CONFIG_NAME as HEALTH_CONFIG, HealthPoller, load_config as load_health
         self.health = HealthPoller(
             runner=lambda request: self.jobs.service_factory(self.health.stop).run(request),
+            quiet_runner=background_runner(service, lambda: self.health.stop),
             config_loader=lambda: load_health(self.state / HEALTH_CONFIG, self.uid, self.registry.permitted_workspace),
             assets_loader=lambda: json.loads(self.registry.assets_json), store=self.store,
             audit=JsonlAudit(self.state / "operations.jsonl", module="health"))
 
+    def security_read(self, reader):
+        """reader(store) over the monitor's database, opened and closed here.
+
+        None when the monitor has never written one. Busy when the monitor holds the write lock
+        longer than the wait: audit 11 Dec 2026 (CA-02, RB-10), only the open in the `security`
+        method was guarded, so a lock met by any later read, or by the timeline, the logs or an
+        explanation, still reached the owner as "OperationalError: database is locked". Every
+        read of that database now goes through here. Other database faults are not hidden."""
+        database = self.state / "security.sqlite"
+        if not database.exists():
+            return None
+        try:
+            security = Store(database)
+            try:
+                return reader(security)
+            finally:
+                security.close()
+        except sqlite3.OperationalError as exc:
+            if not _locked(exc):
+                raise
+            raise Busy(BUSY) from None
+
     def explain(self, method, request):
         """Log viewer (requirement 61) and deterministic explain mode (62)."""
-        from .explain import explain_anomaly, explain_incident, explain_job, tail_jsonl
+        from .explain import (LEVELS, explain_anomaly, explain_incident, explain_job, find_records, outcome,
+                              recent_activity, result_text, tail_jsonl)
         ledger = self.state / "operations.jsonl"
         if method == "timeline":
             from .explain import timeline
             limit = request["limit"]
             if type(limit) is not int or not 1 <= limit <= 200:
                 raise ValueError("limit must be 1..200")
-            incidents, anomalies, policies = [], [], []
-            database = self.state / "security.sqlite"
-            if database.exists():
-                security = Store(database)
-                try:
-                    incidents, anomalies = security.list("incident", limit), security.list("anomaly", limit)
-                    policies = security.list("policy", limit)
-                finally:
-                    security.close()
-            return {"timeline": timeline(self.store.list("job", limit), tail_jsonl(ledger, limit),
-                                         incidents, anomalies, policies, limit)}
+            jobs = self.store.list("job", limit)
+            incidents, anomalies, policies, busy = [], [], [], False
+            try:
+                found = self.security_read(lambda security: (security.list("incident", limit), security.list("anomaly", limit),
+                                                             security.list("policy", limit)))
+                if found:
+                    incidents, anomalies, policies = found
+            except Busy:
+                busy = True                # show what can be read; say what is missing
+            # A job is one row: its audited operation is not listed a second time.
+            audit = recent_activity(ledger, limit, skip_operations={job.get("operation_id") for job in jobs if job.get("operation_id")})
+            reply = {"timeline": timeline(jobs, audit, incidents, anomalies, policies, limit), "busy": busy}
+            if busy:
+                reply["note"] = BUSY
+            return reply
         if method == "logs":
             limit = request["limit"]
             if type(limit) is not int or not 1 <= limit <= 200:
                 raise ValueError("limit must be 1..200")
-            return {"records": tail_jsonl(ledger, limit), "incidents": (self.recent_incidents() or [])[:10]}
+            module, level, ident = request.get("module"), request.get("level"), request.get("id")
+            if module is not None and (not isinstance(module, str) or not 1 <= len(module) <= 64):
+                raise ValueError("module must be a module or event name")
+            if level is not None and (not isinstance(level, str) or level not in LEVELS):
+                raise ValueError("level must be info, warning or error")
+            if ident is not None and (not isinstance(ident, str) or not ID_FIELD.fullmatch(ident)):
+                raise ValueError("id must be a job or operation id, or its first 8 or more characters")
+            # Filters reach the whole retained ledger: the last `limit` records that match.
+            records = (find_records(ledger, limit, module=module, level=level, ident=ident) if module or level or ident
+                       else tail_jsonl(ledger, limit))
+            try:
+                incidents, busy = (self.recent_incidents() or [])[:10], False
+            except Busy:
+                incidents, busy = [], True
+            return {"records": records, "incidents": incidents, "busy": busy}
         key = str(request["id"])[:64]
         row = self.store.get("job", key)
         if row:
+            # The job's whole audited trail, wherever it is in the retained ledger (H-4).
             audit = tail_jsonl(ledger, 200, operation_id=row.get("operation_id")) if row.get("operation_id") else []
-            return {"kind": "job", "id": key, "explanation": explain_job(row, audit)}
-        database = self.state / "security.sqlite"
-        if database.exists():
-            security = Store(database)
-            try:
-                incident, anomaly = security.get("incident", key), security.get("anomaly", key)
-            finally:
-                security.close()
-            if incident:
-                return {"kind": "incident", "id": key, "explanation": explain_incident(incident)}
-            if anomaly:
-                return {"kind": "anomaly", "id": key, "explanation": explain_anomaly(anomaly)}
+            return {"kind": "job", "id": key, "explanation": explain_job(row, audit),
+                    "outcome": outcome(row, time.time()), "result_text": result_text(row)}
+        found = self.security_read(lambda security: (security.get("incident", key), security.get("anomaly", key)))
+        if found and found[0]:
+            return {"kind": "incident", "id": key, "explanation": explain_incident(found[0])}
+        if found and found[1]:
+            return {"kind": "anomaly", "id": key, "explanation": explain_anomaly(found[1])}
         raise ValueError("No job, incident or anomaly with that id")
 
     @staticmethod
@@ -110,15 +206,9 @@ class Agent:
         return analyze(action, parameters)
 
     def recent_incidents(self):
-        """Read-only incident snapshot for preview warnings; None if no monitor state."""
-        database = self.state / "security.sqlite"
-        if not database.exists():
-            return None
-        security = Store(database)
-        try:
-            return security.list("incident", 50)
-        finally:
-            security.close()
+        """Read-only incident snapshot for preview warnings; None if no monitor state. Raises
+        Busy while the monitor holds the lock (a preview then says the check was unavailable)."""
+        return self.security_read(lambda security: security.list("incident", 50))
 
     def device_profile(self, name):
         """Gold capability profile written by discovery (scripts/discover.py --state <agent state>)."""
@@ -159,7 +249,7 @@ class Agent:
         fields = {"preview": {"text"}, "confirm": {"id", "digest"}, "cancel": {"id"}, "reconcile": {"id"},
                   "jobs": set(), "job": {"id"}, "status": set(), "activity": set(), "security": set(), "propose_response": {"incident_id"}, "revoke_policy": {"policy_id"}, "typed_preview": {"request"}, "restore_job": {"id"}, "device_inspect": {"asset"}, "device_preview": {"asset","interface","enabled"},
                   "logs": {"limit"}, "explain": {"id"}, "timeline": {"limit"}, "iot_inspect": {"asset"}, "iot_preview": {"asset", "point", "value"}, "device_config_preview": {"asset", "feature", "settings"},
-                  "priority": set(), "priority_restore": {"id"}, "health": set(), "health_check": {"asset"}}
+                  "priority": set(), "resources": set(), "priority_restore": {"id"}, "health": set(), "health_check": {"asset"}}
         required, optional = ({"version", "method"} | fields[method] if method in fields else set()), OPTIONAL_FIELDS.get(method, set())
         if method not in fields or not required <= set(request) <= required | optional:
             raise ValueError("Unsupported API request or authority fields")
@@ -197,6 +287,8 @@ class Agent:
             proposal=(row or {}).get("result",{}).get("restoration")
             if not proposal:raise ValueError("No captured validated restoration is available")
             return self.jobs.preview(proposal,text="Restoration of job "+request["id"])
+        if method == "resources":
+            return self.resources.status()
         if method == "priority":
             return self.priority.status()
         if method == "health":
@@ -209,9 +301,7 @@ class Agent:
             # Owner-initiated: an ordinary interactive preview; the broker still asks for OS authorization.
             return self.jobs.preview(self.priority.restoration(request["id"]), text="Restore priority lowered by the automatic policy")
         if method == "propose_response":
-            security = Store(self.state / "security.sqlite")
-            try: incident = security.get("incident", request["incident_id"])
-            finally: security.close()
+            incident = self.security_read(lambda security: security.get("incident", request["incident_id"]))
             if not incident: raise ValueError("Unknown incident")
             # Owner-initiated: interactive, so the broker can ask for the password (or face).
             return self.responses.propose(incident, interactive=True)
@@ -241,10 +331,17 @@ class Agent:
             row = self.store.get("job", request["id"])
             if row is None: raise ValueError("Unknown job")
             row["progress"] = self.store.get("progress", request["id"])
+            # The readable result (audit 11 Dec 2026, H-2): plain lines built from the recorded
+            # output, and one sentence about where the job stands. New keys; nothing is removed.
+            from .explain import outcome, result_text
+            row["outcome"], row["result_text"] = outcome(row, time.time()), result_text(row)
             return row
         if method in {"jobs", "activity"}:
+            now = time.time()
             return {"jobs": [{"id": row["id"], "state": row["state"], "action": row["request"]["action"],
-                              "operation_id": row.get("operation_id", ""), "updated": row["updated"]}
+                              "operation_id": row.get("operation_id", ""), "updated": row["updated"],
+                              "text": str(row.get("text") or "")[:200], "summary": job_summary(row, now),
+                              "expires": row.get("expires")}
                              for row in self.store.list("job", 100)]}
         if method == "security":
             database = self.state / "security.sqlite"
@@ -252,24 +349,24 @@ class Agent:
                 return {"status": "not_connected", "reason": "Independent monitor has not recorded state", "incidents": []}
             # SQA 10 Dec 2026 (desktop D01 after a reboot): while the monitor caught up on its
             # backlog it held the write lock past the 5 s timeout, and the window showed
-            # "OperationalError: database is locked". Say what is happening instead.
-            try:
-                security = Store(database)
-            except sqlite3.OperationalError as exc:
-                if "locked" not in str(exc): raise
-                return {"status": "busy", "reason": "The monitor is writing a large batch (for example while catching up "
-                        "after a restart); this view refreshes when it finishes", "incidents": []}
-            try:
-                import time
+            # "OperationalError: database is locked". Say what is happening instead, whichever
+            # statement meets the lock (security_read).
+            def read(security):
                 status = security.get("monitor", "status") or {"state": "unknown"}
                 if time.time() - status.get("updated", 0) > 5: status["state"] = "stale"
-                from security.policy_daemon import PolicyClient
-                try: policies=PolicyClient().call("status")
-                except Exception: policies={"state":"unavailable; no kernel enforcement acceptance inferred"}
-                return {"status": status, "incidents": security.list("incident", 20), "anomalies": security.list("anomaly", 20), "policies": policies,
-                        "enforcement": "Only independently qualified active policies assert scoped prevention"}
-            finally:
-                security.close()
+                return status, security.list("incident", 20), security.list("anomaly", 20)
+            try:
+                found = self.security_read(read)
+            except Busy:
+                return {"status": "busy", "reason": BUSY, "incidents": []}
+            if found is None:
+                return {"status": "not_connected", "reason": "Independent monitor has not recorded state", "incidents": []}
+            status, incidents, anomalies = found
+            from security.policy_daemon import PolicyClient
+            try: policies=PolicyClient().call("status")
+            except Exception: policies={"state":"unavailable; no kernel enforcement acceptance inferred"}
+            return {"status": status, "incidents": incidents, "anomalies": anomalies, "policies": policies,
+                    "enforcement": "Only independently qualified active policies assert scoped prevention"}
         from security.face import FaceClient
         try:face=FaceClient().call("status")
         except Exception:face={"state":"unavailable; trusted OS password required"}
@@ -305,7 +402,17 @@ CALL_TIMEOUTS = {"preview": 150, "device_config_preview": 150, "reconcile": 150,
 DEFAULT_CALL_TIMEOUT = 40
 # Fields a method may carry in addition to its required ones. "source" only labels the request
 # for the audit ledger; it grants nothing and changes no planning.
-OPTIONAL_FIELDS = {"preview": {"source"}}
+# "module", "level" and "id" narrow a log request to the last `limit` records that match, over the
+# whole retained ledger.
+OPTIONAL_FIELDS = {"preview": {"source"}, "logs": {"module", "level", "id"}}
+
+
+class AgentError(ValueError):
+    """A request the agent refused or could not serve. str() is the old "Class: text" reason;
+    `message` is the text alone and `kind` the class name the agent reported."""
+    def __init__(self, reason, kind=None, message=None):
+        super().__init__(reason)
+        self.kind, self.message = kind, message if message is not None else reason
 
 
 class AgentClient:
@@ -327,7 +434,7 @@ class AgentClient:
             ipc.send(sock, {"version": 1, "method": method, **fields})
             value = ipc.receive(sock, timeout=timeout)
         if value.get("status") != "ok":
-            raise ValueError(value.get("reason", "Application request failed"))
+            raise AgentError(value.get("reason", "Application request failed"), value.get("error"), value.get("message"))
         return value["result"]
 
 
@@ -361,7 +468,7 @@ def serve(agent, path, stop=None):
                     ipc.send(conn, {"status": "ok", "result": value})
                 except Exception as exc:
                     try:
-                        ipc.send(conn, {"status": "error", "reason": f"{type(exc).__name__}: {str(exc)[:512]}"})
+                        ipc.send(conn, error_reply(exc))
                     except Exception:
                         pass
                 finally:
@@ -376,6 +483,7 @@ def serve(agent, path, stop=None):
             agent.jobs.start()
             agent.response_worker.thread.start()
             agent.priority.thread.start()
+            agent.resources.thread.start()
             agent.health.thread.start()
             from ai.local_http import warm         # background model load; the first chat no longer times out
             threading.Thread(target=warm, args=(getattr(agent.planner.model, "model", None),), daemon=True, name="linxai-model-warm").start()
@@ -391,6 +499,7 @@ def serve(agent, path, stop=None):
     finally:
         agent.response_worker.stop.set()
         agent.priority.stop.set()
+        agent.resources.stop.set()
         agent.health.stop.set()
         agent.jobs.close()
         if owns_socket:

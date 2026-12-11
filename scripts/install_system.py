@@ -17,12 +17,14 @@ Build the trusted archive from a reviewed checkout as the owner, then install it
     sudo /usr/bin/python3 -I scripts/install_system.py status
     sudo /usr/bin/python3 -I scripts/install_system.py uninstall [--purge] [--keep-config]
 
-What it does: verifies every file of the archive against its manifest; installs the trusted
+What it does: verifies every file of the archive against its manifest; records what it is about
+to install before the first change, so uninstall can always remove it; installs the trusted
 code root-owned and read-only; installs the polkit policy and the chosen units; writes the
-owner configuration only where none exists; starts the units in dependency order; enables them
-at boot only with --enable; and records exactly what it installed so uninstall removes exactly
-that. It never installs OS packages, never touches PAM, and never turns on automatic response
-or face as the primary method. Missing prerequisites stop the install with the package to add.
+owner configuration only where none exists; starts the units in dependency order; and enables
+them at boot only with --enable. A first install that fails part-way is removed again; a failed
+upgrade is left recorded as incomplete (rerun install, or uninstall). It never installs OS
+packages, never touches PAM, and never turns on automatic response or face as the primary
+method. Missing prerequisites stop the install with the package to add.
 """
 import argparse
 import hashlib
@@ -53,10 +55,18 @@ CONFIG = {"broker": "etc/linxai/broker.json", "policy": "etc/linxai/response.jso
 STATE_DIRS = {"broker": "var/lib/linxai-broker", "sensor": "var/lib/linxai-sensor",
               "policy": "var/lib/linxai-policy", "face": "var/lib/linxai-face"}
 MAX_MEMBERS, MAX_BYTES = 500, 16 * 1024 * 1024
-SERVICE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,240}\.service")
-# The broker must never be able to stop LINxAI's own protection (allowlisting these is refused).
+# Service names and counts must be exactly what the broker accepts (operations.registry.normalize_service
+# and operations.broker.Broker): it refuses anything else at start-up and would restart-loop. This
+# script runs as `python3 -I` and cannot import them; test_fix_packaging.py compares the two.
+SERVICE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*(?:@[A-Za-z0-9][A-Za-z0-9_.-]*)?")
+OTHER_UNIT_TYPES = (".service", ".socket", ".target", ".timer", ".path", ".mount", ".automount", ".swap",
+                    ".slice", ".scope")
+SERVICE_ALIASES = {"apache": "apache2", "httpd": "apache2"}
+MIN_SERVICES, MAX_SERVICES = 1, 32
+# The broker must never be able to stop LINxAI's own protection or its own authorization path.
 OWN_UNITS = frozenset({"linxai-broker.service", "linxai-sensor.service", "linxai-policy.service",
                        "linxai-face.service", "linxai-agent.service", "linxai-monitor.service"})
+INFRASTRUCTURE_UNITS = frozenset({"polkit.service", "dbus.service"})
 
 
 class InstallError(Exception):
@@ -89,10 +99,17 @@ def parse_target(text):
 
 
 def parse_service(text):
-    name = text if text.endswith(".service") else text + ".service"
-    if not SERVICE.fullmatch(name) or name in OWN_UNITS:
-        raise InstallError(f"bad service name {text!r} (LINxAI's own units cannot be allowlisted)")
-    return name
+    """The unit the broker will allowlist for this name, or a refusal; never a near miss."""
+    name = text.removesuffix(".service") if isinstance(text, str) else ""
+    if (not name or len(text) > 255 or not SERVICE.fullmatch(name) or ".." in name or name.endswith(".")
+            or name.endswith(OTHER_UNIT_TYPES)):
+        raise InstallError(f"bad service name {text!r}: expected one concrete .service unit")
+    unit = SERVICE_ALIASES.get(name, name) + ".service"
+    if len(unit) > 255:
+        raise InstallError(f"bad service name {text!r}: too long")
+    if unit in OWN_UNITS or unit in INFRASTRUCTURE_UNITS:
+        raise InstallError(f"bad service name {text!r} (LINxAI's own units, polkit and dbus cannot be allowlisted)")
+    return unit
 
 
 def read_archive(path):
@@ -191,6 +208,12 @@ class Installer:
         except FileNotFoundError:
             return None
 
+    def _save(self, record):
+        state = self.path(STATE)
+        state.mkdir(parents=True, exist_ok=True)
+        os.chmod(state, 0o700)
+        self._write(RECORD, (json.dumps(record, indent=2) + "\n").encode(), 0o600)
+
     def _write(self, relative, data, mode=0o644):
         target = self.path(relative)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -214,18 +237,80 @@ class Installer:
             raise InstallError("owner must be an ordinary account (uid > 0)")
         if "policy" in components and not block_targets and not self.path(CONFIG["policy"]).exists():
             raise InstallError("policy needs at least one --block-target ADDRESS:PORT the owner allows blocking")
-        if len(block_targets) > 32 or len(services) > 64:
-            raise InstallError("too many block targets (max 32) or services (max 64)")
+        services = list(dict.fromkeys(services))
+        if len(block_targets) > 32:
+            raise InstallError("too many block targets (max 32)")
+        if not self.path(CONFIG["broker"]).exists() and not MIN_SERVICES <= len(services) <= MAX_SERVICES:
+            raise InstallError(f"the broker needs {MIN_SERVICES} to {MAX_SERVICES} --service units it may start, stop or "
+                               f"restart (got {len(services)}); it refuses to start with any other number")
+        # Everything that can be refused is refused here, before the first change.
+        trusted = {name: data for name, data in files.items() if name.startswith(TRUSTED + "/")}
+        if "usr/lib/linxai-trusted/broker_entry.py" not in trusted:
+            raise InstallError("archive has no broker_entry.py")
+        if POLKIT not in files:
+            raise InstallError("archive has no polkit policy")
+        for name in components:
+            if f"usr/lib/systemd/system/{UNIT[name]}" not in files:
+                raise InstallError(f"archive has no unit for {name}")
         units = [UNIT[name] for name in components]
+        created, kept = list((previous or {}).get("created_config", [])), []
+        for name in components:
+            relative = CONFIG.get(name)
+            if relative is None:
+                continue
+            if self.path(relative).exists():
+                self._check_config(relative, owner_uid)        # never overwrite the owner's settings
+                kept.append("/" + relative)
+            else:
+                created.append(relative)
+        installed = sorted(set((previous or {}).get("files", []))
+                           | {TRUSTED, POLKIT, *(f"etc/systemd/system/{unit}" for unit in units)})
+        record = {"schema": 1, "state": "incomplete", "installed": self.clock(), "owner_uid": owner_uid,
+                  "components": components, "units": units, "enabled": False,
+                  "enabled_units": [unit for unit in self._enabled_before(previous) if unit in units],
+                  "files": installed, "created_config": sorted(set(created)),
+                  "manifest_sha256": hashlib.sha256(files[MANIFEST]).hexdigest()}
+        # Recorded before the first change: whatever happens next, uninstall knows what to remove.
+        self._save(record)
+        try:
+            self._apply(files, trusted, components, units, owner_uid, block_targets, services, enable, created)
+            # What systemd reports, not what this command line asked for: an upgrade without
+            # --enable leaves units enabled, and a unit added without it is not.
+            record["enabled_units"] = [unit for unit in units
+                                       if self._systemctl("is-enabled", unit, check=False).stdout.strip() == "enabled"]
+            record["enabled"] = record["enabled_units"] == units
+            record["state"] = "installed"
+            self._save(record)
+        except Exception as error:
+            reason = str(error) if isinstance(error, InstallError) else f"{type(error).__name__}: {error}"
+            if previous is None:
+                try:
+                    self._remove(record)
+                except Exception as second:
+                    self.log("install_failed", level="error", error=reason[:300], rolled_back=False)
+                    raise InstallError(f"{reason}\n  removing the partial installation also failed ({type(second).__name__}: "
+                                       f"{second}); run uninstall") from error
+                self.log("install_failed", level="error", error=reason[:300], rolled_back=True)
+                raise InstallError(f"{reason}\n  nothing is left installed: the partial first installation was removed") from error
+            self.log("install_failed", level="error", error=reason[:300], rolled_back=False)
+            raise InstallError(f"{reason}\n  the upgrade is incomplete and recorded as such: fix the cause and rerun install, "
+                               "or run uninstall") from error
+        self.log("installed", components=components, enabled=record["enabled"], manifest_sha256=record["manifest_sha256"])
+        return {**record, "kept_config": kept}
+
+    @staticmethod
+    def _enabled_before(previous):
+        if not previous:
+            return []
+        return previous.get("enabled_units", previous["units"] if previous.get("enabled") else [])
+
+    def _apply(self, files, trusted, components, units, owner_uid, block_targets, services, enable, created):
         for unit in reversed(units):                       # stop before replacing code
             self._systemctl("stop", unit, check=False)
         # Trusted code: build beside the live copy, then swap, so a failure never leaves half a tree.
         staging, live, old = self.path(TRUSTED + ".new"), self.path(TRUSTED), self.path(TRUSTED + ".old")
         for leftover in (staging, old):
             shutil.rmtree(leftover, ignore_errors=True)
-        trusted = {name: data for name, data in files.items() if name.startswith(TRUSTED + "/")}
-        if "usr/lib/linxai-trusted/broker_entry.py" not in trusted:
-            raise InstallError("archive has no broker_entry.py")
         for name, data in trusted.items():
             target = staging / PurePosixPath(name).relative_to(TRUSTED)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -238,18 +323,9 @@ class Installer:
             os.replace(live, old)
         os.replace(staging, live)
         shutil.rmtree(old, ignore_errors=True)
-        installed = sorted(set((previous or {}).get("files", [])) | {TRUSTED})
         self._write(POLKIT, files[POLKIT])
-        if POLKIT not in installed:
-            installed.append(POLKIT)
         for name in components:
-            unit = files.get(f"usr/lib/systemd/system/{UNIT[name]}")
-            if unit is None:
-                raise InstallError(f"archive has no unit for {name}")
-            self._write(f"etc/systemd/system/{UNIT[name]}", unit)
-            if f"etc/systemd/system/{UNIT[name]}" not in installed:
-                installed.append(f"etc/systemd/system/{UNIT[name]}")
-        created, kept = list((previous or {}).get("created_config", [])), []
+            self._write(f"etc/systemd/system/{UNIT[name]}", files[f"usr/lib/systemd/system/{UNIT[name]}"])
         configs = {"broker": {"owner_uid": owner_uid, "services": list(services)},
                    "policy": {"owner_uid": owner_uid, "targets": list(block_targets), "max_duration": 300,
                               "max_active": 16, "auto_enabled": False},
@@ -259,29 +335,13 @@ class Installer:
         os.chmod(etc, 0o755)
         for name in components:
             relative = CONFIG.get(name)
-            if relative is None:
-                continue
-            if self.path(relative).exists():
-                self._check_config(relative, owner_uid)        # never overwrite the owner's settings
-                kept.append("/" + relative)
-            else:
+            if relative in created and not self.path(relative).exists():
                 self._write(relative, (json.dumps(configs[name], indent=2) + "\n").encode())
-                created.append(relative)
         self._systemctl("daemon-reload")
         for unit in units:
             self._systemctl("start", unit)
         if enable:
             self._systemctl("enable", *units)
-        record = {"schema": 1, "installed": self.clock(), "owner_uid": owner_uid, "components": components,
-                  "units": units, "enabled": bool(enable), "files": installed,
-                  "created_config": sorted(set(created)),
-                  "manifest_sha256": hashlib.sha256(files[MANIFEST]).hexdigest()}
-        state = self.path(STATE)
-        state.mkdir(parents=True, exist_ok=True)
-        os.chmod(state, 0o700)
-        self._write(RECORD, (json.dumps(record, indent=2) + "\n").encode(), 0o600)
-        self.log("installed", components=components, enabled=bool(enable), manifest_sha256=record["manifest_sha256"])
-        return {**record, "kept_config": kept}
 
     def _check_config(self, relative, owner_uid):
         path = self.path(relative)
@@ -292,13 +352,16 @@ class Installer:
         if existing.get("owner_uid") != owner_uid:
             raise InstallError(f"/{relative} belongs to uid {existing.get('owner_uid')}, not {owner_uid}")
 
-    def uninstall(self, *, purge=False, keep_config=False):
-        record = self.record()
-        if record is None:
-            raise InstallError("no installation record; nothing was installed by this installer")
+    def _remove(self, record, *, purge=False, keep_config=False):
+        """Remove what a record lists. Used by uninstall and to undo a failed first install."""
+        def systemctl(*args):                              # removal goes on whatever systemd answers
+            try:
+                self._systemctl(*args, check=False)
+            except Exception:
+                pass
         for unit in reversed(record["units"]):
-            self._systemctl("disable", "--now", unit, check=False)
-        for relative in record["files"]:
+            systemctl("disable", "--now", unit)
+        for relative in [*record["files"], TRUSTED + ".new", TRUSTED + ".old"]:
             path = self.path(relative)
             if path.is_dir() and not path.is_symlink():
                 shutil.rmtree(path)
@@ -307,12 +370,29 @@ class Installer:
         if not keep_config:
             for relative in record.get("created_config", []):
                 self.path(relative).unlink(missing_ok=True)
+        self._rmdir_if_empty("etc/linxai")                 # stays when the owner keeps anything in it
         if purge:
             for name in record["components"]:
                 shutil.rmtree(self.path(STATE_DIRS[name]), ignore_errors=True)
-        self._systemctl("daemon-reload", check=False)
-        self.path(RECORD).unlink()
-        self.log("uninstalled", components=record["components"], purge=purge, kept_config=keep_config)
+        systemctl("daemon-reload")
+        self.path(RECORD).unlink(missing_ok=True)
+
+    def _rmdir_if_empty(self, relative):
+        try:
+            self.path(relative).rmdir()
+        except OSError:
+            pass
+
+    def uninstall(self, *, purge=False, keep_config=False):
+        record = self.record()
+        if record is None:
+            raise InstallError("no installation record; nothing was installed by this installer")
+        self._remove(record, purge=purge, keep_config=keep_config)
+        if purge:                                          # --purge leaves nothing, the install log included
+            self.path(LOG).unlink(missing_ok=True)
+            self._rmdir_if_empty(STATE)
+        else:
+            self.log("uninstalled", components=record["components"], purge=purge, kept_config=keep_config)
         return record
 
     def status(self):
@@ -327,8 +407,14 @@ class Installer:
             active = self._systemctl("is-active", unit, check=False).stdout.strip() or "unknown"
             enabled = self._systemctl("is-enabled", unit, check=False).stdout.strip() or "unknown"
             units[unit] = {"active": active, "enabled": enabled}
-        return {"installed": True, "components": record["components"], "owner_uid": record["owner_uid"],
-                "enabled_at_install": record["enabled"], "units": units, "manifest_sha256": record["manifest_sha256"]}
+        state = record.get("state", "installed")           # records written before 11 Dec 2026 have no state
+        status = {"installed": state == "installed", "components": record["components"], "owner_uid": record["owner_uid"],
+                  "enabled_at_install": record["enabled"], "units": units, "manifest_sha256": record["manifest_sha256"]}
+        if "enabled_units" in record:
+            status["enabled_units"] = record["enabled_units"]
+        if state != "installed":
+            status.update(state=state, next="an install did not finish: rerun install, or run uninstall")
+        return status
 
 
 def owner_from_environment(explicit):
@@ -348,10 +434,11 @@ def main(argv=None):
     install.add_argument("--components", default=",".join(DEFAULT), help="comma list from " + ", ".join(COMPONENTS))
     install.add_argument("--owner-uid", type=int, help="default: the account that ran sudo")
     install.add_argument("--block-target", action="append", default=[], help="IPv4:port the policy may block")
-    install.add_argument("--service", action="append", default=[], help="unit the broker may start/stop/restart")
+    install.add_argument("--service", action="append", default=[],
+                         help="unit the broker may start/stop/restart (1 to 32; needed when broker.json is first written)")
     install.add_argument("--enable", action="store_true", help="also start the units at boot")
     remove = commands.add_parser("uninstall", help="remove exactly what install recorded")
-    remove.add_argument("--purge", action="store_true", help="also delete component state in /var/lib")
+    remove.add_argument("--purge", action="store_true", help="also delete component state in /var/lib and the install log")
     remove.add_argument("--keep-config", action="store_true", help="keep /etc/linxai files the installer created")
     commands.add_parser("status", help="show installed components and unit states")
     args = parser.parse_args(argv)
@@ -366,7 +453,10 @@ def main(argv=None):
             return 0
         if args.command == "uninstall":
             record = installer.uninstall(purge=args.purge, keep_config=args.keep_config)
-            print(f"removed {', '.join(record['components'])}" + (" and their state" if args.purge else ""))
+            print(f"removed {', '.join(record['components'])}" + (" and their state" if args.purge else "")
+                  + ("" if record.get("state", "installed") == "installed" else " (an install that had not finished)"))
+            if os.path.isdir("/etc/linxai"):
+                print("kept /etc/linxai: it still holds configuration (the owner's own, or kept with --keep-config)")
             return 0
         components = resolve([c.strip() for c in args.components.split(",") if c.strip()])
         problems, warnings = prerequisites(components)
@@ -380,8 +470,9 @@ def main(argv=None):
                                    services=[parse_service(s) for s in args.service], enable=args.enable)
         for path in record["kept_config"]:
             print(f"kept existing {path}; edit it yourself to change owner settings")
+        off = [unit for unit in record["units"] if unit not in record["enabled_units"]]
         print(f"installed {', '.join(record['components'])} for uid {record['owner_uid']}; "
-              + ("enabled at boot" if record["enabled"] else "not enabled at boot (rerun with --enable)"))
+              + ("enabled at boot" if not off else f"not enabled at boot: {', '.join(off)} (rerun with --enable)"))
         return 0
     except InstallError as error:
         print(f"install_system: {error}", file=sys.stderr)

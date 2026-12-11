@@ -29,6 +29,11 @@ FILE_WRITE_TOOLS = {
     "touch", "cp", "mv", "install", "ln", "tee", "dd", "mkdir", "truncate",
 }
 
+ADMIN_HINT = (
+    "The legacy terminal never runs privileged commands and never asks for a password. "
+    "Use: linxai --ask \"<your request>\" (preview, then the operating system asks for authorization)."
+)
+
 
 def diagnose(
     intent: str,
@@ -153,14 +158,12 @@ def _permission_denied(command: str) -> dict | None:
     command = command.strip()
     if not command:
         return None
-    if command.startswith("sudo "):
-        suggested = None
-    else:
-        suggested = "sudo " + command
+    # Fix round 11 Dec 2026 (CP-1): never offer a privileged retry. The legacy terminal has no
+    # route to root; the supported path previews the action and lets the OS authorize it.
     return _result(
-        "This action needs root privileges.",
-        "Retry with sudo?",
-        suggested,
+        "This action needs administrator rights.",
+        ADMIN_HINT,
+        None,
     )
 
 
@@ -230,8 +233,8 @@ def _missing_tool(tool: str) -> dict | None:
 
     return _result(
         f"{tool} is not installed.",
-        "Install it?",
-        f"apt install -y {package}",
+        f"Installing {package} needs administrator rights. {ADMIN_HINT}",
+        None,
     )
 
 

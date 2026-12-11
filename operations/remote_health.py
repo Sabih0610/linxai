@@ -6,8 +6,8 @@ nothing in the agent API, the planner or the desktop writes it, and a file insid
 workspace is refused.
 
 What a poll does: for each selected asset, run *read-only* typed actions through the ordinary
-operation service, exactly as an owner's typed read would run (validation, mandatory checks,
-postconditions and an audit record per operation):
+operation service, exactly as an owner's typed read would run (validation, mandatory checks and
+postconditions):
 
   * Linux SSH peers, agentless Linux and agentless Windows hosts: ``memory.usage``,
     ``disk.usage`` and ``service.status`` for up to four owner-listed services, all through
@@ -16,15 +16,21 @@ postconditions and an audit record per operation):
   * Modbus and MQTT devices: ``iot.inspect``.
 
 It never changes anything, never asks the model, never prompts, and never reaches an address
-that is not already a configured asset. Each asset's latest result is kept in the agent store;
-a change of state (ok / warning / degraded / failed) is written to the audit ledger with
-``module="health"``. The owner can also run one asset's checks at once ("Check now").
+that is not already a configured asset. Each asset's latest result is kept in the agent store.
+
+What reaches the audit ledger (``module="health"``): a change of an asset's state (ok / warning /
+degraded / failed) together with the phase records of the checks that failed at that moment, a
+change of the configuration, and one summary an hour. A scheduled poll that changes nothing
+writes nothing: before 11 Dec 2026 every scheduled read wrote about 18 phase records, so four
+assets turned the whole 32 MiB ledger over in about a day and pushed the owner's own records
+out (audit CA-03). A check the owner starts ("Check now") keeps its full audit trail.
 """
 import json
 import re
 import threading
 import time
 
+from .audit import MemoryTrail
 from .priority_policy import ConfigError, _no_constant, _no_duplicates, load_config as _load_private
 
 CONFIG_NAME = "health_policy.json"
@@ -34,6 +40,9 @@ MAX_ASSETS = 16
 MAX_SERVICES = 4
 DISABLED_RECHECK_S = 60            # how often a disabled poller rereads its config
 STALE_INTERVALS = 3                # a result older than 3 intervals is shown as stale
+SUMMARY_S = 3600                   # one summary record an hour while polling is on
+EVIDENCE_LIMIT = 128               # phase records kept for the failed checks of one state change
+WORST_FIRST = ("failed", "degraded", "warning", "ok")
 
 HOST_PLATFORMS = frozenset({"linux_ssh", "linux_agentless", "windows_agentless"})
 DEVICE_PLATFORMS = frozenset({"netconf", "development_file"})
@@ -196,14 +205,21 @@ def warnings_for(summary, config):
 class HealthPoller:
     """One bounded background worker in the ordinary-user agent; read-only, no model, no root.
 
-    runner(request) -> OperationResult-like (status, verified, stdout, reason, operation_id)
+    runner(request) -> OperationResult-like (status, verified, stdout, reason, operation_id);
+        it writes the ordinary audit trail and is used for checks the owner starts
+    quiet_runner(request, trail) -> the same, with the operation's phase records appended to
+        `trail` (a MemoryTrail) instead of the ledger; used for scheduled polls. Without it
+        scheduled polls use `runner`.
     config_loader() -> (config or None, status, detail); assets_loader() -> {name: asset}
     store: get/put/list; audit: append(record)
     """
 
-    def __init__(self, *, runner, config_loader, assets_loader, store, audit, clock=time.monotonic, wall=time.time):
+    def __init__(self, *, runner, config_loader, assets_loader, store, audit, clock=time.monotonic, wall=time.time,
+                 quiet_runner=None, summary_s=SUMMARY_S):
         self.runner, self.config_loader, self.assets_loader = runner, config_loader, assets_loader
         self.store, self.audit, self.clock, self.wall = store, audit, clock, wall
+        self.quiet_runner, self.summary_s = quiet_runner, summary_s
+        self.counts, self.summary_at = {"rounds": 0, "checks": 0, "failed_checks": 0}, None
         self.rows = {row["id"]: row for row in store.list(KIND, 100)}
         self.config, self.config_state, self.config_detail = None, None, ""
         self.worker = {"state": "starting"}
@@ -261,7 +277,25 @@ class HealthPoller:
             if self.stop.is_set():
                 break
             self.check(name, origin="schedule", assets=assets, config=config)
+        self.counts["rounds"] += 1
+        now = self.clock()
+        if self.summary_at is None:
+            self.summary_at = now
+        elif now - self.summary_at >= self.summary_s:
+            states = {name: self.rows[name]["state"] for name in names if name in self.rows}
+            worst = next((state for state in WORST_FIRST if state in states.values()), "ok")
+            self._audit("summary", worst, LEVEL[worst], period_s=round(now - self.summary_at), assets=states, **self.counts)
+            self.counts, self.summary_at = {"rounds": 0, "checks": 0, "failed_checks": 0}, now
         self.worker = {"state": "idle", "last_round": self.wall()}
+
+    def _evidence(self, trail, operations):
+        """The phase records of the checks that failed when an asset's state changed."""
+        kept = [record for record in trail.records if record.get("operation_id") in operations][-EVIDENCE_LIMIT:]
+        for record in kept:
+            try:
+                self.audit.append(record)
+            except Exception:
+                return
 
     def check(self, name, *, origin="owner", assets=None, config=None):
         """Run one asset's read-only checks now and return its new row."""
@@ -275,6 +309,8 @@ class HealthPoller:
         requests = plan_checks(name, asset, config["services"].get(name, ())) if isinstance(asset, dict) else []
         if origin == "owner" and not requests:
             raise ValueError(f"No health checks for platform {platform!s:.32}")
+        # A scheduled poll keeps its phase records in memory; see the module docstring.
+        trail = MemoryTrail() if origin == "schedule" and self.quiet_runner is not None else None
         with self.lock:
             started, checks, warnings = self.clock(), [], []
             for request in requests:
@@ -283,7 +319,7 @@ class HealthPoller:
                 began = self.clock()
                 operation = ""
                 try:
-                    result = self.runner(request)
+                    result = self.runner(request) if trail is None else self.quiet_runner(request, trail)
                     operation = getattr(result, "operation_id", "") or ""
                     ok = result.status == "succeeded" and result.verified is True
                     reason = "" if ok else str(result.reason or result.status)[:300]
@@ -305,7 +341,13 @@ class HealthPoller:
                    "failures": previous.get("failures", 0) + 1 if state == "failed" else 0}
             self.store.put(KIND, name, row)
             self.rows[name] = row
+            if origin == "schedule":
+                self.counts["checks"] += len(checks)
+                self.counts["failed_checks"] += len(failed)
             if previous.get("state") != state:
                 self._audit("state", state, LEVEL[state], asset=name, previous=previous.get("state"), origin=origin,
-                            warnings=warnings[:8], failed=[c["check"] for c in failed][:8], note=note)
+                            warnings=warnings[:8], failed=[c["check"] for c in failed][:8],
+                            reasons=[c["reason"][:160] for c in failed][:8], note=note)
+                if trail is not None and failed:
+                    self._evidence(trail, {c["operation_id"] for c in failed if c["operation_id"]})
             return row

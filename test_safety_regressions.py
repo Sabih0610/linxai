@@ -322,18 +322,26 @@ class ExecutionTests(OfflineTest):
         self.assertEqual(result["status"], "requires_review")
 
     def test_failure_reports_rollback_not_executed(self):
+        # 11 Dec 2026: uses an unprivileged plan; a service restart is now refused before it could fail.
         controller = ExecutionController(use_face_auth=False)
-        failed = ExecutionResult("error", 1, "", "operation failed", "systemctl restart nginx", "service_restart", 0)
-        with patch.object(controller, "_run_subprocess", return_value=failed):
-            result = controller.execute(plan(requires_sudo=False, rollback="systemctl stop nginx"))
+        failed = ExecutionResult("error", 1, "", "operation failed", "mkdir -p /srv/app && touch /srv/app/x.txt", "file_create", 0)
+        with patch.object(controller, "_run_subprocess", return_value=failed) as run:
+            result = controller.execute(plan(intent="file_create", target="/srv/app/x.txt", command="", requires_sudo=False,
+                                             rollback="rm /srv/app/x.txt"))
+        run.assert_called_once()
         self.assertIn("Automatic rollback was not run", result.stderr)
 
     def test_legacy_controller_never_runs_privileged_commands(self):
         # 6 Dec 2026: with the legacy face server gone, the sudo path fell back to a password
         # prompt and shell=True. Privileged work is the typed CLI and the polkit broker only.
+        # 11 Dec 2026 (CP-1): the dead sudo prefix and face/password fallback were deleted, and the
+        # refusal no longer depends on the model's requires_sudo flag (see test_fix_legacy.py).
         controller = ExecutionController(use_face_auth=False)
-        with patch.object(controller, "_run_subprocess") as run, patch.object(controller, "_authenticate_sudo") as auth:
+        self.assertFalse(hasattr(controller, "_authenticate_sudo"))
+        self.assertFalse(hasattr(controller, "_build_command"))
+        with patch.object(controller, "_run_subprocess") as run:
             self.assertEqual(controller.execute(plan()).status, "blocked")                  # requires_sudo
+            self.assertEqual(controller.execute(plan(requires_sudo=False)).status, "blocked")   # root-needing intent
             for command in ("sudo systemctl stop ssh", "ls; sudo reboot", "echo x | sudo tee /etc/x", "(sudo id)"):
                 with patch("executor.controller.build_command", return_value=command):
                     result = controller.execute(plan(requires_sudo=False, intent="system_info"))
@@ -341,7 +349,6 @@ class ExecutionTests(OfflineTest):
             with patch("executor.controller.build_command", return_value="pseudocode --help"):
                 controller.execute(plan(requires_sudo=False, intent="system_info"))         # not a sudo word
         self.assertEqual(run.call_count, 1)
-        auth.assert_not_called()
 
     def test_legacy_auto_responder_and_env_setup_are_retired(self):
         root = Path(__file__).parent
@@ -360,6 +367,8 @@ class ExecutionTests(OfflineTest):
         launch.assert_called_once()
         self.assertTrue(launch.call_args.kwargs['start_new_session'])
         self.assertNotIn('preexec_fn', launch.call_args.kwargs)
+        self.assertEqual(launch.call_args.args[0], ['true'])                       # 11 Dec 2026 (CP-2): a list, no shell
+        self.assertFalse(launch.call_args.kwargs.get('shell', False))
 
 
 class PipelineGateTests(OfflineTest):
@@ -376,9 +385,32 @@ class PipelineGateTests(OfflineTest):
                 pipeline.hub = Mock()
                 pipeline.memory = Mock()
                 pipeline.executor = Mock()
+                # 11 Dec 2026: an unprivileged retry, so that it is the decision gate that stops it
+                # (a privileged suggestion is now refused before validation; see the next test).
+                retry = plan(intent='file_create', target='/srv/app/x.txt', command='touch /srv/app/x.txt', requires_sudo=False)
                 with patch('builtins.print'):
-                    pipeline._run_suggested_command(plan(), 'systemctl restart nginx')
+                    pipeline._run_suggested_command(retry, 'mkdir -p /srv/app && touch /srv/app/x.txt')
+                pipeline.cie.validate.assert_called_once()
                 pipeline.executor.execute.assert_not_called()
+
+    def test_privileged_retry_is_refused_before_validation(self):
+        controller_path = Path(sys.modules['executor.controller'].__file__)
+        spec = importlib.util.spec_from_file_location('linxai_legacy_retry_test', controller_path.parent.parent/'main.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for original, suggested in ((plan(), 'systemctl restart nginx'),
+                                    (plan(intent='file_create', target='/etc/x', requires_sudo=False), 'sudo touch /etc/x'),
+                                    (plan(intent='system_info', target='htop', requires_sudo=False), 'apt install -y htop')):
+            with self.subTest(suggested=suggested):
+                pipeline = module.LINxAIPipeline.__new__(module.LINxAIPipeline)
+                pipeline.cie, pipeline.hub, pipeline.memory, pipeline.executor = Mock(), Mock(), Mock(), Mock()
+                pipeline.cie.validate.return_value = {'decision': 'approve', 'reason': 'ok'}
+                printed = []
+                with patch('builtins.print', side_effect=lambda *a, **k: printed.append(' '.join(map(str, a)))):
+                    pipeline._run_suggested_command(original, suggested)
+                pipeline.cie.validate.assert_not_called()
+                pipeline.executor.execute.assert_not_called()
+                self.assertIn('linxai --ask', '\n'.join(printed))
 
 
 if __name__ == "__main__":

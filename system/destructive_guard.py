@@ -40,6 +40,13 @@ CRITICAL_FILE_TARGETS = {
 
 SHELL_SEPARATORS = {";", "&&", "||", "|"}
 
+# Fix round 11 Dec 2026 (CP-2): find expressions that delete, run a program or write a file.
+FIND_ACTIONS = {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"}
+FIND_TAKES_VALUE = {
+    "-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-lname", "-ilname",
+    "-user", "-group", "-newer", "-samefile", "-type", "-xtype", "-size", "-perm", "-printf", "-fstype",
+}
+
 
 def check_destructive_command(command: str) -> dict | None:
     tokens = _shell_tokens(command)
@@ -68,6 +75,8 @@ def check_destructive_command(command: str) -> dict | None:
             finding = _check_dd(segment)
         elif tool == "mkfs" or tool.startswith("mkfs."):
             finding = _check_mkfs(segment)
+        elif tool == "find":
+            finding = _check_find(segment)
         else:
             finding = None
 
@@ -186,6 +195,26 @@ def _check_mkfs(tokens: list[str]) -> dict | None:
         protected = protected_target(target) or _device_target(target)
         if protected:
             return _finding(protected, "Formatting")
+    return None
+
+
+def _check_find(tokens: list[str]) -> dict | None:
+    skip = False
+    for token in tokens[1:]:
+        if skip:                      # the value of a test such as `-name -delete` is a pattern, not an action
+            skip = False
+            continue
+        if token in FIND_TAKES_VALUE:
+            skip = True
+        elif token in FIND_ACTIONS:
+            return {
+                "path": token,
+                "action": "Running find with",
+                "reason": (
+                    f"Blocked: find with '{token}' deletes files, runs a program or writes a file. "
+                    "The legacy terminal only searches. This action is not permitted."
+                ),
+            }
     return None
 
 

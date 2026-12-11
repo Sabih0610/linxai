@@ -39,6 +39,7 @@ def score_corpus(rows):
     overall=errors/words if words else None
     worst=sorted((r for r in results if r['wer']>0),key=lambda r:-r['wer'])[:5]
     return {'phrases':len(results),'reference_words':words,'errors':errors,'wer':overall,
+            'scoring':'case, punctuation and symbols ignored; number words not converted',
             'target':TARGET,'passed':overall is not None and overall<=TARGET,
             'failed_captures':sum('error' in r for r in results),
             'worst':[{'reference':r['reference'],'heard':r.get('transcript',r.get('error')),'wer':round(r['wer'],3)} for r in worst],

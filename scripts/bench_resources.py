@@ -8,7 +8,10 @@ background processes were deprioritized through the real typed
 Foreground metrics: wall time of a fixed CPU task and p95 wake-up latency of
 5 ms sleeps. If a root sensor is running, its user-space CPU share during the
 whole run is reported (kernel-side probe cost is charged to the traced tasks and
-is not separated here). Run as an ordinary user on the target:
+is not separated here). The CPU cost of the agent's own resource monitoring is
+measured too: one reading of the one-second sampler (requirement 46) and one
+in-process process inventory (what the automatic priority policy does each
+interval). Run as an ordinary user on the target:
     python3 -B scripts/bench_resources.py --out bench.json
 """
 import argparse
@@ -68,6 +71,25 @@ def sensor_pid():
     return None
 
 
+def monitoring_cost(readings=200, inventories=3):
+    """CPU seconds this process spends on one sampler reading and on one process inventory.
+    process_time() counts CPU only, so the inventory's half-second pause is not included."""
+    from operations.system import ResourceSampler, process_inventory
+    sampler = ResourceSampler()
+    start = time.process_time()
+    for _ in range(readings):
+        sampler.sample()
+    reading = (time.process_time() - start) / readings
+    start = time.process_time()
+    observed = [process_inventory(50)["observed"] for _ in range(inventories)]
+    inventory = (time.process_time() - start) / inventories
+    return {"sampler_state": sampler.status()["state"], "sampler_cpu_seconds_per_reading": round(reading, 6),
+            "sampler_percent_of_one_cpu_at_one_second": round(100 * reading, 4),
+            "inventory_processes": observed[-1], "inventory_cpu_seconds": round(inventory, 4),
+            "inventory_percent_of_one_cpu_at_10_seconds": round(10 * inventory, 3),
+            "scope": "CPU time of this process only; the agent pays the same in its own threads"}
+
+
 def main(argv=None):
     from operations.registry import ActionRegistry
     from operations.service import LocalPolicy, OperationService
@@ -85,7 +107,9 @@ def main(argv=None):
     service = OperationService(ActionRegistry(actor_uid=uid), WorkflowSystem(), LocalPolicy(uid), MemoryAudit())
     sensor = sensor_pid()
     sensor_start, wall_start = (cpu_ticks(sensor) if sensor else None), time.monotonic()
-    results = {"cpus": os.cpu_count(), "pinned_cpus": pinned, "idle": foreground(), "scenarios": {}}
+    results = {"cpus": os.cpu_count(), "pinned_cpus": pinned, "monitoring_overhead": monitoring_cost(),
+               "idle": foreground(), "scenarios": {}}
+    print("monitoring_overhead", json.dumps(results["monitoring_overhead"]), flush=True)
     for name, programs in scenarios(len(pinned)).items():
         procs = [subprocess.Popen([sys.executable, "-c", p]) for p in programs]
         try:

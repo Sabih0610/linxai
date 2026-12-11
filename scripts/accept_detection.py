@@ -96,7 +96,9 @@ def main(argv=None):
             started = time.time()
             subprocess.run(argv_, timeout=10, capture_output=True)
             found = wait_for(store, started, lambda r: r.get("rule") == rule and match(r))
-            results.append({"fixture": name, "expected": rule, "detected": found is not None,
+            if found: time.sleep(2)             # RB-03: a second incident for the same connection would arrive now
+            count = len([r for r in incidents_since(store, started) if r.get("rule") == rule and match(r)])
+            results.append({"fixture": name, "expected": rule, "detected": found is not None, "incidents": count,
                             "latency_s": round(found["created"] - started, 2) if found else None,
                             "identity_quality": found["evidence"].get("identity_quality") if found else None,
                             "lineage": (found.get("lineage") or {}).get("identity") if found else None,
@@ -108,7 +110,8 @@ def main(argv=None):
         started = time.time()
         benign = [["/usr/bin/curl", "-s", "-m", "2", f"http://127.0.0.1:{port}/"],
                   [sys.executable, "-c", f"import socket; socket.create_connection(('127.0.0.1', {port}), 1).close()"],
-                  ["/bin/bash", "-c", "true"], ["/usr/bin/ls", "/"]]
+                  ["/bin/bash", "-c", "true"], ["/usr/bin/ls", "/"],
+                  ["/bin/bash", "-c", f"echo linxai-fixture > /dev/udp/127.0.0.1/{port}"]]      # RB-03: UDP by a shell
         for argv_ in benign:
             if Path(argv_[0]).exists():
                 subprocess.run(argv_, timeout=10, capture_output=True)
@@ -120,7 +123,7 @@ def main(argv=None):
     server.close()
     record = {"listener_port": port, "fixtures": results, "benign_controls": controls, "false_alarms": false_alarms}
     Path(args.out).write_text(json.dumps(record, indent=2) + "\n")
-    ok = all(r.get("detected") for r in results if "detected" in r) and not false_alarms
+    ok = all(r.get("detected") and r.get("incidents") == 1 for r in results if "detected" in r) and not false_alarms
     print("PASS" if ok else "FAIL", json.dumps({"false_alarms": false_alarms}))
     return 0 if ok else 1
 

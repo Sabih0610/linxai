@@ -20,15 +20,18 @@ def clean_build_source():
     """Never reuse or delete checkout build/lib or stale egg-info during wheel builds."""
     metadata=tomllib.loads((ROOT/"pyproject.toml").read_text(encoding="utf-8"))
     patterns=metadata["tool"]["setuptools"]["packages"]["find"]["include"]
+    # Legacy packages ship only the modules supported code imports (pyproject [tool.linxai.wheel.only]).
+    only=metadata["tool"].get("linxai",{}).get("wheel",{}).get("only",{})
     with tempfile.TemporaryDirectory(prefix="linxai-wheel-source-") as directory:
         target=Path(directory)
-        files=[ROOT/name for name in ("pyproject.toml","uv.lock","README.md","main.py")]
+        files=[ROOT/name for name in ("pyproject.toml","uv.lock","README.md")]
         for pattern in patterns:
             for package in ROOT.glob(pattern):
                 if not package.is_dir():continue
                 for path in package.rglob("*"):
                     relative=path.relative_to(ROOT)
                     if any(part in {"__pycache__","build","dist","models","node_modules"} or part.startswith(".") for part in relative.parts):continue
+                    if relative.parts[0] in only and (len(relative.parts)!=2 or relative.parts[1] not in only[relative.parts[0]]):continue
                     if path.is_file() and path.suffix in {".py",".c",".sh",".json"}:files.append(path)
         for path in files:
             if path.is_symlink():raise ValueError("Symlink in application build inputs")

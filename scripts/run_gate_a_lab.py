@@ -47,10 +47,17 @@ def main(argv=None):
             # Same tests as the direct backend group, now all requests use installed CLI.
             class InstalledTests(LinuxIntegrationTests):
                 def run_action(self, action, params=None):
-                    result = subprocess.run([str(prefix / "bin/linxai"), action, "--parameters", json.dumps(params or {}),
-                                             "--workspace", str(self.service.registry.permitted_workspace), "--audit-path", str(self.ledger)],
-                                            shell=False, capture_output=True, text=True, cwd=temp, timeout=20)
+                    command = [str(prefix / "bin/linxai"), action, "--parameters", json.dumps(params or {}),
+                               "--workspace", str(self.service.registry.permitted_workspace), "--audit-path", str(self.ledger)]
+                    result = subprocess.run(command, shell=False, capture_output=True, text=True, cwd=temp, timeout=20)
                     data = json.loads(result.stdout)
+                    if data["status"] == "confirmation_required":
+                        # 11 Dec 2026 (CA-01): a state-changing typed action shows its preview (exit 3) and runs
+                        # only when the same request is repeated with the digest of that preview.
+                        self.assertEqual(result.returncode, 3, result.stderr)
+                        result = subprocess.run([*command, "--digest", data["digest"]], shell=False, capture_output=True,
+                                                text=True, cwd=temp, timeout=20)
+                        data = json.loads(result.stdout)
                     self.assertEqual(result.returncode, 0 if data["status"] == "succeeded" else 2, result.stderr)
                     from types import SimpleNamespace
                     return SimpleNamespace(**data)

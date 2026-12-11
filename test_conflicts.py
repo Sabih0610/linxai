@@ -27,7 +27,10 @@ def fake_systemctl(argv):
 
 
 def run(action, firewall=False, ports=frozenset(), **parameters):
-    return analyze(action, parameters, runner=fake_systemctl, firewall=lambda: firewall, ports=lambda: set(ports))
+    # allowlist: unknown here, so an installed /etc/linxai/broker.json cannot change these results
+    # (the allowlist finding has its own tests in test_fix_opscore).
+    return analyze(action, parameters, runner=fake_systemctl, firewall=lambda: firewall, ports=lambda: set(ports),
+                   allowlist=lambda: None)
 
 
 class ConflictTests(unittest.TestCase):

@@ -1,5 +1,5 @@
 """Root-owned service mechanism. No wire authority, argv or raw shell is accepted."""
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 import json
 import os
 from pathlib import Path
@@ -21,6 +21,24 @@ FACE_ADMIN = frozenset({"auth.face.enroll", "auth.face.revoke"})
 PROCESS_ADMIN = frozenset({"process.priority.restore"})
 FIREWALL_ADMIN = frozenset({"firewall.inspect"})      # read-only, but the rules are root-only
 ADMIN = SERVICE_ADMIN | RESPONSE_ADMIN | FACE_ADMIN | PROCESS_ADMIN | FIREWALL_ADMIN
+# Units the broker never starts, stops or restarts, whatever the root allowlist says: LINxAI's own
+# daemons (the same set scripts/install_system.py refuses) and the OS authorization path.
+PROTECTED_UNITS = frozenset({"linxai-broker.service", "linxai-sensor.service", "linxai-policy.service",
+                             "linxai-face.service", "linxai-agent.service", "linxai-monitor.service",
+                             "polkit.service", "dbus.service"})
+
+
+def approval_target(prepared, uid):
+    """What an authorization is for, in the words the owner is shown (OS prompt, face challenge)."""
+    target = getattr(prepared.parameters, "service", getattr(prepared.parameters, "policy_id", ""))
+    if hasattr(prepared.parameters, "address"):
+        target += f" {prepared.parameters.address}:{prepared.parameters.port} for {prepared.parameters.duration}s"
+    if prepared.contract.identifier in FACE_ADMIN:target=f"account UID {uid}"
+    if prepared.contract.identifier in PROCESS_ADMIN:
+        target = f"process {prepared.parameters.pid} (start {prepared.parameters.start_ticks}) to nice {prepared.parameters.nice}"
+    if prepared.contract.identifier in FIREWALL_ADMIN:
+        target = f"read firewall rules for {prepared.parameters.protocol} port {prepared.parameters.port}"
+    return target
 
 
 @dataclass(frozen=True)
@@ -66,22 +84,18 @@ class Polkit:
         peer.validate()
         if operation.prepared.contract.identifier not in FACE_ADMIN:
             try:
-                from security.face import FaceClient
-                if FaceClient().authorize(peer,operation) is True:
+                # Face is offered only where the OS password prompt would be: an active, local
+                # session of the owner (the polkit actions are allow_active only).
+                from security.face import FaceClient, local_active_session
+                if (local_active_session(peer, self.runner, operation.operation_id) is True
+                        and FaceClient().authorize(peer,operation) is True):
                     peer.validate();self.last_method="qualified_face";return True
             except Exception:
                 pass  # Face failure never suppresses trusted OS password fallback.
         self.runner._trusted_executable("/usr/bin/pkcheck")
         prepared = operation.prepared
         digest = fingerprint(operation)
-        target = getattr(prepared.parameters, "service", getattr(prepared.parameters, "policy_id", ""))
-        if hasattr(prepared.parameters, "address"):
-            target += f" {prepared.parameters.address}:{prepared.parameters.port} for {prepared.parameters.duration}s"
-        if prepared.contract.identifier in FACE_ADMIN:target=f"account UID {peer.uid}"
-        if prepared.contract.identifier in PROCESS_ADMIN:
-            target = f"process {prepared.parameters.pid} (start {prepared.parameters.start_ticks}) to nice {prepared.parameters.nice}"
-        if prepared.contract.identifier in FIREWALL_ADMIN:
-            target = f"read firewall rules for {prepared.parameters.protocol} port {prepared.parameters.port}"
+        target = approval_target(prepared, peer.uid)
         action_id = ("org.linxai.response.manage" if prepared.contract.identifier in RESPONSE_ADMIN else
                      "org.linxai.face.manage" if prepared.contract.identifier in FACE_ADMIN else
                      "org.linxai.process.manage" if prepared.contract.identifier in PROCESS_ADMIN else
@@ -96,7 +110,13 @@ class Polkit:
         result = self.runner._run(operation.operation_id, argv, b"", 120)
         if result.error or result.returncode != 0:
             status = "authentication_cancelled" if result.returncode == 3 else "authentication_authorization_required"
-            raise _Stop(status, "OS authorization denied, unavailable, cancelled or timed out")
+            # pkcheck(1) exit codes: 1 not authorized, 2 no authentication agent, 3 dismissed.
+            # Only these fixed sentences leave the broker; pkcheck's own output never does.
+            reason = ("OS authorization check could not be completed (unavailable or timed out); nothing was changed" if result.error
+                      else "OS authorization prompt was dismissed; nothing was changed" if result.returncode == 3
+                      else "OS authorization is required but no authentication agent is available for this session; nothing was changed" if result.returncode == 2
+                      else "OS authorization was refused (authentication failed, or this session is not allowed to authorize); nothing was changed")
+            raise _Stop(status, reason)
         peer.validate()
         self.last_method="polkit"
         return True
@@ -204,7 +224,7 @@ class BrokerService(OperationService):
         return self.id
 
     def _authorize(self, identity, prepared):
-        if identity.uid != self.owner_uid or identity != self.peer.validate() or prepared.contract.identifier not in ADMIN or (prepared.contract.identifier in SERVICE_ADMIN and prepared.parameters.service not in self.services):
+        if identity.uid != self.owner_uid or identity != self.peer.validate() or prepared.contract.identifier not in ADMIN or (prepared.contract.identifier in SERVICE_ADMIN and (prepared.parameters.service not in self.services or prepared.parameters.service in PROTECTED_UNITS)):
             raise _Stop("authorization_denied", "Caller, action or service not in root-owned allowlist")
         operation = Operation(self.id, identity, json.dumps(self.request, sort_keys=True, separators=(",", ":"), allow_nan=False), prepared)
         digest = fingerprint(operation)
@@ -239,14 +259,22 @@ class Broker:
             raise ValueError("Non-root owner and 1–32 explicit services required")
         self.owner_uid = owner_uid
         self.services = frozenset(normalize_service(s) for s in services)
-        if {"linxai-broker.service", "polkit.service", "dbus.service"} & self.services:
+        if PROTECTED_UNITS & self.services:
             raise ValueError("Broker/authentication infrastructure cannot be managed")
         self.store, self.audit = store, audit
         self.system_factory, self.authorizer_factory = system_factory, authorizer_factory
 
+    # Why admission refused, as fixed text: the job layer records it for the owner, and nothing
+    # taken from the request, the peer or an exception message is ever echoed.
+    REFUSED = {"envelope": "the request envelope is not supported",
+               "owner": "the calling account is not the configured owner",
+               "action": "the request is not an accepted typed administrative action",
+               "replay": "the request ID was already used, or the admission record could not be written",
+               "dispatch": "the operation could not be started"}
+
     def handle(self, peer, envelope):
         from uuid import uuid4
-        operation_id, result = str(uuid4()), None
+        operation_id, result, stage = str(uuid4()), None, "envelope"
         try:
             # "interactive": False is the only optional field, and it can only remove a way to
             # authorize (no OS prompt); it never grants anything.
@@ -255,9 +283,11 @@ class Broker:
                 raise ValueError("Unsupported broker envelope")
             interactive = "interactive" not in envelope
             operation_id = ipc.request_id(envelope["request_id"])
+            stage = "owner"
             identity = peer.validate()
             if identity.uid != self.owner_uid:
                 raise PermissionError("Peer account is not the configured owner")
+            stage = "action"
             request = envelope["request"]
             if not isinstance(request, dict) or set(request) != {"action", "parameters"}:
                 raise ValueError("Only typed action/parameters accepted")
@@ -267,9 +297,11 @@ class Broker:
             # Persistent admission precedes authentication or dispatch; never retry an ID.
             # Retention keeps the newest 8000 IDs: an older ID could only be replayed through a
             # fresh polkit authentication of the same exact operation.
+            stage = "replay"
             if hasattr(self.store, "retire"):
                 self.store.retire("broker_request", lambda old: old.get("state") != "admitted", high=9500, keep=8000)
             self.store.put("broker_request", operation_id, {"uid": identity.uid, "state": "admitted"}, replace=False, limit=10000)
+            stage = "dispatch"
             system = self.system_factory(peer)
             service = BrokerService(operation_id, request, peer, self.owner_uid, self.services, system,
                                     self.authorizer_factory(system), self.audit, interactive=interactive)
@@ -279,9 +311,9 @@ class Broker:
         except Exception as exc:
             # No exception exposes authentication output, credentials or executable data.
             result = (OperationResult(operation_id, "broker_record_failed", "Dispatch result could not be persisted; review correlated root audit", executed=result.executed, verified=result.verified, audit_complete=False)
-                      if result is not None else OperationResult(operation_id, "broker_denied", f"Broker admission/replay refused: {type(exc).__name__}", audit_complete=False))
+                      if result is not None else OperationResult(operation_id, "broker_denied", f"Broker admission/replay refused: {self.REFUSED[stage]} ({type(exc).__name__})", audit_complete=False))
             try:
-                self.audit.append({"operation_id": operation_id, "phase": "result", "status": result.status, "fingerprint": "", "details": {"error_type": type(exc).__name__}})
+                self.audit.append({"operation_id": operation_id, "phase": "result", "status": result.status, "fingerprint": "", "details": {"error_type": type(exc).__name__, "stage": stage}})
                 if result.status != "broker_record_failed":
                     result = OperationResult(operation_id, result.status, result.reason)
             except Exception:
@@ -296,6 +328,7 @@ class BrokerClient:
     def run(self, request, *, operation_id=None, interactive=True):
         from uuid import uuid4
         operation_id = operation_id or str(uuid4())
+        sent = False
         try:
             info = Path(self.path).lstat()
             SupervisedLinuxAdapter()._directories(Path(self.path).parent, 0)
@@ -309,13 +342,78 @@ class BrokerClient:
                 envelope = {"version": 1, "request_id": operation_id, "request": request}
                 if interactive is False:
                     envelope["interactive"] = False
+                sent = True              # from here the broker may have the request
                 ipc.send(sock, envelope)
                 value = ipc.receive(sock, timeout=160)
             if value.get("operation_id") != operation_id:
                 raise ValueError("Uncorrelated broker response")
-            return OperationResult(**value)
+            # A newer broker may add result fields (returncode and duration_s were added on
+            # 11 Dec 2026); fields this client does not know are ignored, not treated as a lost reply.
+            known = {field.name for field in fields(OperationResult)}
+            return OperationResult(**{key: item for key, item in value.items() if key in known})
         except Exception:
-            return OperationResult(operation_id, "authentication_authorization_required", "Trusted broker unavailable or response unconfirmed; do not automatically retry", executed=None, audit_complete=False)
+            # Same status and fields as before; the reason now says which of the two happened.
+            reason = ("Trusted broker response unconfirmed: the request was sent and the action may have run; do not automatically retry" if sent else
+                      "Trusted broker unavailable (not installed, not running or its socket is not trusted): nothing was sent; do not automatically retry")
+            return OperationResult(operation_id, "authentication_authorization_required", reason, executed=None, audit_complete=False)
+
+
+class Refusals:
+    """Audit lines for connections refused before dispatch (wrong account, set-id, malformed).
+
+    Any local process can connect, so the lines are bounded: the first LIMIT refusals in each
+    WINDOW seconds are recorded one by one, the rest are counted and reported in one line when
+    the next window opens. A flood therefore cannot turn the root ledger over."""
+    LIMIT, WINDOW = 8, 60
+
+    def __init__(self, audit, clock=time.monotonic):
+        self.audit, self.clock, self.lock = audit, clock, threading.Lock()
+        self.opened, self.listed, self.counted = None, 0, 0
+
+    def record(self, stage, error_type, credentials=None):
+        from uuid import uuid4
+        lines = []
+        with self.lock:
+            now = self.clock()
+            if self.opened is None or now - self.opened >= self.WINDOW:
+                if self.counted:
+                    lines.append(("further_connections_refused", {"count": self.counted, "window_s": self.WINDOW}))
+                self.opened, self.listed, self.counted = now, 0, 0
+            if self.listed < self.LIMIT:
+                self.listed += 1
+                details = {"stage": stage, "error_type": error_type}
+                if credentials is not None:       # kernel SO_PEERCRED values, never peer-supplied text
+                    details.update(pid=int(credentials[0]), uid=int(credentials[1]), gid=int(credentials[2]))
+                lines.append(("reply_failed" if stage == "reply" else "connection_refused", details))
+            else:
+                self.counted += 1
+            for status, details in lines:
+                try:
+                    self.audit.append({"operation_id": str(uuid4()), "phase": "admission", "status": status, "fingerprint": "", "details": details})
+                except Exception:
+                    pass  # A refusal that cannot be recorded is still a refusal; the broker keeps serving.
+
+
+def serve(conn, broker, refusals):
+    """One accepted connection. Malformed/disconnected peers never reach dispatch."""
+    stage, seen = "peer", None
+    with conn:
+        try:
+            conn.settimeout(5)
+            seen = ipc.credentials(conn)
+            peer = Peer.read(conn)
+            if peer.uid != broker.owner_uid:
+                stage = "owner"
+                raise PermissionError("Wrong owner")
+            stage = "request"
+            if conn.recv(1, socket.MSG_PEEK) == b"":
+                return  # The owner connected and closed without a byte: a liveness probe, not a refusal.
+            envelope = ipc.receive(conn)
+            conn.settimeout(160)
+            stage = "reply"
+            ipc.send(conn, broker.handle(peer, envelope))
+        except Exception as exc:
+            refusals.record(stage, type(exc).__name__, seen)
 
 
 def main():
@@ -338,20 +436,12 @@ def main():
     path = Path("/run/linxai/broker.sock")
     system._directories(path.parent, 0)
     slots = threading.BoundedSemaphore(4)
+    refusals = Refusals(broker.audit)
     def handle(conn):
-        with conn:
-            try:
-                conn.settimeout(5)
-                peer = Peer.read(conn)
-                if peer.uid != broker.owner_uid:
-                    raise PermissionError("Wrong owner")
-                envelope = ipc.receive(conn)
-                conn.settimeout(160)
-                ipc.send(conn, broker.handle(peer, envelope))
-            except Exception:
-                pass  # Malformed/disconnected peers never reach dispatch.
-            finally:
-                slots.release()
+        try:
+            serve(conn, broker, refusals)
+        finally:
+            slots.release()
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
         # A stale socket requires an operator check; never unlink an unknown entry.
         server.bind(str(path))
@@ -362,6 +452,7 @@ def main():
                 conn, _ = server.accept()
                 if not slots.acquire(blocking=False):
                     conn.close()
+                    refusals.record("busy", "AllSlotsInUse")
                     continue
                 threading.Thread(target=handle, args=(conn,), daemon=True).start()
         finally:
