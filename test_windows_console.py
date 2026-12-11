@@ -10,6 +10,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -320,10 +321,11 @@ class BridgeProgramTests(unittest.TestCase):
     def test_real_socket_relay_checks_ownership(self):
         import socket
         ns = self.exec_bridge()
-        home = tempfile.mkdtemp()
+        home = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, home, True)   # the socket and its folder never outlive the test
         folder = os.path.join(home, ".linxai"); os.mkdir(folder, 0o700)
         path = os.path.join(folder, "agent.sock")
-        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); server.bind(path); os.chmod(path, 0o600); server.listen(1)
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); self.addCleanup(server.close)
+        server.bind(path); os.chmod(path, 0o600); server.listen(1)
         def serve():
             conn, _ = server.accept()
             with conn:

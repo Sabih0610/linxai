@@ -93,6 +93,15 @@ class Store:
             row = self.db.execute("SELECT body FROM records WHERE kind=? AND id=?", (kind, key)).fetchone()
         return json.loads(row[0]) if row else None
 
+    def match_prefix(self, kind, prefix, limit=2):
+        """Up to `limit` stored ids of `kind` that start with `prefix` (literal match, no wildcards)."""
+        if not isinstance(prefix, str) or not prefix:
+            return []
+        with self.lock:
+            rows = self.db.execute("SELECT id FROM records WHERE kind=? AND substr(id,1,?)=? ORDER BY id LIMIT ?",
+                                   (kind, len(prefix), prefix, limit)).fetchall()
+        return [row[0] for row in rows]
+
     def list(self, kind, limit=100):
         with self.lock:
             rows = self.db.execute("SELECT body FROM records WHERE kind=? ORDER BY updated DESC LIMIT ?", (kind, min(max(limit, 1), 1000))).fetchall()

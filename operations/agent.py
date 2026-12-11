@@ -28,6 +28,26 @@ BUSY = ("The security monitor is writing a large batch (for example while catchi
 ID_FIELD = re.compile(r"[0-9A-Za-z-]{8,64}")
 
 
+def resolve_record_id(store, kinds, ident):
+    """(kind, full id) of the stored record `ident` names, or None when none does.
+
+    An exact id always wins. Otherwise only a prefix of 8 or more characters (what --timeline
+    prints) may match, and only when exactly one record has it; a short or ambiguous prefix is
+    refused with a sentence. Applied only to incident and anomaly ids where they are read:
+    confirmation digests, job approvals and other identifiers are never matched this way."""
+    for kind in kinds:
+        if store.get(kind, ident):
+            return kind, ident
+    if not ID_FIELD.fullmatch(ident):
+        if re.fullmatch(r"[0-9A-Za-z-]{1,7}", ident):
+            raise ValueError("An id prefix needs at least 8 characters; copy more of the id from --timeline")
+        return None
+    matches = [(kind, full) for kind in kinds for full in store.match_prefix(kind, ident)]
+    if len(matches) > 1:
+        raise ValueError("That id prefix matches more than one record; give more characters of the id")
+    return matches[0] if matches else None
+
+
 class Busy(RuntimeError):
     """The monitor held its database's write lock longer than the 5 s wait; nothing is wrong."""
 
@@ -193,11 +213,14 @@ class Agent:
             audit = tail_jsonl(ledger, 200, operation_id=row.get("operation_id")) if row.get("operation_id") else []
             return {"kind": "job", "id": key, "explanation": explain_job(row, audit),
                     "outcome": outcome(row, time.time()), "result_text": result_text(row)}
-        found = self.security_read(lambda security: (security.get("incident", key), security.get("anomaly", key)))
-        if found and found[0]:
-            return {"kind": "incident", "id": key, "explanation": explain_incident(found[0])}
-        if found and found[1]:
-            return {"kind": "anomaly", "id": key, "explanation": explain_anomaly(found[1])}
+        def lookup(security):
+            match = resolve_record_id(security, ("incident", "anomaly"), key)
+            return match and (*match, security.get(*match))
+        found = self.security_read(lookup)
+        if found and found[0] == "incident":
+            return {"kind": "incident", "id": found[1], "explanation": explain_incident(found[2])}
+        if found and found[0] == "anomaly":
+            return {"kind": "anomaly", "id": found[1], "explanation": explain_anomaly(found[2])}
         raise ValueError("No job, incident or anomaly with that id")
 
     @staticmethod
@@ -301,7 +324,10 @@ class Agent:
             # Owner-initiated: an ordinary interactive preview; the broker still asks for OS authorization.
             return self.jobs.preview(self.priority.restoration(request["id"]), text="Restore priority lowered by the automatic policy")
         if method == "propose_response":
-            incident = self.security_read(lambda security: security.get("incident", request["incident_id"]))
+            def lookup(security):
+                found = resolve_record_id(security, ("incident",), str(request["incident_id"])[:64])
+                return security.get(*found) if found else None
+            incident = self.security_read(lookup)
             if not incident: raise ValueError("Unknown incident")
             # Owner-initiated: interactive, so the broker can ask for the password (or face).
             return self.responses.propose(incident, interactive=True)
