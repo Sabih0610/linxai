@@ -18,7 +18,7 @@ import time
 
 from ui.plain import (ADVANCED_ACTIONS, ADVANCED_EXAMPLES, FINAL_STATES, HELP_LINES, SUGGESTIONS, default_voice_model,
                       fill_tokens, job_result, job_rows, local_answer, plain_failure, point_value_candidates, preview_card,
-                      protection, readiness_lines, status_strip, threat_summary, voice_hint)
+                      protection, readiness_lines, remote_not_approved, status_strip, threat_summary, voice_hint)
 from ui.render import (clean, format_detail, format_explanation, format_health, format_inspection, format_log_records,
                        format_priority, format_status, format_timeline, health_rows, parse_settings)
 
@@ -548,7 +548,7 @@ def build_window(client, voice_model=None, readiness=None):
             self.active, self.preview = None, None
             self.confirm_button.setEnabled(False)
             if card is None: return
-            for widget in (card.confirm, card.dismiss, card.valid):
+            for widget in (card.confirm, card.dismiss, card.valid, getattr(card, "approve", None)):
                 if widget is not None: widget.hide()
             card.labels[0].setText("LINxAI")
             card.add(reason, tone="muted")
@@ -645,6 +645,11 @@ def build_window(client, voice_model=None, readiness=None):
             card.confirm.setEnabled(False)
             card.dismiss = push("Cancel", lambda: self.cancel_preview(card))
             buttons.addWidget(card.confirm); buttons.addWidget(card.dismiss)
+            card.approve = None
+            if chrome is not None and view["admin"] and callable(getattr(chrome, "can_approve", None)) and chrome.can_approve():      # Windows console, remote approval enabled
+                card.approve = push("Approve on the server…", lambda: self.approve_remote(card))
+                card.approve.setEnabled(False)
+                buttons.addWidget(card.approve)
             card.with_details(view["details"], buttons)
             card.valid = text_label("", "muted", wrap=False)
             buttons.addWidget(card.valid); buttons.addStretch(1)
@@ -668,6 +673,7 @@ def build_window(client, voice_model=None, readiness=None):
             try:
                 if self.active is card and self.preview is card.row:
                     card.confirm.setEnabled(True)
+                    if getattr(card, "approve", None) is not None: card.approve.setEnabled(True)
             except RuntimeError:
                 pass                                   # the window closed first
 
@@ -713,6 +719,32 @@ def build_window(client, voice_model=None, readiness=None):
                 restyle(card.status, tone="bad")
             self.call(lambda: client.call("confirm", id=row["id"], digest=row["digest"]), queued, refused)
 
+        def approve_remote(self, card):
+            """Opens the approval terminal for this preview (Windows console only). This window confirms nothing and
+            has no password field: the person confirms and types the password in the terminal, and the result comes back
+            through the normal job watch."""
+            row = self.preview
+            if card is not self.active or not row or row is not card.row or "id" not in row or "digest" not in row:
+                return
+            if card.deadline is not None and time.monotonic() >= card.deadline:
+                self.tick()
+                return
+            try:
+                chrome.approve(row["id"], row["digest"])
+            except Exception as exc:
+                card.status.setText("The approval window could not be opened: " + clean(str(exc), 200)); card.status.show()
+                restyle(card.status, tone="bad")
+                return
+            self.active, self.preview = None, None
+            for widget in (card.confirm, card.dismiss, card.valid, card.approve): widget.hide()
+            card.labels[0].setText("LINxAI")
+            card.job, card.remote = row["id"], True
+            self.watching[card.job] = card
+            card.status.setText("Waiting for you in the terminal window: check the code " + row["digest"][:12]
+                                + ", type yes, then your server password there.")
+            card.status.show()
+            self.notify("Approve in the terminal window that opened. Nothing has run yet.")
+
         def refresh_soon(self):
             try: self.refresh()
             except RuntimeError: pass
@@ -733,6 +765,8 @@ def build_window(client, voice_model=None, readiness=None):
             if not result["final"]:
                 return
             self.watching.pop(card.job, None)
+            if getattr(card, "remote", False) and remote_not_approved(row):
+                result = {**result, "ok": False, "headline": remote_not_approved(row), "lines": []}
             if card.stop is not None: card.stop.hide()
             card.status.setText(result["headline"]); card.status.show()
             restyle(card.status, tone={True: "ok", False: "bad"}.get(result["ok"], "muted"))
@@ -1295,6 +1329,11 @@ def build_window(client, voice_model=None, readiness=None):
                         def failed(reason, card=card):
                             card.fetching = False
                         self.call(lambda key=key: client.call("job", id=key), fetched, failed)
+                elif getattr(card, "remote", False) and row.get("state") == "preview":     # still waiting at the terminal
+                    if isinstance(row.get("expires"), (int, float)) and row["expires"] < time.time():
+                        self.watching.pop(row["id"], None)
+                        card.status.setText("Not approved. Nothing was changed (the preview expired).")
+                        restyle(card.status, tone="bad")
                 else:
                     card.status.setText(job_result({"state": row.get("state"), "privilege": card.row.get("privilege")})["headline"])
 

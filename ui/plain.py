@@ -611,6 +611,19 @@ def _readable_extra(row, result):
     return None
 
 
+def remote_not_approved(row):
+    """The one plain sentence for a job the owner did not approve (cancelled, wrong or no password,
+    dismissed prompt) when nothing ran; None for every other outcome. Used by the remote approval flow."""
+    row = _dict(row)
+    result = _dict(row.get("result"))
+    state = row.get("state")
+    if state == "cancelled" and not result:
+        return "Not approved. Nothing was changed."
+    if state == "failed" and result.get("executed") is False and str(result.get("status") or "").startswith("authentication_"):
+        return "Not approved. Nothing was changed."
+    return None
+
+
 def job_result(row):
     """A job as the Assistant shows it: {"final", "ok", "headline", "lines", "mono", "state"}.
     Readable figures for the common requests; never "postconditions verified", never raw JSON."""

@@ -121,10 +121,9 @@ against a real server (or `--fake`) and saves screenshots (see section 7).
 * **Not covered:** a compromised Windows account can use the saved key like the user can; the key file's
   protection is the owner's. Host-key trust is only as good as the fingerprint comparison.
 
-Version two (not built): either (a) a deliberately installed, narrowly scoped polkit rule that lets the
-broker accept an approval from a remote session of the owner only for named LINxAI actions, protected by
-a second factor, or (b) an approval carried by the existing face/voice path on the server. Both change
-server security and need an owner decision.
+Version two is section 9 (built 12 December 2026, not yet run on a real server): approval through SSH's
+own login, a helper on the server and one optional polkit rule the owner installs on purpose. Without that
+rule everything in this section stays exactly as described.
 
 ## 6. Decisions taken (owner unavailable)
 
@@ -224,7 +223,8 @@ The VM stall may be unrelated; it began about ten minutes after that agent and o
 ## 8. Not verified (honest list)
 
 * Reconnect is not reliable in every run: 1 of 2 real-VM runs failed once with an unexplained intermittent ssh failure (section 7). The administrator action was previewed only, never confirmed.
-* Any real **administrator** action from Windows. The polkit observation is read-only; no action was run, no password was typed.
+* Any real **administrator** action from Windows, version one or two. Version two (section 9) is unit-tested with a fake agent and fake text agent only; no
+  real `pkttyagent`, polkit rule, `cmd.exe` console window or password prompt was exercised, and `pkttyagent --help` and the actions file were the only things read from the lab VM. The polkit observation is read-only; no action was run, no password was typed.
 * Face and voice (out of scope), Windows Defender/SmartScreen behaviour of the unsigned exe, high-DPI and dark theme on a real desktop.
 * A key with a passphrase, `ssh-agent`, a server with `python3` older than 3.8, non-OpenSSH servers, a server whose home directory is on a slow network mount.
 * Several servers in one session beyond the unit-tested activate/close path; the Servers screen was exercised only offscreen through its construction, not clicked through.
@@ -232,3 +232,126 @@ The VM stall may be unrelated; it began about ten minutes after that agent and o
 * The offscreen screenshots use the Windows offscreen plugin with `QT_QPA_FONTDIR`; fonts differ from a real desktop.
 * `test_fix_devices.SoakSummaryTests` (3 cases) error in this worktree because their input files are git-ignored
   (`*.jsonl`) and exist only in the main checkout. They are unrelated to this work.
+
+## 9. Administrator actions from the console (version two, optional)
+
+**Status:** implemented and unit-tested offline (`test_windows_approval.py`); **not run against a real polkit,
+`pkttyagent` or console window**. The owner procedure in 9.6 is the first real test.
+
+### 9.1 What the person sees
+
+On an administrator preview card, **only when the server reports remote approval as enabled** and the saved server names its LINxAI
+folder, the window shows **Approve on the server…** next to Cancel. Pressing it opens an ordinary visible console window running
+the PC's OpenSSH client (`ssh -t`, same key, same strict host keys, password and keyboard-interactive off, so *ssh itself* can never ask for a
+password). On the server that window runs the helper, which shows the action, target, risk and the confirmation digest, and asks the person to
+type `yes`. Then the **server's own polkit text prompt** asks for the administrator password in that same window. The LINxAI window waits
+for the job's result through its normal connection and shows the verified outcome. A `no`, a cancelled prompt, a wrong password or an expired
+preview all end as **"Not approved. Nothing was changed."**. The LINxAI window has no password field, never reads, stores, logs or forwards the
+password, and never reads from or writes to that terminal (it hands over a command line and is done: `ui.remote.open_terminal`).
+Without the rule the card shows today's plain message.
+
+### 9.2 The pieces
+
+| Piece | Where | What it can do |
+|---|---|---|
+| `operations/approve_helper.py` | server, user application, ordinary user, no setuid, no port | name one job the agent issued, show it, ask `yes`, start `pkttyagent`, call the agent's own `confirm` for that job and digest, wait for the result |
+| `operations/remote_approval.py` | server (agent) and tests | builds the rule text; `challenge_possible()` runs `pkcheck` **without** `--allow-user-interaction` to ask polkit whether it *would* ask (exit 2). The agent reports that as `status.remote_approval`, cached 10 s |
+| the optional polkit rule | `/etc/polkit-1/rules.d/49-linxai-remote-approval.rules`, installed by `install_system.py install --allow-remote-approval`, removed by `uninstall` and by any install without the option | makes polkit **ask** for an administrator password for the owner's processes, for four LINxAI action ids, whatever session they are in |
+| `ui.remote.approval_command`, `ui.console.Console.approve` | PC | build and open the terminal command; only a UUID job id and 64 hex digits can reach the server's shell |
+
+Nothing in the broker, its polkit *actions* file, `jobs.py` or the agent's confirm path was loosened. The agent change is one read-only status field.
+
+### 9.3 The rule, and why `auth_admin`
+
+```js
+polkit.addRule(function(action, subject) {
+    if (subject.user == "<owner>" &&
+        (action.id == "org.linxai.service.manage" ||
+         action.id == "org.linxai.response.manage" ||
+         action.id == "org.linxai.process.manage" ||
+         action.id == "org.linxai.firewall.read")) {
+        return polkit.Result.AUTH_ADMIN;
+    }
+    return polkit.Result.NOT_HANDLED;
+});
+```
+
+* **Same requirement as locally.** The shipped actions file says `allow_active = auth_admin`. The rule returns `AUTH_ADMIN`, so a remote
+  approval needs exactly what a local one needs: an administrator's password, typed every time. `auth_self` would have been weaker, and
+  `AUTH_ADMIN_KEEP` / `AUTH_SELF_KEEP` would cache an approval; none of them is used. `YES` cannot be returned: the only values in the text are
+  `AUTH_ADMIN` and "no opinion" (tests scan for every other result word, and run the rule under `node` against every user and action when
+  `node` is installed).
+* **Names only the broker's own action ids** (the four above; `org.linxai.face.manage` is left out, because face enrollment needs the local camera) **and
+  only the configured owner**, as a plain Linux user name checked against `[a-z_][a-z0-9_-]{0,31}` before it is written (no quote or code can enter the file).
+  Every other action and user is `NOT_HANDLED` and keeps polkit's own policy.
+* It does not turn a remote session into a local one and does not touch `allow_any`/`allow_inactive`/`allow_active` in the actions file.
+
+### 9.4 Why this works, and the one dependency
+
+The broker's `pkcheck` names the **agent process** (the broker's peer) as the polkit subject, not the SSH session. polkit decides which
+authentication agent to ask by that subject's session. So the helper registers `pkttyagent --process <agent pid>,<start>` (the pid is
+the one the kernel reports on the helper's own connection to the agent socket, `SO_PEERCRED`, never text), which is exactly the session polkit will
+look up. If polkit refuses to register an agent for another process, the helper falls back to registering for its own process, which only matches
+when polkit judges both processes to be in the same session (the agent, a user-manager process with no session of its own, is judged by the account's
+display session). **Neither registration has been observed on a real polkit.** If neither is accepted, or the prompt never reaches the terminal, the
+result is a refusal ("no authentication agent … nothing was changed"), never an approval.
+
+### 9.5 Threat notes
+
+*What a stolen SSH key can do* (unchanged by this work): everything the console can do as that user without root: previews, reads,
+non-administrator actions that the person confirms in the window. A thief holding the key is the person, to the agent.
+
+*Without the rule:* a stolen key cannot run an administrator action at all (polkit refuses an SSH session without asking), so there is nothing to
+phish for from remote. The plain message stays.
+
+*With the rule:* a stolen key can additionally **cause a password prompt** to be raised (preview, then run the helper in its own terminal), and
+the action runs **only if the administrator password is then typed into that terminal.** The key alone is not enough; the password is still required
+**every time** because the rule yields `AUTH_ADMIN` (no `yes`, no `_KEEP`), polkit asks again for each request, and the broker's own grant lives 30 s
+inside one request. The added exposure is therefore *key + password from a remote place*, instead of *password at the machine*: a thief who has the key
+and also gets the password (a keylogger on the Windows PC, a shoulder-surfed prompt, a reused password) can now act from anywhere, which
+they could not before. That is the price of the feature and why it is off by default. Mitigations the owner controls: protect the key file, keep the
+owner's administrator password unique, keep the broker's service allowlist short (`/etc/linxai/broker.json`), and remove the rule when it is not needed.
+The rule also applies to the owner's other processes (not only the helper), as local approval does: any owner process can already ask for a prompt
+at a local desktop, and still needs the password.
+
+*Why the password is still required:* nothing here can answer a polkit challenge except an authentication agent that collects an administrator's
+credential. The helper only starts the standard text agent; it never sees the credential. A model, a flag in the window, the helper's `yes`, or the
+SSH login do not authenticate anything: the `yes` only confirms the exact preview (as the Confirm button does).
+
+*Replay and digest binding:* the helper names a job id and digest and **builds no request**. It asks the agent for that job and refuses
+unless the agent returns exactly that id and digest (constant-time compare), the job is still an unconfirmed `preview`, has not expired (one minute),
+is an administrator action and is not an automatic one. Confirming goes through the agent's existing `confirm(id, digest)`, which re-checks the digest and the
+resolved target and consumes the preview, so a second run of the helper for the same job is refused ("already confirmed"). The broker then admits the request id once
+(replay store) and asks polkit with the operation's own digest as a detail. One approval is one `pkcheck` for one operation; nothing is cached or reused.
+A different job, or a modified digest, is refused before anything is confirmed (tests: unissued job id, unissued digest, a reply naming another job, malformed arguments, expired,
+already-confirmed, non-administrator and automatic previews).
+
+*What is logged:* (1) sshd's auth log: the key login of the terminal session (and the connection's own); (2) the agent's ledger
+(`linxai --logs --module broker`): the dispatch record and the broker's answer, as for any administrator job; **it does not say the approval came from
+the console**; (3) the root broker ledger: the admission and result; (4) polkit/journal: the authentication of the administrator and the action id and
+digest detail. The helper writes no log of its own and never records anything typed. The installer's log records that the rule was installed or removed
+(`remote_approval` in its record and `status`).
+
+*Not covered:* a compromised server or root, a compromised Windows account (it can open the terminal and watch the password being typed), shoulder surfing of
+the console window, and anything about the polkit versions other than the lab's (124). The rule must be reviewed by the owner before installing: it is the
+only new authority on the server and is a file of 15 lines (five of them comments).
+
+### 9.6 Owner procedure to enable and try it (needs the owner's password; not run by the build)
+
+On the **server**, as the owner's administrator account (the same steps as the existing system install; `--allow-remote-approval` is the only addition):
+
+```sh
+python3 -I scripts/package_trusted.py linxai-trusted.tar
+sudo /usr/bin/python3 -I scripts/install_system.py install --trusted linxai-trusted.tar --components broker --service linxai-lab-acceptance.service --allow-remote-approval
+sudo cat /etc/polkit-1/rules.d/49-linxai-remote-approval.rules          # review it: 15 lines, your account name, four action ids
+```
+
+(`--components` and the services follow whatever is already installed; on an existing install rerun with the same options plus the new one. An upgrade
+without `--allow-remote-approval` removes the rule.) Then, with `linxai-agent` running as the owner and the saved server's **LINxAI folder on the server** set (for example
+`/home/linxai/linxai-lab/fix-20261211/src`) in the console's Servers screen:
+
+1. In the console, connect; ask "restart linxai-lab-acceptance". The card says "Password needed: Yes. Press Approve on the server…" and shows **Approve on the server…**. (If the
+   button is missing, run `pkcheck --action-id org.linxai.service.manage --process $(pgrep -f operations.agent | head -1)` from an ssh session: exit 2 means polkit would ask.)
+2. Press it. A console window opens, shows the action, target, risk, digest and the same 12-character code as the card. Type `yes`, then the administrator password at the server's prompt.
+3. The window shows the verified result. Try also: type `no`; type a wrong password; let the preview expire. Each must end "Not approved. Nothing was changed."
+4. To turn it off: `sudo /usr/bin/python3 -I scripts/install_system.py uninstall` (removes the rule with everything else) or reinstall without the option; confirm with `sudo ls /etc/polkit-1/rules.d/`.

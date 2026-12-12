@@ -754,3 +754,13 @@ Details, decisions and the honest not-verified list: `docs/WINDOWS_CONSOLE.md`.
   The AF_UNIX relay case runs only on Linux and was skipped on Windows.
 - `scripts/console_session.py` drives the window against a real server over SSH, or `--fake`. Evidence in
   `docs/evidence/windows-console/`.
+
+## Windows console remote approval (12 December 2026)
+
+- `python -B scripts/test.py offline` (Windows interpreter): 948 run, 3 errors, 42 skipped. The 3 errors are the known
+  `test_fix_devices.SoakSummaryTests` cases (git-ignored `*.jsonl` inputs absent from a worktree). 44 of the run are the new
+  `test_windows_approval.py` (rule text, installer option/uninstall, helper refusals, command shape, console wiring, wording);
+  its Qt cases and `test_windows_console.ConsoleWindowTests` pass under `scripts/test.py desktop` (28 run, 1 skipped).
+- The rule was also executed under `node` against every user and LINxAI/other action: `auth_admin` only for the owner and the four action ids.
+- Not run: a real polkit decision for an SSH session, a real `pkttyagent` (the POSIX-only `TextAgent` case skips on Windows), a real
+  `cmd.exe` console window, the installer on a real system. Procedure and threat notes: `docs/WINDOWS_CONSOLE.md` section 9.
