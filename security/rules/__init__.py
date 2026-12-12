@@ -30,10 +30,11 @@ STATES = ("active", "shadow", "retired")
 # Built-in rules an adapted rule may extend (its incident is raised under that name).
 EXTENDABLE = frozenset({"attack_tool_execution"})
 # Typed fields a predicate may read (the view built by security.events), and what each holds.
+# `invoked` is the name the program was started under: the executed file's name, or for a multi-call binary (kmod) argv[0]'s name.
 # `args` is the masked argument vector (a list of text) and `args_text` the same joined by single spaces;
 # both exist only for an exec whose command line was captured (a rule that reads them lists requires ARGV).
 FIELDS = {"path": str, "basename": str, "process": str, "uid": int, "port": int, "address": str,
-          "protocol": str, "external": bool, "write": bool, "watched": bool, "resolution": str,
+          "protocol": str, "invoked": str, "external": bool, "write": bool, "watched": bool, "resolution": str,
           "args": list, "args_text": str}
 TEXT_OPS = frozenset({"startswith", "endswith", "contains", "icontains", "contains_all"})
 LIST_OPS = frozenset({"any_equals", "any_in", "any_startswith", "any_endswith", "any_contains"})

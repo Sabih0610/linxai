@@ -63,9 +63,12 @@ echo "malware_callback_port              not reproduced on the lab"
 # no download tool, no firewall tool and no attribute tool is run.
 # rule: download_exec_from_temp (Sigma): a shell command line naming a downloader and /tmp
 case_run download_exec_from_temp sh -c ': curl /tmp/linxai-rule-probe'
-# rule: credential_file_copy_from_temp (Sigma): cp of an empty file named passwd, inside the private directory
-mkdir "$WORK/etc" && : > "$WORK/etc/passwd"
-case_run credential_file_copy_from_temp cp "$WORK/etc/passwd" "$WORK/etc/copy"
+# rule: credential_file_copy_from_temp (Sigma): the rule needs "/tmp/" in the arguments, so this case uses its own
+# mktemp -d under /tmp: an empty dummy file named passwd, copied within that directory (only cp is run, nothing
+# is started from /tmp; no real credential file is read or written), removed at once.
+CREDTMP="$(mktemp -d /tmp/linxai-rules-cred.XXXXXX)" && : > "$CREDTMP/passwd"
+case_run credential_file_copy_from_temp cp "$CREDTMP/passwd" "$CREDTMP/copy"
+[ -n "${CREDTMP:-}" ] && rm -r "$CREDTMP"
 # rule: miner_command_line (Sigma): the shell no-op with a miner option as text
 case_run miner_command_line sh -c ': --donate-level=0'
 # rule: history_file_deletion (Sigma): rm -f of a history file that does not exist

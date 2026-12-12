@@ -328,6 +328,10 @@ def external(address):
     return not any(ip.version == net.version and ip in net for net in _LOCAL_NETWORKS)
 
 
+# Executed files that are one binary under several names (symlinks), so the executed file does not say which tool ran.
+MULTICALL = frozenset({"kmod"})
+
+
 def rule_view(event, path, how, typed, tcp):
     """The typed fields an adapted rule (security.rules) may judge. Built from the event and the
     paths detect() already placed; nothing here is text from a rule."""
@@ -338,9 +342,14 @@ def rule_view(event, path, how, typed, tcp):
     else:
         view.update(path=path, basename=path.rsplit("/", 1)[-1], resolution=how or "", write=bool(target.get("write")),
                     watched=event["kind"] == "file_open" and watched(path, how, typed))
+        view["invoked"] = view["basename"]
         line = event.get("cmdline") if event["kind"] == "process_exec" else None
         if isinstance(line, dict) and isinstance(line.get("args"), list):
             view.update(args=list(line["args"]), args_text=" ".join(line["args"]))
+            # A multi-call binary: the kernel resolves insmod, modprobe and rmmod to the file kmod, so the name
+            # the program was started under is argv[0] (masked text from the command line, not a rule value).
+            if view["basename"] in MULTICALL and line["args"] and isinstance(line["args"][0], str):
+                view["invoked"] = line["args"][0].rsplit("/", 1)[-1]
     return view
 
 
