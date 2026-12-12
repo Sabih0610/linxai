@@ -236,7 +236,7 @@ def capture(buffer, stop):
 
 def _capture(buffer, stop):
     # Reuse existing probes/callback decoding; bypass the legacy unbounded log writer.
-    from ebpf.daemon import DRAIN_INTERVAL_S, drain, eBPFDaemon
+    from ebpf.daemon import DRAIN_INTERVAL_S, INODE_REFRESH_S, drain, eBPFDaemon
     # The rings are drained every 50 ms, so one drain can deliver a burst; room for 8192 admitted events.
     incoming = queue.Queue(maxsize=8192)
     class Collector(eBPFDaemon):
@@ -256,10 +256,30 @@ def _capture(buffer, stop):
     try:
         for loader in (collector._load_execve, collector._load_connect, collector._load_openat):
             probes.append(loader())
-        buffer.status.update(state="ready", hooks=["execve", "connect", "openat"], delivery="ringbuf-timed")
-        last_drops = 0.0
+        # The observation-only BPF LSM programs (kernel-resolved paths, refused attempts by inode). The
+        # 12 Dec 2026 VM run showed this service loaded only the three kprobe programs above: the
+        # lsm programs were loaded only by the legacy daemon and by the lab check, so the running
+        # sensor never produced a kernel record. Optional: a program that does not load costs only
+        # itself (_load_lsm records why) and the typed records are forwarded as before.
+        lsm = []
+        try:
+            load_lsm = getattr(collector, "_load_lsm", None)
+            if load_lsm: load_lsm()
+            lsm = list(getattr(collector, "_lsm", {}).values())
+        except Exception:
+            lsm = []
+        probes += lsm
+        hooks = ["execve", "connect", "openat"] + [name for name in getattr(collector, "hooks", {}) if name.startswith(("lsm", "inode"))]
+        buffer.status.update(state="ready", hooks=hooks, delivery="ringbuf-timed")
+        last_drops = last_inodes = 0.0
+        pairer = getattr(collector, "_pairer", None)
         while not stop.is_set():
             drain(probes)
+            if pairer is not None: pairer.flush()           # holds a typed record one drain for its kernel twin
+            if lsm and time.monotonic() - last_inodes >= INODE_REFRESH_S:
+                last_inodes = time.monotonic()
+                try: collector.refresh_watched_inodes()      # a replaced file has a new inode
+                except Exception: pass
             while True:
                 batch = []
                 for _ in range(256):
@@ -277,6 +297,7 @@ def _capture(buffer, stop):
                 last_drops = time.monotonic()
             with buffer.lock: buffer.status["last_poll"] = buffer.clock()
             stop.wait(DRAIN_INTERVAL_S)
+        if pairer is not None: pairer.flush()
         collector.account_drops(probes)          # drops in the final second are reported too
     except BaseException as exc:
         buffer.status.update(state="unavailable", error=type(exc).__name__)
