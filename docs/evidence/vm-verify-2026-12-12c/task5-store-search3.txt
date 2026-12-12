@@ -1,0 +1,8 @@
+records containing NotARealSecret in clear: 0
+event records mentioning password: 0
+true-event 1797088751.6650102 env {'path': '/usr/bin/true', 'resolution': 'kernel'} null
+true-event 1797088751.4245582 env {'path': '/usr/bin/true', 'resolution': 'kernel'} null
+true-event 1797088748.109013 env {'path': '/usr/bin/true', 'resolution': 'kernel'} null
+true-event 1797088747.906515 env {'path': '/usr/bin/true', 'resolution': 'kernel'} null
+true-event 1797088720.0507789 bash {'path': '/usr/bin/true', 'resolution': 'kernel'} null
+max updated (1797088767.0099814,)

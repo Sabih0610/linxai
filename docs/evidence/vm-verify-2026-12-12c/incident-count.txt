@@ -1,0 +1,20 @@
+incident records since 15:11:49: 26
+  1 ('attack_tool_execution', '/run/user/1000/linxai-rules.V0vz0s/gobuster')
+  1 ('attack_tool_execution', '/run/user/1000/linxai-rules.V0vz0s/ngrep')
+  1 ('attack_tool_execution', '/run/user/1000/t5.TiC4/gobuster')
+  1 ('bulk_data_removal_tool', '/usr/bin/shred')
+  1 ('doas_execution', '/run/user/1000/linxai-rules.V0vz0s/doas')
+  1 ('persistence_write_attempt', '/tmp/bypass-33exgcj8/.bashrc')
+  1 ('persistence_write_attempt', '/tmp/bypass-guuxyb78/.bashrc')
+  1 ('scheduled_job_at', '/run/user/1000/linxai-rules.V0vz0s/at')
+  12 ('sensitive_file_attempt', '/etc/shadow')
+  1 ('service_directory_execution', '/var/www/linxai-rule-probe')
+  1 ('temporary_executable_attempt', '/tmp/bypass-cb0hzu40/kw')
+  1 ('temporary_executable_attempt', '/tmp/bypass-n0y5v9yd/rt-x')
+  1 ('temporary_executable_attempt', '/tmp/kw')
+  1 ('temporary_executable_attempt', '/tmp/rt-x')
+  1 ('unusual_connection_attempt', None)
+anomaly records since 15:11:49: 1000
+[('"process_exec"', 999), ('"network_connect"', 1)]
+  linxai-agent-lab.service   loaded active running /home/linxai/linxai-lab/cee6d7c/src/.venv/bin/python -B -m operations.agent --workspace /home/linxai/linxai-ws
+  linxai-monitor-lab.service loaded active running /home/linxai/linxai-lab/cee6d7c/src/.venv/bin/python -B -m security.monitor

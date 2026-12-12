@@ -53,7 +53,7 @@ def verdict(ok, name, detail=""):
     if not ok: status["fail"] += 1
 
 print("--- one program at a time: load + attach alone (current variant), then compile the baseline variant")
-for name in daemon.LSM_PROGRAMS:
+for name, spec in daemon.LSM_PROGRAMS.items():
     text = open(os.path.join(probes, name + ".c")).read()
     try:
         alone = daemon._bpf_load_silent(text)          # verifier runs here; LSM programs attach on load

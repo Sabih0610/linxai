@@ -1,0 +1,13 @@
+application.sqlite clear=0 masked=0
+lake.sqlite clear=0 masked=0
+remote.sqlite clear=0 masked=0
+security.sqlite clear=0 masked=0
+grep: security.sqlite-journal: No such file or directory
+security.sqlite-journal clear= masked=
+grep: security.sqlite-journal: No such file or directory
+operations.jsonl clear=0 masked=0
+---
+security ['kind', 'id', 'body', 'updated']
+lake ['kind', 'id', 'body', 'updated']
+application ['kind', 'id', 'body', 'updated']
+0

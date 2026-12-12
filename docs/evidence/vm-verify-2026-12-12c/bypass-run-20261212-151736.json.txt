@@ -1,0 +1,38 @@
+{
+  "results": [
+    {
+      "id": "BP-009",
+      "title": "openat2 (and open) instead of openat",
+      "status": "fixed",
+      "expected_incident": "sensitive_file_attempt",
+      "verdict": "DETECTED",
+      "incidents": 1,
+      "paths": [
+        "/etc/shadow"
+      ],
+      "resolutions": [
+        "kernel"
+      ]
+    },
+    {
+      "id": "BP-010",
+      "title": "The root sensor's noise filter dropped the very opens the rules need (cat, sh, bash are 'noise processes')",
+      "status": "fixed",
+      "expected_incident": "sensitive_file_attempt",
+      "verdict": "DETECTED",
+      "incidents": 1,
+      "paths": [
+        "/etc/shadow"
+      ],
+      "resolutions": [
+        "kernel"
+      ]
+    },
+    {
+      "id": "BP-011",
+      "verdict": "SKIPPED (no incident defined yet)",
+      "status": "open"
+    }
+  ],
+  "failures": 0
+}
