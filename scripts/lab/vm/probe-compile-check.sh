@@ -13,7 +13,7 @@ echo "probes: $DIR; kernel $(uname -r)"
 import os, sys
 from bcc import BPF
 rc = 0
-for name in ("execve", "connect", "openat", "lsm", "lsm_open", "lsm_rename", "lsm_inode"):
+for name in ("execve", "connect", "openat", "lsm", "lsm_open", "lsm_rename", "lsm_inode", "inode_attempt"):
     text = open(os.path.join(sys.argv[1], name + ".c")).read()
     for label, flags in (("current", []), ("baseline", ["-DLINXAI_BASELINE=1"])):
         try:
