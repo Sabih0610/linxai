@@ -134,8 +134,6 @@ ssh -t -p 2222 -i C:\Users\Sabih\.ssh\id_ed25519 -o IdentitiesOnly=yes -o Strict
 
 Expect: `This preview was already confirmed, cancelled or finished. Not approved. Nothing was changed.`, exit at once, **no** `yes` prompt and no
 password prompt. Jobs tab: no new job; the broker log has no second record for that job.
-Optionally (second run on a still-valid preview): do the same command for a fresh preview while its first helper window is waiting at `yes`, type
-`yes` in only one of the two. Expect one run to proceed and the other to be refused as already confirmed.
 Result: ______________________________
 
 ## 4. Stop conditions
