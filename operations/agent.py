@@ -107,7 +107,9 @@ class Agent:
         self.registry = ActionRegistry(workspace, actor_uid=self.uid, assets_json=assets(self.state / "assets.json", self.uid))
         from ai.phrases import PhraseMatcher
         # The owner's learned wordings live beside the other per-user state (mode 600; see ai/phrases.py).
-        self.planner = Planner(self.registry, model, PhraseMatcher(self.state / "learned_phrases.json"))
+        from ai.plan_cache import PlanCache, FILE_NAME as PLAN_CACHE
+        self.planner = Planner(self.registry, model, PhraseMatcher(self.state / "learned_phrases.json"),
+                               PlanCache(self.state / PLAN_CACHE))
         self.offered, self.pending_learning = {}, {}
         from ai.network_planner import NetworkPlanner
         self.network = NetworkPlanner(self.registry, self.device_profile, self.planner.model)

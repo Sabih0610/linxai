@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT))
 GROUPS = {
     "offline": ["test_safety_regressions", "test_action_registry", "test_operations_service", "test_dev_environment", "test_gate_a", "test_broker", "test_application", "test_security_monitor", "test_security_warnings", "test_resources", "test_lake", "test_followups", "test_explain", "test_conflicts", "test_workflow_graph", "test_iot", "test_netconf_features", "test_discovery", "test_network_planner", "test_response_policy", "test_local_http", "test_workflows", "test_auth_voice", "test_candidate", "test_stability", "test_audit_records", "test_firewall", "test_desktop_render", "test_root_components", "test_voice_session", "test_face_liveness", "test_priority_policy", "test_remote_health",
                 "test_fix_auth", "test_fix_cli", "test_fix_cli2", "test_fix_detect", "test_fix_detect2", "test_fix_detect3", "test_fix_devices", "test_fix_legacy", "test_fix_opscore",
-                "test_fix_packaging", "test_fix_planner", "test_fix_planner2", "test_fix_rules", "test_fix_resources", "test_fix_sensor", "test_fix_ui", "test_windows_console", "test_windows_approval", "tests.bypass_regressions"],
+                "test_fix_packaging", "test_fix_planner", "test_fix_planner2", "test_fix_planner3", "test_fix_rules", "test_fix_resources", "test_fix_sensor", "test_fix_ui", "test_windows_console", "test_windows_approval", "tests.bypass_regressions"],
     "linux": ["tests.test_linux_integration", "tests.test_native_runtime", "tests.test_native_agent", "tests.test_native_workflows"],
     "privileged": ["tests.test_opt_in.PrivilegedTests"],
     "desktop": ["tests.test_opt_in.DesktopTests", "tests.test_desktop", "test_windows_console.ConsoleWindowTests", "test_windows_approval.ApprovalWindowTests"],

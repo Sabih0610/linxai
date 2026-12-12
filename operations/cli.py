@@ -204,6 +204,15 @@ def suggestion_lines(value):
     return lines
 
 
+def forget_plan_cache(path=None):
+    """--forget-plan-cache: delete the remembered model answers (typed plans for requests the model already planned)."""
+    from ai.plan_cache import FILE_NAME, PlanCache
+    target = Path(path or Path.home() / ".linxai" / FILE_NAME)
+    count = PlanCache(target).clear()
+    print(f"Forgot {count} remembered plan{'s' if count != 1 else ''}." if count else "There were no remembered plans.")
+    return 0
+
+
 def forget_phrases(path=None):
     """--forget-phrases: delete the wordings LINxAI learned from your choices (they are only ever extra examples
     for the offline matcher). Works while the agent is stopped; a running agent reads the file afresh."""
@@ -249,6 +258,7 @@ def _main(argv=None):
     parser.add_argument("--explain", metavar="ID", help="Explain a job, incident or anomaly in plain English")
     parser.add_argument("--timeline", type=int, metavar="N", help="Show the last N events across operations, audit, security, learning and response")
     parser.add_argument("--forget-phrases", action="store_true", help="Delete the wordings learned from your choices of suggestions")
+    parser.add_argument("--forget-plan-cache", action="store_true", help="Delete the remembered model answers (the planner answer cache)")
     parser.add_argument("--status", action="store_true", help="Show readiness of core, broker, eBPF, policy, face, voice, model, remote and logging")
     parser.add_argument("--health", action="store_true", help="Show the latest read-only health checks of configured assets")
     parser.add_argument("--health-check", metavar="ASSET", help="Run one asset's read-only checks now")
@@ -268,12 +278,14 @@ def _main(argv=None):
         return 2
     selected = sum((bool(args.action), args.ask is not None, args.confirm is not None, args.jobs, args.job is not None,
                     args.logs is not None, args.explain is not None, args.timeline is not None, args.status,
-                    args.health, args.health_check is not None, args.attack_sim, args.forget_phrases))
+                    args.health, args.health_check is not None, args.attack_sim, args.forget_phrases, args.forget_plan_cache))
     if selected != 1:
         parser.error("Select exactly one action, --ask, --confirm, --jobs, --job, --logs, --explain, --timeline, --status, "
-                     "--health, --health-check, --attack-sim or --forget-phrases")
+                     "--health, --health-check, --attack-sim, --forget-phrases or --forget-plan-cache")
     if args.forget_phrases:
         return forget_phrases()
+    if args.forget_plan_cache:
+        return forget_plan_cache()
     if args.status:
         from .status import main_status
         return main_status()

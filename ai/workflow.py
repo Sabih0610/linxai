@@ -2,7 +2,8 @@ r"""Planning as an explicit state graph (original requirement 5, LangGraph workf
 
     normalize -> deterministic --(request)--------------------------------> END
                       \--(none)--> classify_fast --(plan)--> validate -> adapt -> END
-                                         \--(none)--> model ---/
+                                         \--(none)--> match --(none)--> cache --(none)--> model ---/
+                                                 (a match or a cache hit goes to END as a typed request)
 
 Every node is a pure state update; routing is a separate function, so the same
 graph runs on LangGraph's StateGraph when the optional `langgraph` package is
@@ -18,7 +19,7 @@ from .plan_schema import validate_plan
 from operations.plans import adapt_plan
 from operations.registry import ActionError
 
-MAX_STEPS = 8
+MAX_STEPS = 9      # the longest path: normalize, deterministic, classify_fast, match, cache, model, validate, adapt
 MODEL_TEXT_LIMIT = 1000
 
 
@@ -56,6 +57,15 @@ def nodes(planner):
             update["request"], update["plan"] = found
         return update
 
+    def cache(state):
+        # Typed plans the model already produced for this exact request (ai/plan_cache.py). A hit only
+        # replaces the model call: the registry re-validates it here and Planner.propose runs the same
+        # guards, preview and confirmation as for a model answer. A miss changes nothing, not even the trace.
+        found = planner.cached_request(state["text"]) if getattr(planner, "cache", None) is not None else None
+        if found is None:
+            return {}
+        return {"request": found[0], "plan": found[1], "trace": ["cache"]}
+
     def model(state):
         if len(state["text"]) > MODEL_TEXT_LIMIT:
             # SQA 7 Dec 2026: a 5,000-character request reached the model and timed out on the
@@ -86,14 +96,15 @@ def nodes(planner):
         return {"request": typed_request(adapt_plan(state["plan"], planner.registry)), "trace": ["adapt"]}
 
     return {"normalize": normalize, "deterministic": deterministic, "classify_fast": fast, "match": match,
-            "model": model, "validate": validate, "adapt": adapt}
+            "cache": cache, "model": model, "validate": validate, "adapt": adapt}
 
 
 END = "__end__"
 EDGES = {"normalize": lambda s: "deterministic",
          "deterministic": lambda s: END if s.get("request") else "classify_fast",
          "classify_fast": lambda s: "validate" if s.get("plan") else "match",
-         "match": lambda s: END if s.get("request") else "model",
+         "match": lambda s: END if s.get("request") else "cache",
+         "cache": lambda s: END if s.get("request") else "model",
          "model": lambda s: "validate",
          "validate": lambda s: "adapt",
          "adapt": lambda s: END}
@@ -118,7 +129,7 @@ def build_langgraph(planner):
         graph.add_node(name, fn)
     graph.set_entry_point("normalize")
     for name, route in EDGES.items():
-        targets = {"deterministic", "classify_fast", "match", "model", "validate", "adapt", END}
+        targets = {"deterministic", "classify_fast", "match", "cache", "model", "validate", "adapt", END}
         graph.add_conditional_edges(name, route, {t: (LG_END if t == END else t) for t in targets})
     return graph.compile()
 

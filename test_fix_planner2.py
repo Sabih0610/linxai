@@ -541,9 +541,10 @@ class WorkflowTests(unittest.TestCase):
     def test_the_graph_runs_the_matcher_between_the_fast_path_and_the_model(self):
         from ai import workflow
         self.assertEqual(workflow.EDGES["classify_fast"]({"plan": None}), "match")
-        self.assertEqual(workflow.EDGES["match"]({"request": None}), "model")
+        self.assertEqual(workflow.EDGES["match"]({"request": None}), "cache")      # round 3: the answer cache sits before the model
+        self.assertEqual(workflow.EDGES["cache"]({"request": None}), "model")
         self.assertEqual(workflow.EDGES["match"]({"request": {"action": "x"}}), workflow.END)
-        self.assertLessEqual(len(["normalize", "deterministic", "classify_fast", "match", "model", "validate", "adapt"]), workflow.MAX_STEPS)
+        self.assertLessEqual(len(["normalize", "deterministic", "classify_fast", "match", "cache", "model", "validate", "adapt"]), workflow.MAX_STEPS)
 
     def test_the_matcher_can_be_switched_off(self):
         model = Mock()
