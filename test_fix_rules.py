@@ -323,11 +323,13 @@ class SettingsTests(unittest.TestCase):
     def test_defaults_and_a_valid_owner_file(self):
         with tempfile.TemporaryDirectory() as folder:
             self.assertEqual(settings.load(folder), {"web_uids": [33], "capture_command_lines": True})
-            (Path(folder) / "monitor.json").write_text(json.dumps({"web_uids": [48, 1001]}), encoding="utf-8")
+            owner_file = Path(folder) / "monitor.json"
+            owner_file.write_text(json.dumps({"web_uids": [48, 1001]}), encoding="utf-8")
+            owner_file.chmod(0o600)          # settings.load refuses group/other-writable files; do not depend on the umask
             self.assertEqual(settings.load(folder)["web_uids"], [48, 1001])
-            (Path(folder) / "monitor.json").write_text(json.dumps({"capture_command_lines": False}), encoding="utf-8")
+            owner_file.write_text(json.dumps({"capture_command_lines": False}), encoding="utf-8")
             self.assertEqual(settings.load(folder), {"web_uids": [33], "capture_command_lines": False})
-            (Path(folder) / "monitor.json").write_text(json.dumps({"capture_command_lines": "no"}), encoding="utf-8")
+            owner_file.write_text(json.dumps({"capture_command_lines": "no"}), encoding="utf-8")
             self.assertTrue(settings.load(folder)["capture_command_lines"])          # only a real false switches it off
 
     def test_a_bad_file_leaves_the_defaults(self):

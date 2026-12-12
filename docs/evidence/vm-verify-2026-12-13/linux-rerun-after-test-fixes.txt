@@ -1,0 +1,8 @@
+test_november_run_is_93_percent_by_wall_time_not_98 (test_fix_devices.SoakSummaryTests.test_november_run_is_93_percent_by_wall_time_not_98) ... ok
+test_summarize_mode_fails_with_exit_code_and_writes_nothing (test_fix_devices.SoakSummaryTests.test_summarize_mode_fails_with_exit_code_and_writes_nothing) ... skipped 'the December soak file is git-ignored (*.jsonl) and absent from a clean checkout or archive'
+test_torn_last_line_and_appended_second_run_are_reported (test_fix_devices.SoakSummaryTests.test_torn_last_line_and_appended_second_run_are_reported) ... ok
+
+----------------------------------------------------------------------
+Ran 43 tests in 3.616s
+
+OK (skipped=2)

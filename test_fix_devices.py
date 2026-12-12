@@ -22,6 +22,7 @@ from test_firewall import run_program
 
 ROOT = Path(__file__).resolve().parent
 EVIDENCE = ROOT / "docs" / "evidence"
+DECEMBER_SOAK = EVIDENCE / "vm-lab-2026-12-07" / "soak-interrupted-20261209" / "soak-20261209.jsonl"
 
 
 # ---------------------------------------------------------------- RA-7: firewall verdict
@@ -338,7 +339,7 @@ class SoakSummaryTests(unittest.TestCase):
         cls.november = Path(cls.temp.name) / "november.jsonl"
         packed = EVIDENCE / "vm-lab-2026-11-08" / "soak" / "soak-integrated-8.9h.jsonl.gz"
         cls.november.write_bytes(gzip.decompress(packed.read_bytes()))
-        cls.december = EVIDENCE / "vm-lab-2026-12-07" / "soak-interrupted-20261209" / "soak-20261209.jsonl"
+        cls.december = DECEMBER_SOAK
 
     @classmethod
     def tearDownClass(cls):
@@ -371,6 +372,7 @@ class SoakSummaryTests(unittest.TestCase):
             self.assertIn(word, failed)
         self.assertEqual(s["not_checked"], ["agent", "broker", "policy"])       # T-2: the old rows never looked at them
 
+    @unittest.skipUnless(DECEMBER_SOAK.exists(), "the December soak file is git-ignored (*.jsonl) and absent from a clean checkout or archive")
     def test_december_file_reports_its_6810_second_hole(self):
         with contextlib.redirect_stdout(io.StringIO()):
             s = self.soak.summarize(self.december, write=False, planned_hours=24.0)
@@ -382,6 +384,7 @@ class SoakSummaryTests(unittest.TestCase):
         self.assertEqual(s["availability_pct"], 52.62)
         self.assertFalse(s["passed"])
 
+    @unittest.skipUnless(DECEMBER_SOAK.exists(), "the December soak file is git-ignored (*.jsonl) and absent from a clean checkout or archive")
     def test_summarize_mode_fails_with_exit_code_and_writes_nothing(self):
         before = sorted(p.name for p in self.december.parent.iterdir())
         out = io.StringIO()
@@ -448,7 +451,7 @@ class SoakSummaryTests(unittest.TestCase):
         self.assertIn("more than one run", " ".join(s["failed"]))
 
     def test_available_field_of_the_real_files_matches_the_rule_the_summary_applies(self):
-        for path in (self.november, self.december):
+        for path in (self.november,) + ((self.december,) if self.december.exists() else ()):
             rows, torn = self.soak.load(path)
             self.assertEqual(torn, 0)
             previous = None
