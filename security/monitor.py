@@ -105,6 +105,7 @@ class Monitor:
         self.baseline = baseline
         self.exfil = Correlator()                            # requirement 38, advisory only
         self.bursts = {}                                     # (rule, uid) -> [window start, stored]
+        self.shell_images = {}                               # subject -> "size": kernel exec records that marked a copied shell
 
     def _within_budget(self, bursts, incident):
         """True while this rule and account may still store an incident in the current window."""
@@ -183,6 +184,16 @@ class Monitor:
             suppressed = dict(pending.get("suppressed") or {})
             suppressed_rules, dropped = dict(suppressed.get("rules") or {}), 0
             events, incidents, anomalies, seen = [], [], [], set()
+            # The kernel's exec record marks a process whose executable has a host shell's size under another
+            # name (exe_shell). The connect of that process may be read before its exec record (separate probes),
+            # so the marking is collected from the whole batch first and remembered across batches.
+            if self.source.trusted:
+                for event in batch["events"]:
+                    if (isinstance(event, dict) and event.get("kind") == "process_exec" and event.get("source") == "kernel"
+                            and event.get("exe_shell") == "size" and isinstance(event.get("subject"), str)):
+                        if len(self.shell_images) >= 4096 and event["subject"] not in self.shell_images:
+                            self.shell_images.pop(next(iter(self.shell_images)))
+                        self.shell_images[event["subject"]] = "size"
             for event in batch["events"]:
                 try:
                     validate(event)
@@ -197,6 +208,8 @@ class Monitor:
                 try:
                     if not self.capture_args: event.pop("cmdline", None)       # switched off: never stored, never judged
                     if not self.source.trusted: event["source"] = "simulated"
+                    elif event["kind"] == "network_connect" and event.get("source") == "kernel" and self.shell_images.get(event.get("subject")) == "size":
+                        event["exe_shell"] = "size"       # the connecting process runs a copy of a host shell
                     if self.facts and (event["kind"] in {"process_exec", "network_connect"}
                                        or event["kind"] == "file_open" and watched(event["target"].get("path"))):
                         try:

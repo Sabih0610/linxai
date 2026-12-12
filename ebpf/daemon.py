@@ -232,6 +232,7 @@ class KernelPathPairer:
     def __init__(self, emit, active=False, limit=4096):
         self.emit, self.active, self.limit = emit, active, limit
         self.waiting, self.kernel, self.generation = [], [], 0
+        self.holding = []
         self.superseded = 0
         self.sent = {}
 
@@ -243,13 +244,44 @@ class KernelPathPairer:
             self.emit(*self.waiting.pop(0)[1:3])             # never held back without bound
         self.waiting.append((self.generation, event_type, payload))
 
+    ARG_FIELDS = ("args", "args_truncated", "args_source")
+
+    def _twin(self, payload):
+        """The latest waiting typed exec record of the same process within WINDOW before `payload`, or None.
+        A twin already claimed by another kernel record is not offered again."""
+        claimed = {id(entry[4]) for entry in self.kernel if len(entry) > 4 and entry[4] is not None}
+        best = None
+        for _, wkind, wrecord in self.waiting:
+            if wkind != "process_exec" or id(wrecord) in claimed or not self._same(wrecord, payload):
+                continue
+            gap = (payload.get("monotonic_ns") or 0) - (wrecord.get("monotonic_ns") or 0)
+            if 0 <= gap <= self.WINDOW_NS and (best is None or wrecord["monotonic_ns"] >= best["monotonic_ns"]):
+                best = wrecord
+        return best
+
+    @classmethod
+    def _carry_args(cls, payload, twin):
+        """Copy the masked command line of the typed twin (the argv the kernel executed) onto the
+        kernel-resolved exec record. The typed twin was masked in the sensor; nothing raw exists here."""
+        if twin is not None and "args" in twin and "args" not in payload:
+            for name in cls.ARG_FIELDS:
+                if name in twin:
+                    payload[name] = twin[name]
+
     def observed(self, event_type, payload):
         """A kernel-resolved record: sent at once, and remembered to cancel its twin. The same
         object reported by two hooks (an open of /etc/shadow passes inode_permission and file_open)
-        is sent once."""
+        is sent once.
+
+        The kernel-resolved exec record is the one that stands for the program that ran, but it has
+        no argv (bprm_check_security is not given the user's argument vector); the typed twin has it.
+        The twin's masked command line is carried over (12 Dec 2026 VM run: 1687 of 1863 exec events
+        had none because the twin that held it was discarded). When the twin has not been read yet,
+        the record waits for one drain, then goes without."""
         if len(self.kernel) >= self.limit:
             self.kernel.pop(0)
-        self.kernel.append([self.generation, event_type, payload, False])
+        entry = [self.generation, event_type, payload, False, None]
+        self.kernel.append(entry)
         ident = (event_type, payload.get("pid"), payload.get("start_ns"), payload.get("path"))
         stamp = payload.get("monotonic_ns") or 0
         last = self.sent.get(ident)
@@ -258,6 +290,16 @@ class KernelPathPairer:
         self.sent[ident] = stamp
         if last is not None and 0 <= stamp - last <= self.WINDOW_NS:
             return
+        if event_type == "process_exec":
+            twin = self._twin(payload)
+            if twin is not None:
+                entry[4] = twin
+                self._carry_args(payload, twin)
+            else:
+                self.holding.append(entry)
+                if len(self.holding) > self.limit:
+                    self.emit(*self.holding.pop(0)[1:3])
+                return
         self.emit(event_type, payload)
 
     @staticmethod
@@ -268,8 +310,15 @@ class KernelPathPairer:
         """After a drain: pair, then send what a drain ago had no kernel twin."""
         if self.waiting:
             taken = set()
+            for entry in self.kernel:                        # twins already claimed when the kernel record arrived
+                if entry[4] is not None and not entry[3]:
+                    for index, item in enumerate(self.waiting):
+                        if item[2] is entry[4]:
+                            taken.add(index)
+                            entry[3] = True
+                            break
             for entry in sorted((e for e in self.kernel if not e[3]), key=lambda item: item[2].get("monotonic_ns") or 0):
-                _, kind, record, _ = entry
+                _, kind, record, _, _ = entry
                 best = None
                 for index, (_, wkind, wrecord) in enumerate(self.waiting):
                     if index in taken or wkind != kind or not self._same(wrecord, record):
@@ -280,18 +329,41 @@ class KernelPathPairer:
                 if best is not None:
                     taken.add(best)
                     entry[3] = True                          # one kernel record supersedes one twin
+                    if kind == "process_exec":
+                        entry[4] = self.waiting[best][2]
+                        self._carry_args(record, entry[4])
             self.superseded += len(taken)
             keep = []
             for index, item in enumerate(self.waiting):
                 if index in taken:
                     continue
                 if item[0] < self.generation:
+                    if item[1] == "process_exec" and self._failed_attempt(item[2]):
+                        for name in self.ARG_FIELDS:        # the program that ran carries the command line
+                            item[2].pop(name, None)
                     self.emit(item[1], item[2])
                 else:
                     keep.append(item)
             self.waiting = keep
+        still = []
+        for entry in self.holding:                           # kernel exec records that waited for a twin
+            if entry[4] is not None or entry[0] < self.generation:
+                self.emit(entry[1], entry[2])
+            else:
+                still.append(entry)
+        self.holding = still
         self.generation += 1
         self.kernel = [item for item in self.kernel if item[0] >= self.generation - 3]
+
+    def _failed_attempt(self, payload):
+        """True for a typed exec record that has a later kernel-resolved exec of the same process
+        within WINDOW and was not its twin: a PATH-search candidate whose execve failed (ENOENT)."""
+        for _, kind, record, _, _ in self.kernel:
+            if kind != "process_exec" or not self._same(record, payload):
+                continue
+            if 0 <= (record.get("monotonic_ns") or 0) - (payload.get("monotonic_ns") or 0) <= self.WINDOW_NS:
+                return True
+        return False
 
 
 def dropped_count(bpf) -> int:

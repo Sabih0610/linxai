@@ -11,9 +11,13 @@
 set -uo pipefail
 [ "$(id -u)" != 0 ] || { echo "run as the ordinary user, not root (an attacker's shell is the point)"; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$HERE/../../.." && pwd)"
+# From src/scripts/lab/vm/ the tree is three levels up; the copy in the bundle root (~/linxai-lab/<commit>/) uses ./src.
+if [ -d "$HERE/src/tests" ]; then
+    ROOT="$HERE/src"; OUT="${BYPASS_OUT:-$HERE/runs}"
+else
+    ROOT="$(cd "$HERE/../../.." && pwd)"; OUT="${BYPASS_OUT:-$HERE/../../../../runs}"
+fi
 STAMP="$(date +%Y%m%d-%H%M%S)"
-OUT="${BYPASS_OUT:-$HERE/../../../../runs}"
 mkdir -p "$OUT" 2>/dev/null || OUT="$PWD"
 cd "$ROOT"
 LINXAI_TEST_BYPASS=1 /usr/bin/python3 -B -m tests.bypass_regressions --lab --out "$OUT/bypass-run-$STAMP.json" "$@"
