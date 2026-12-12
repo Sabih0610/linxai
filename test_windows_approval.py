@@ -315,6 +315,20 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(self.agent.methods(), ["job", "cancel"], answer)
             self.assertEqual(self.code, 1)
 
+    def test_waiting_is_bounded_even_if_the_clock_never_moves_and_the_job_never_ends(self):
+        agent, said, seen = FakeAgent(), [], []
+        def call(method, **fields):
+            seen.append(method)
+            if method == "job" and len(seen) > 1:
+                return {**agent.row, "state": "dispatching"}, 4242       # never reaches a final state
+            return agent.row, 4242
+        with patch.object(helper, "process_start", lambda pid: 1):
+            code = helper.run(JOB, DIGEST, call=call, agent=FakeTextAgent(), ask=lambda p: "yes", out=said.append,
+                              clock=lambda: 1000.0, sleep=lambda s: None, wait_s=5)
+        self.assertEqual(code, 1)
+        self.assertLessEqual(len(seen), 12)
+        self.assertIn("Still waiting", " ".join(said))
+
     def test_yes_is_accepted_in_any_case_with_spaces(self):
         self.go(self.finish(), answer="  YES ")
         self.assertIn("confirm", self.agent.methods())
