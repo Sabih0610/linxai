@@ -1,0 +1,6 @@
+ 00:23:09 up 17 min,  1 user,  load average: 1.53, 1.45, 0.83
+The independent monitor raised unusual_connection_attempt (warning) for account 1000, process bash touching 127.0.0.1:4444.
+This came from a deterministic rule on kernel evidence. It shows an attempt, not proof of harm: the syscall outcome is unknown.
+Process ancestry not available (exited).
+No response has been taken.
+rc=0

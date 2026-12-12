@@ -1,0 +1,12 @@
+ 00:23:00 up 17 min,  1 user,  load average: 1.71, 1.48, 0.83
+before=27
+rc=0
+after=28
+2026-12-12 00:23:06  learning   anomaly    new behaviour /home/linxai/linxai-lab/30baa5f/src/.venv/bin/python (9.82 bits)  [05993a65-83b]
+2026-12-12 00:23:00  security   incident   unusual_connection_attempt on 127.0.0.1:4444  [34ef9f2f-804]
+2026-12-12 00:23:00  learning   anomaly    new behaviour /home/linxai/linxai-lab/30baa5f/src/.venv/bin/python (9.82 bits)  [fe3b021e-220]
+2026-12-12 00:23:00  learning   anomaly    new behaviour udp/private/22 (11.39 bits)  (x2)  [c4d5d5f0-608]
+2026-12-12 00:22:57  learning   anomaly    new behaviour /home/linxai/linxai-lab/30baa5f/src/.venv/bin/python (9.82 bits)  [33244364-c8d]
+2026-12-12 00:22:56  learning   anomaly    new behaviour udp/private/22 (11.39 bits)  (x2)  [fb7b4370-32a]
+2026-12-12 00:22:54  learning   anomaly    new behaviour /home/linxai/linxai-lab/30baa5f/src/.venv/bin/python (9.82 bits)  [180232d6-b77]
+2026-12-12 00:22:41  security   incident   unusual_connection_attempt on 127.0.0.1:31337  [0f5a23eb-fc3]

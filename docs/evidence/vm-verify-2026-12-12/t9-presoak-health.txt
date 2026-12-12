@@ -1,0 +1,19 @@
+ 00:27:33 up 21 min,  1 user,  load average: 0.69, 1.10, 0.84
+active
+active
+active
+active
+active
+NEXT LEFT LAST PASSED UNIT ACTIVATES
+
+0 timers listed.
+Pass --all to see loaded but inactive timers, too.
+enabled
+    PID COMMAND         %CPU
+   2498 llama-server    14.0
+   1845 python3          6.9
+   7420 sshd             3.7
+   2430 python           1.5
+core     ready         agent answering for uid 1000; worker ok; queue 0
+ebpf     degraded      sensor answering; monitor degraded, updated 0 s ago: 30923 events have been lost before being checked (all-time total; latest loss in the last 15 minutes); the kernel sensor restarted 3 times, and events from just before a restart may be missing; 30923 events lost in total (kernel 1257, queue 0, unread 29666; 3 sensor restarts), last event loss 6 min ago, last sensor restart 6 min ago
+policy   ready         kernel qualified; 0 active block(s); automatic mode off

@@ -1,0 +1,149 @@
+ 00:24:16 up 18 min,  1 user,  load average: 1.00, 1.34, 0.83
+--- port 23
+{
+ "conflicts": {
+  "alternatives": [],
+  "decision": "approve",
+  "findings": []
+ },
+ "created": 1797035056.5415535,
+ "digest": "b40743f9f7f2645e7fe18ba3d0637cc73386e137dcef167525fde7290c9d6f0c",
+ "expires": 1797035116.5415528,
+ "id": "fb4f188b-81e9-4a4e-b791-02267c987379",
+ "mandatory_checks": [
+  "linux_runtime",
+  "trusted_executable",
+  "authenticated_authorization"
+ ],
+ "plan": {},
+ "postconditions": [
+  "exit_code",
+  "firewall_report_observed"
+ ],
+ "privilege": "authenticated_admin",
+ "recovery": "unsupported",
+ "request": {
+  "action": "firewall.inspect",
+  "parameters": {
+   "port": 23
+  }
+ },
+ "security_context": "checked",
+ "security_warnings": [
+  {
+   "age_s": 75,
+   "incident_id": "34ef9f2f-804d-421f-b7d5-113e41f2dae0",
+   "interpretation": "Advisory evidence only; it does not block or authorize this preview.",
+   "message": "Recent security incident on this host; review it before authorizing this privileged operation.",
+   "related_to_action": false,
+   "rule": "unusual_connection_attempt",
+   "severity": "warning",
+   "target": "127.0.0.1:4444",
+   "uid": 1000
+  },
+  {
+   "age_s": 94,
+   "incident_id": "0f5a23eb-fc3b-4e19-8938-7c2405711a27",
+   "interpretation": "Advisory evidence only; it does not block or authorize this preview.",
+   "message": "Recent security incident on this host; review it before authorizing this privileged operation.",
+   "related_to_action": false,
+   "rule": "unusual_connection_attempt",
+   "severity": "warning",
+   "target": "127.0.0.1:31337",
+   "uid": 1000
+  },
+  {
+   "age_s": 166,
+   "incident_id": "b9d5abe6-4b2f-43d3-9a4a-535235cf109e",
+   "interpretation": "Advisory evidence only; it does not block or authorize this preview.",
+   "message": "Recent security incident on this host; review it before authorizing this privileged operation.",
+   "related_to_action": false,
+   "rule": "sensitive_file_attempt",
+   "severity": "warning",
+   "target": "/home/linxai/linxai-lab/30baa5f/src/shadow",
+   "uid": 1000
+  }
+ ],
+ "state": "preview",
+ "target": {
+  "account_uid": 1000,
+  "workspace": "/home/linxai/linxai-ws"
+ },
+ "text": "",
+ "uid": 1000,
+ "updated": 1797035056.5558724
+}
+--- port 8080
+{
+ "conflicts": {
+  "alternatives": [],
+  "decision": "approve",
+  "findings": []
+ },
+ "created": 1797035056.6292148,
+ "digest": "ad89d07f4ffc485eddb8c2fcf7cb63a7d556a9ddd6354c65762392b9a7627b4b",
+ "expires": 1797035116.6292143,
+ "id": "b9a7d350-2a0c-4a0d-8160-eb629b4d6811",
+ "mandatory_checks": [
+  "linux_runtime",
+  "trusted_executable",
+  "authenticated_authorization"
+ ],
+ "plan": {},
+ "postconditions": [
+  "exit_code",
+  "firewall_report_observed"
+ ],
+ "privilege": "authenticated_admin",
+ "recovery": "unsupported",
+ "request": {
+  "action": "firewall.inspect",
+  "parameters": {
+   "port": 8080
+  }
+ },
+ "security_context": "checked",
+ "security_warnings": [
+  {
+   "age_s": 75,
+   "incident_id": "34ef9f2f-804d-421f-b7d5-113e41f2dae0",
+   "interpretation": "Advisory evidence only; it does not block or authorize this preview.",
+   "message": "Recent security incident on this host; review it before authorizing this privileged operation.",
+   "related_to_action": false,
+   "rule": "unusual_connection_attempt",
+   "severity": "warning",
+   "target": "127.0.0.1:4444",
+   "uid": 1000
+  },
+  {
+   "age_s": 94,
+   "incident_id": "0f5a23eb-fc3b-4e19-8938-7c2405711a27",
+   "interpretation": "Advisory evidence only; it does not block or authorize this preview.",
+   "message": "Recent security incident on this host; review it before authorizing this privileged operation.",
+   "related_to_action": false,
+   "rule": "unusual_connection_attempt",
+   "severity": "warning",
+   "target": "127.0.0.1:31337",
+   "uid": 1000
+  },
+  {
+   "age_s": 166,
+   "incident_id": "b9d5abe6-4b2f-43d3-9a4a-535235cf109e",
+   "interpretation": "Advisory evidence only; it does not block or authorize this preview.",
+   "message": "Recent security incident on this host; review it before authorizing this privileged operation.",
+   "related_to_action": false,
+   "rule": "sensitive_file_attempt",
+   "severity": "warning",
+   "target": "/home/linxai/linxai-lab/30baa5f/src/shadow",
+   "uid": 1000
+  }
+ ],
+ "state": "preview",
+ "target": {
+  "account_uid": 1000,
+  "workspace": "/home/linxai/linxai-ws"
+ },
+ "text": "",
+ "uid": 1000,
+ "updated": 1797035056.6362636
+}

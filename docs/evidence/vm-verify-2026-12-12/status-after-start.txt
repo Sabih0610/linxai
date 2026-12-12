@@ -1,0 +1,12 @@
+ 00:21:03 up 15 min,  1 user,  load average: 2.45, 1.31, 0.69
+active
+active
+core     ready         agent answering for uid 1000; worker ok; queue 0
+broker   ready         root broker answering; administrative actions need OS authorization
+ebpf     degraded      sensor answering; monitor degraded, updated 6 s ago: 30923 events have been lost before being checked (all-time total; latest loss in the last 15 minutes); the kernel sensor restarted 3 times, and events from just before a restart may be missing; 30923 events lost in total (kernel 1257, queue 0, unread 29666; 3 sensor restarts), last event loss 12 s ago, last sensor restart 12 s ago
+policy   ready         kernel qualified; 0 active block(s); automatic mode off
+face     not running   face service absent; the OS password is used
+voice    not installed missing faster_whisper, sounddevice, webrtcvad (install the 'voice' extra)
+model    ready         local Ollama answering on 127.0.0.1:11434
+remote   ready         2 asset(s): linux_agentless 1, windows_agentless 1
+logging  ready         3493 KiB, last record 2026-12-12T00:20:53, 3 rotated file(s)

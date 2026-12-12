@@ -1,0 +1,14 @@
+ls: cannot access '/home/linxai/.linxai/priority_policy.json': No such file or directory
+active
+active
+    PID  NI COMMAND
+yes_rc=1
+2026-12-12 00:20:53  info    priority   priority.config disabled_no_config                detail=no owner config; the policy is off by de
+2026-12-12 00:24:25  info    priority   priority.config enabled                           detail=
+2026-12-12 00:27:06  info    priority   priority.config disabled_no_config                detail=no owner config; the policy is off by de
+ 00:27:18 up 21 min,  1 user,  load average: 0.89, 1.15, 0.85
+Dec 12 00:24:40 linxai systemd[917]: Started rt-load.service - /usr/bin/timeout 45 /usr/bin/yes.
+Dec 12 00:26:44 linxai systemd[917]: rt-load.service: Service reached runtime time limit. Stopping.
+Dec 12 00:26:44 linxai systemd[917]: rt-load.service: Main process exited, code=exited, status=124/n/a
+Dec 12 00:26:44 linxai systemd[917]: rt-load.service: Failed with result 'timeout'.
+Dec 12 00:26:44 linxai systemd[917]: rt-load.service: Consumed 2min 3.325s CPU time.

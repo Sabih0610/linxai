@@ -1,0 +1,10 @@
+00:30:40
+ 00:30:40 up 24 min,  2 users,  load average: 0.18, 0.67, 0.71
+7
+0 False {'monitor': False} degraded
+1 False {'monitor': False} degraded
+2 False {'monitor': False} degraded
+3 False {'monitor': False} degraded
+4 False {'monitor': False} degraded
+5 False {'monitor': False} degraded
+6 False {'monitor': False} degraded

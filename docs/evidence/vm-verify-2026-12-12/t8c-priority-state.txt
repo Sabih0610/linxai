@@ -1,0 +1,31 @@
+ 00:26:58 up 21 min,  1 user,  load average: 1.05, 1.20, 0.86
+Result=timeout
+ExecMainStatus=124
+ActiveEnterTimestamp=Sat 2026-12-12 00:24:40 UTC
+InactiveEnterTimestamp=Sat 2026-12-12 00:26:44 UTC
+{
+ "config": "enabled",
+ "enabled": true,
+ "health": {
+  "state": "watching"
+ },
+ "pending_restorations": [],
+ "records": [],
+ "restore": "Pending restorations need owner authorization: preview and confirm each one",
+ "settings": {
+  "enabled": true,
+  "exclude": [],
+  "interval_s": 5,
+  "max_nice": 10,
+  "max_per_tick": 2,
+  "process_cpu_percent": 50,
+  "step": 5,
+  "system_cpu_high_percent": 50,
+  "system_cpu_low_percent": 30,
+  "window_s": 20
+ },
+ "system_cpu_percent": 1.1,
+ "unsaved_records": 0
+}
+7309 /home/linxai/.linxai/operations.jsonl
+8

@@ -1,0 +1,16 @@
+ 00:22:25 up 16 min,  1 user,  load average: 2.59, 1.60, 0.84
+ls: cannot access '/home/linxai/kw': No such file or directory
+2026-12-12 00:22:27  learning   anomaly    new behaviour /usr/sbin/timeout (9.82 bits)  [e32e530b-700]
+2026-12-12 00:22:27  learning   anomaly    new behaviour /usr/local/bin/timeout (9.82 bits)  [a43f4711-3ad]
+2026-12-12 00:22:27  learning   anomaly    new behaviour /usr/local/sbin/timeout (9.82 bits)  [945d1d72-5c4]
+2026-12-12 00:22:27  learning   anomaly    new behaviour /usr/sbin/setsid (9.82 bits)  [232d321e-763]
+2026-12-12 00:22:27  learning   anomaly    new behaviour /usr/local/bin/setsid (9.82 bits)  [e2f1a871-3a2]
+2026-12-12 00:22:27  learning   anomaly    new behaviour /usr/local/sbin/setsid (9.82 bits)  [0b652029-919]
+2026-12-12 00:22:22  learning   anomaly    new behaviour udp/private/22 (11.39 bits)  (x4)  [b86bd9ee-c31]
+2026-12-12 00:21:30  security   incident   sensitive_file_attempt on /home/linxai/linxai-lab/30baa5f/src/shadow  [b9d5abe6-4b2]
+2026-12-12 00:20:53  health     health.config health.config: enabled  []
+2026-12-12 00:20:53  priority   priority.config priority.config: disabled_no_config  []
+ 00:22:32 up 16 min,  1 user,  load average: 2.27, 1.56, 0.84
+2026-12-12 00:22:28  learning   anomaly    new behaviour tcp/loopback/8080 (11.6 bits)  [f4d3481c-079]
+2026-12-12 00:22:28  learning   anomaly    new behaviour /home/linxai/kw (9.82 bits)  [545be8de-e36]
+grep_rc=0

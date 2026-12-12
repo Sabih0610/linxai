@@ -1,0 +1,11 @@
+stopped_rc=1
+13
+10 False degraded
+11 False degraded
+12 False degraded
+active
+active
+active
+active
+active
+ 00:33:58 up 28 min,  1 user,  load average: 0.14, 0.45, 0.62
