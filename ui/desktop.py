@@ -621,6 +621,8 @@ def build_window(client, voice_model=None, readiness=None):
                 card.add(view["title"], "title")
                 for line in view["lines"]: card.add(line)
                 buttons = QHBoxLayout(); card.with_details(view["details"], buttons); buttons.addStretch(1)
+                for choice in view.get("suggestions", ()):        # "did you mean": each button is a new, ordinary request
+                    buttons.addWidget(push(choice["label"], lambda text=choice["request"]: (self.input.setText(text), self.plan())))
                 card.box.addLayout(buttons); card.box.addWidget(card.details)
                 self.post(card)
                 self.notify("Answered; there is nothing to confirm.")

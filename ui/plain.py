@@ -358,6 +358,8 @@ def preview_card(row):
         return {"kind": "answer", "title": "LINxAI answered", "lines": clean_lines(json.dumps(row, indent=2), 40),
                 "details": json.dumps(row, indent=2), "confirmable": False}
     details = format_preview(row)
+    if row.get("answer") is True and row.get("kind") == "suggestions":
+        return suggestion_card(row, details)
     if row.get("answer") is True:
         return {"kind": "answer", "title": _answer_title(row), "lines": _answer_lines(row), "details": details, "confirmable": False}
     level, risk = _risk(row)
@@ -388,6 +390,23 @@ def preview_card(row):
                          if admin else "No."),
             "warnings": warnings, "monitor_note": monitor, "notes": [note for note in notes if note], "blocked": blocked,
             "confirmable": blocked is None, "valid_s": valid, "details": details[:65536]}
+
+
+def suggestion_card(row, details):
+    """The reply that asks "did you mean ...?" (ai.phrases). Never more than three choices. A choice with a
+    `request` becomes a button that sends that text as a new request, which gets its own preview; one without
+    (it needs a name or number first) is a sentence saying how to ask."""
+    choices, lines = [], [clean(row.get("message") or "I am not sure what you meant. Nothing has run.", 200)]
+    for item in (row.get("suggestions") if isinstance(row.get("suggestions"), list) else [])[:3]:
+        if not isinstance(item, dict):
+            continue
+        label, request = clean(item.get("label") or "", 60), item.get("request")
+        if isinstance(request, str) and request.strip():
+            choices.append({"label": label, "request": clean(request, 200)})
+        else:
+            lines.append(f"{label}: say which one, for example “{clean(item.get('example') or '', 80)}”.")
+    return {"kind": "answer", "title": "Which did you mean?", "lines": lines, "details": details, "confirmable": False,
+            "suggestions": choices}
 
 
 def _answer_title(row):

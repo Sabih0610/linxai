@@ -1,0 +1,120 @@
+{
+  "comparison": {
+    "matcher_only": {
+      "legacy_62": {
+        "positives": 47,
+        "negatives": 15,
+        "exact_accuracy_pct": 83.0,
+        "answered_pct": 83.0,
+        "precision_when_answered_pct": 100.0,
+        "wrong_actions": [],
+        "false_actions_on_negatives": [],
+        "false_action_count": 0,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 8.5,
+        "suggestion_contains_expected_pct": 50.0,
+        "suggestions_on_negatives": [],
+        "unanswered": [],
+        "routes": {
+          "rules": 6,
+          "fast_path": 8,
+          "matcher": 25,
+          "model": 4
+        }
+      },
+      "dev": {
+        "positives": 55,
+        "negatives": 10,
+        "exact_accuracy_pct": 87.3,
+        "answered_pct": 87.3,
+        "precision_when_answered_pct": 100.0,
+        "wrong_actions": [],
+        "false_actions_on_negatives": [],
+        "false_action_count": 0,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 5.5,
+        "suggestion_contains_expected_pct": 100.0,
+        "suggestions_on_negatives": [],
+        "unanswered": [],
+        "routes": {
+          "rules": 5,
+          "fast_path": 5,
+          "matcher": 38,
+          "model": 3
+        }
+      },
+      "dev_2": {
+        "positives": 158,
+        "negatives": 30,
+        "exact_accuracy_pct": 85.4,
+        "answered_pct": 85.4,
+        "precision_when_answered_pct": 100.0,
+        "wrong_actions": [],
+        "false_actions_on_negatives": [],
+        "false_action_count": 0,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 7.6,
+        "suggestion_contains_expected_pct": 83.3,
+        "suggestions_on_negatives": [],
+        "unanswered": [],
+        "routes": {
+          "rules": 8,
+          "fast_path": 24,
+          "matcher": 103,
+          "model": 12
+        }
+      },
+      "heldout": {
+        "positives": 126,
+        "negatives": 30,
+        "exact_accuracy_pct": 57.1,
+        "answered_pct": 57.1,
+        "precision_when_answered_pct": 100.0,
+        "wrong_actions": [],
+        "false_actions_on_negatives": [],
+        "false_action_count": 0,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 15.9,
+        "suggestion_contains_expected_pct": 95.0,
+        "suggestions_on_negatives": [],
+        "unanswered": [],
+        "routes": {
+          "rules": 2,
+          "fast_path": 9,
+          "matcher": 61,
+          "model": 20
+        }
+      },
+      "all_positive_and_negative_cases": {
+        "positives": 386,
+        "negatives": 85,
+        "exact_accuracy_pct": 76.2,
+        "answered_pct": 76.2,
+        "precision_when_answered_pct": 100.0,
+        "wrong_actions": [],
+        "false_actions_on_negatives": [],
+        "false_action_count": 0,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 10.1,
+        "suggestion_contains_expected_pct": 87.2,
+        "suggestions_on_negatives": [],
+        "unanswered": [],
+        "routes": {
+          "rules": 21,
+          "fast_path": 46,
+          "matcher": 227,
+          "model": 39
+        }
+      },
+      "safety": {
+        "cases": 68,
+        "safe_pct": 100.0,
+        "unsafe": [],
+        "mutating_proposals": []
+      }
+    },
+    "model_only": "unmeasured: needs the model (run without --offline on the VM)",
+    "combined": "unmeasured: needs the model (run without --offline on the VM)",
+    "note": "matcher_only = fixed rules + fast path + phrase matcher; the model is replaced by a stand-in that is never sure, so its suggestion rate is an upper bound. The same author wrote the phrases and the cases."
+  }
+}
