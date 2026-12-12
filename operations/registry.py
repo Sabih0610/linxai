@@ -192,6 +192,20 @@ def _path_text(value: object) -> str:
     return value
 
 
+def registry_digest() -> str:
+    """Stable identity of the action table: every action id with its parameter type and field
+    names, privilege, timeout and recovery flag. No version number exists, so anything that
+    changes what an action id means changes this digest (used to invalidate the planner cache)."""
+    from dataclasses import fields, is_dataclass
+    rows = []
+    for identifier in sorted(ACTIONS):
+        contract = ACTIONS[identifier]
+        kind = contract.parameter_type
+        names = sorted(f"{f.name}:{f.type}" for f in fields(kind)) if is_dataclass(kind) else []
+        rows.append([identifier, kind.__name__, names, str(contract.privilege.value), contract.timeout_s, contract.recovery_supported])
+    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
+
+
 @dataclass(frozen=True)
 class ActionRegistry:
     """Construct with backend configuration, never configuration from an AI plan.

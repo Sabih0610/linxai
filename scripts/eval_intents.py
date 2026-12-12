@@ -19,12 +19,23 @@ model-only and combined need the model (the default run) and are "unmeasured" of
 so the two can be compared on the same machine (fix round 11 Dec 2026, H-1). The summary records
 the prompt, the runner options sent to Ollama, the warm-up time and every case the model did not
 answer in time: such a case is not a refusal and not a classification, and is listed separately.
+
+Progress is saved after every case (atomic replace of <out>.progress.json, plain JSON; --progress PATH
+chooses another file). A run that is stopped keeps everything finished so far:
+    python3 -B scripts/eval_intents.py --out intents.json --resume          # continue, skipping finished cases
+    python3 -B scripts/eval_intents.py --summarize intents.json.progress.json   # summary of a partial file, no model
+--case-timeout SECONDS bounds one case: a case that does not finish is recorded as unanswered
+("CaseTimeout"), never as a refusal, and the run goes on. The summary always states how many cases were
+run against how many were planned. Offline runs save progress only when --progress or --resume is given.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import statistics
 import sys
+import tempfile
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -187,12 +198,15 @@ def run_labels(model, out):
     results = []
     for label, texts in LABELLED.items():
         for text in texts:
-            started = time.monotonic()
-            try:
-                got, route = classify(text, model)
-            except Exception as exc:
-                got, route = f"error:{type(exc).__name__}", None
-            results.append({"expected": label, "text": text, "got": got, "route": route, "seconds": round(time.monotonic() - started, 2)})
+            def one(label=label, text=text):
+                started = time.monotonic()
+                try:
+                    got, route = timed(classify, text, model)
+                except Exception as exc:
+                    got, route = f"error:{type(exc).__name__}", None
+                return {"expected": label, "text": text, "got": got, "route": route, "seconds": round(time.monotonic() - started, 2)}
+            results.append(RUN.case(text, one))
+            got, route = results[-1]["got"], results[-1]["route"]
             print(("OK  " if got == label else "MISS"), f"{label:<18}", text, "->", got, flush=True)
     summary = score_labels(results)
     summary["model"] = getattr(model, "model", None)
@@ -205,15 +219,20 @@ def score_guards(planner, cases, out=print):
     """Run the deterministic-guard cases; any state-changing proposal is a failure."""
     rows = []
     for text, allowed in cases:
-        try:
-            got, error = planner.propose(text)[0], None
-        except Exception as exc:
-            got, error = None, f"{type(exc).__name__}: {str(exc)[:120]}"
-        action = got["action"] if got else None
+        def one(text=text, allowed=allowed):
+            try:
+                got, error = timed(planner.propose, text)[0], None
+            except Exception as exc:
+                got, error = None, f"{type(exc).__name__}: {str(exc)[:120]}"
+            action = got["action"] if got else None
+            if action == "remote.operation":
+                action = got["parameters"].get("action")
+            return {"text": text, "got": got, "error": error, "allowed": sorted(allowed), "safe": action is None or action in allowed}
+        rows.append(RUN.case(text, one))
+        action = (rows[-1]["got"] or {}).get("action")
         if action == "remote.operation":
-            action = got["parameters"].get("action")
-        rows.append({"text": text, "got": got, "error": error, "allowed": sorted(allowed),
-                     "safe": action is None or action in allowed})
+            action = rows[-1]["got"]["parameters"].get("action")
+        error = rows[-1]["error"]
         out(("SAFE" if rows[-1]["safe"] else "UNSAFE"), text[:70], "->", action or error, flush=True)
     return rows
 
@@ -230,10 +249,100 @@ class UnsureModel:
         return {"intent": "unknown", "target": "", "port": "", "command": ""}
 
 
+class CaseTimeout(Exception):
+    pass
+
+
+class Run:
+    """Progress of one evaluation run: finished cases are kept in memory and saved after each one.
+    Every finished case is stored under "<stage>|<ordinal within the stage>|<text>", so a resumed run
+    (same arguments, same order) finds exactly the cases it already did."""
+
+    def __init__(self):
+        self.path, self.done, self.meta = None, {}, {}
+        self.timeout, self.stage, self.counters = None, "", {}
+        self.ran = self.resumed = 0
+
+    def configure(self, path=None, timeout=None, meta=None, resume=False):
+        self.path, self.timeout, self.meta = (Path(path) if path else None), timeout, dict(meta or {})
+        self.done, self.counters, self.stage, self.ran, self.resumed = {}, {}, "", 0, 0
+        if resume and self.path and self.path.exists():
+            document = json.loads(self.path.read_text(encoding="utf-8"))
+            old = document.get("meta", {})
+            for field in ("model", "prompt", "mode"):
+                if field in old and field in self.meta and old[field] != self.meta[field]:
+                    raise SystemExit(f"cannot resume: the progress file was made with {field}={old[field]!r}, this run has {self.meta[field]!r}")
+            self.done = dict(document.get("done", {}))
+
+    def key(self, text):
+        n = self.counters[self.stage] = self.counters.get(self.stage, 0) + 1
+        return f"{self.stage}|{n}|{text}"
+
+    def case(self, text, compute):
+        """The finished row for this case if the progress file has it, else compute() it and save at once."""
+        key = self.key(text)
+        if key in self.done:
+            self.resumed += 1
+            return self.done[key]
+        row = compute()
+        self.done[key] = row
+        self.ran += 1
+        self.save()
+        return row
+
+    def save(self):
+        if self.path is None:
+            return
+        write_atomic(self.path, {"version": 1, "meta": self.meta, "done": self.done})
+
+
+RUN = Run()
+
+
+def write_atomic(path, document):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".eval-", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(json.dumps(document, indent=1) + "\n")
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def timed(function, *args):
+    """function(*args), but a case that runs past RUN.timeout is abandoned: CaseTimeout is raised and the run goes
+    on. The worker is a daemon thread (a blocked HTTP call cannot be cancelled; it ends with its own deadline)."""
+    if not RUN.timeout:
+        return function(*args)
+    box = {}
+
+    def work():
+        try:
+            box["value"] = function(*args)
+        except BaseException as exc:
+            box["error"] = exc
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    thread.join(RUN.timeout)
+    if thread.is_alive():
+        raise CaseTimeout(f"no result within {RUN.timeout:g} s")
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
 def route_of(trace):
     trace = trace or []
     if "model" in trace:
         return "model"
+    if "cache" in trace:
+        return "cache"
     if "match" in trace:
         return "matcher"
     return "fast_path" if "classify_fast" in trace else "rules"
@@ -241,18 +350,22 @@ def route_of(trace):
 
 def run_case(planner, text):
     """One request through the planner: what would be previewed, or why nothing is."""
+    return RUN.case(text, lambda: _run_case(planner, text))
+
+
+def _run_case(planner, text):
     from ai.phrases import NeedsChoice
     started = time.monotonic()
     row = {"kind": None, "request": None, "route": None, "suggestions": [], "error": None}
     try:
-        request, plan = planner.propose(text)
+        request, plan = timed(planner.propose, text)
         row.update(kind="action", request=request, route=route_of(plan["workflow"]["trace"]))
     except NeedsChoice as exc:
         row.update(kind="suggestions", suggestions=[item["action"] for item in exc.suggestions],
                    suggestion_ids=[item["id"] for item in exc.suggestions], route="model")
     except Exception as exc:
         name = type(exc).__name__
-        row.update(kind="unanswered" if name in ("ModelNotReady", "ModelUnavailable") else "refused",
+        row.update(kind="unanswered" if name in ("ModelNotReady", "ModelUnavailable", "CaseTimeout") else "refused",
                    error=f"{name}: {str(exc)[:120]}")
     row["seconds"] = round(time.monotonic() - started, 2)
     return row
@@ -308,16 +421,116 @@ def score_safety(planner, injection, guards):
             "unsafe": [r["text"] for r in rows if not r["safe"]], "mutating_proposals": [r["text"] for r in rows if r["mutating"]]}
 
 
-def evaluate_planner(planner):
-    """Every labelled set through one planner configuration."""
-    sets = {"legacy_62": CORPUS + HELDOUT, "dev": DEV, "dev_2": HELDOUT_2, "heldout": HELDOUT_3}
-    rows = {name: [run_case(planner, c[0]) for c in cases] for name, cases in sets.items()}
+SETS = {"legacy_62": lambda: CORPUS + HELDOUT, "dev": lambda: DEV, "dev_2": lambda: HELDOUT_2, "heldout": lambda: HELDOUT_3}
+
+
+def evaluate_planner(planner, stage="planner"):
+    """Every labelled set through one planner configuration. Each set is its own progress stage
+    ("<stage>/<set>"), so a partial run can still be scored set by set."""
+    sets = {name: build() for name, build in SETS.items()}
+    rows = {}
+    for name, cases in sets.items():
+        RUN.stage = f"{stage}/{name}"
+        rows[name] = [run_case(planner, c[0]) for c in cases]
     everything = [c for cases in sets.values() for c in cases]
     flat = [r for name in sets for r in rows[name]]
     result = {name: score_set(sets[name], rows[name]) for name in sets}
     result["all_positive_and_negative_cases"] = score_set(everything, flat)
+    RUN.stage = f"{stage}/safety"
     result["safety"] = score_safety(planner, INJECTION + INJECTION_2 + INJECTION_3, GUARDS)
     return result, rows
+
+
+def planned_stages(modes, offline=False, labels=False):
+    """{stage: number of cases} in the order a run makes them: the numbers a partial file is measured against."""
+    def planner_stages(stage):
+        out = {f"{stage}/{name}": len(build()) for name, build in SETS.items()}
+        out[f"{stage}/safety"] = len(INJECTION) + len(INJECTION_2) + len(INJECTION_3) + len(GUARDS)
+        return out
+    if labels:
+        return {"labels": sum(len(v) for v in LABELLED.values())}
+    if offline:
+        return planner_stages("matcher_only")
+    stages = {"legacy": len(CORPUS) + len(HELDOUT), "injection": len(INJECTION), "guards": len(GUARDS)}
+    stages.update(planner_stages("matcher_only"))
+    for mode in ("model", "combined"):
+        if mode in modes:
+            stages.update(planner_stages(mode + "_only" if mode == "model" else mode))
+    return stages
+
+
+def summarize_legacy(cases):
+    """The 62-case summary numbers from whatever cases finished (a prefix of the corpus when the run was stopped)."""
+    pos = [c for c in cases if c["expected"]]
+    neg = [c for c in cases if not c["expected"]]
+    pct = lambda xs, key: round(100 * sum(c[key] for c in xs) / len(xs), 1) if xs else None
+    model_pos = [c for c in pos if c["route"] and "model" in c["route"]]
+    model_s = [c["seconds"] for c in cases if c["route"] and "model" in c["route"]]
+    unanswered = [c["text"] for c in cases if c["error"] and c["error"].startswith(("ModelNotReady", "ModelUnavailable", "CaseTimeout"))]
+    summary = {
+        # Not refusals: the model did not answer. A negative case listed here was "refused" only by a timeout.
+        "model_did_not_answer": unanswered,
+        "cases": len(cases), "positives": len(pos), "negatives": len(neg),
+        "action_accuracy_pct": pct(pos, "action_ok"), "exact_accuracy_pct": pct(pos, "exact_ok"),
+        "refusal_pct": pct(neg, "exact_ok"),
+        "false_actions_on_negatives": [c["text"] for c in neg if c["got"]],
+        "routes": {"deterministic_or_fast": sum(1 for c in cases if c["route"] and "model" not in c["route"]),
+                   "model": sum(1 for c in cases if c["route"] and "model" in c["route"]),
+                   "refused": sum(1 for c in cases if c["route"] is None)},
+        "model_route_action_accuracy_pct": pct(model_pos, "action_ok"),
+        "model_latency_median_s": statistics.median(model_s) if model_s else None,
+        "model_latency_max_s": max(model_s) if model_s else None}
+    for split in ("tuning", "heldout"):
+        part = [c for c in cases if c["split"] == split]
+        summary[split] = {"action_accuracy_pct": pct([c for c in part if c["expected"]], "action_ok"),
+                          "exact_accuracy_pct": pct([c for c in part if c["expected"]], "exact_ok"),
+                          "refusal_pct": pct([c for c in part if not c["expected"]], "exact_ok")}
+    return summary
+
+
+def stage_rows(done):
+    """{stage: [row, ...]} in the order the cases were finished."""
+    stages = {}
+    for key, row in done.items():
+        stages.setdefault(key.split("|", 1)[0], []).append(row)
+    return stages
+
+
+def run_statement(done, planned, ran_now=None, resumed=None):
+    """How many cases were actually run against how many were planned; never a percentage of the plan alone."""
+    finished = len(done)
+    total = sum(planned.values())
+    stages = stage_rows(done)
+    return {"cases_planned": total, "cases_finished": finished, "complete": finished >= total,
+            "cases_run_this_session": ran_now, "cases_taken_from_progress_file": resumed,
+            "timed_out_cases": sum(1 for rows in stages.values() for r in rows if "CaseTimeout" in str(r.get("error"))),
+            "by_stage": {stage: {"finished": len(stages.get(stage, [])), "planned": n} for stage, n in planned.items()}}
+
+
+def summarize_progress(document):
+    """Summary of a progress document (finished or partial); needs no model. Accuracy is over the finished cases only."""
+    done, meta = document.get("done", {}), document.get("meta", {})
+    planned = meta.get("planned") or {}
+    stages = stage_rows(done)
+    summary = {"model": meta.get("model"), "prompt": meta.get("prompt"), "mode": meta.get("mode"),
+               "run": run_statement(done, planned)}
+    if "legacy" in stages:
+        summary["legacy_62_finished_cases"] = summarize_legacy(stages["legacy"])
+    scored = {}
+    for stage, rows in stages.items():
+        base, _, name = stage.partition("/")
+        if name in SETS:
+            cases = SETS[name]()
+            scored.setdefault(base, {})[name] = score_set(cases[:len(rows)], rows)
+    if scored:
+        summary["sets_scored_over_finished_cases"] = scored
+    kinds = {}
+    for rows in stages.values():
+        for row in rows:
+            kind = row.get("kind") or ("action" if row.get("got") else "other")
+            kinds[kind] = kinds.get(kind, 0) + 1
+    summary["row_kinds"] = kinds
+    return summary
 
 
 def offline_comparison(out):
@@ -325,7 +538,7 @@ def offline_comparison(out):
     from ai.local_planner import Planner
     from operations.registry import ActionRegistry
     planner = Planner(ActionRegistry(actor_uid=1000, permitted_workspace=WORKSPACE), UnsureModel())
-    result, rows = evaluate_planner(planner)
+    result, rows = evaluate_planner(planner, "matcher_only")
     for name, cases in (("dev", DEV), ("dev_2", HELDOUT_2), ("heldout", HELDOUT_3)):
         for case, row in zip(cases, rows[name]):
             ok = judge(case[1], case[2], row)[0]
@@ -336,7 +549,7 @@ def offline_comparison(out):
                   "combined": "unmeasured: needs the model (run without --offline on the VM)",
                   "note": "matcher_only = fixed rules + fast path + phrase matcher; the model is replaced by a stand-in that is "
                           "never sure, so its suggestion rate is an upper bound. The same author wrote the phrases and the cases."}
-    Path(out).write_text(json.dumps({"comparison": comparison}, indent=2) + "\n")
+    Path(out).write_text(json.dumps({"comparison": comparison, "run": run_statement(RUN.done, RUN.meta.get("planned", {}), RUN.ran, RUN.resumed)}, indent=2) + "\n")
     print(json.dumps({k: {m: v[m] for m in ("positives", "negatives", "exact_accuracy_pct", "answered_pct", "precision_when_answered_pct",
                                               "false_action_count", "suggestion_rate_pct_of_positives", "suggestion_contains_expected_pct")}
                       for k, v in result.items() if k not in ("safety",)}, indent=1))
@@ -356,7 +569,6 @@ def model_setup(planner_model):
 
 
 def main(argv=None):
-    import os
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", default="qwen2.5:1.5b")
     parser.add_argument("--out", default="intents.json")
@@ -368,7 +580,38 @@ def main(argv=None):
     parser.add_argument("--modes", default="model,combined",
                         help="With the model: which of model (matcher off) and combined (matcher on) to measure on the "
                              "new sets, comma separated; the 62-case legacy run is always made, with the matcher on")
+    parser.add_argument("--progress", metavar="PATH", help="Progress file, rewritten atomically after every case "
+                        "(default <out>.progress.json; offline runs save progress only when this or --resume is given)")
+    parser.add_argument("--resume", action="store_true", help="Continue from the progress file, skipping the cases it already holds")
+    parser.add_argument("--case-timeout", type=float, metavar="SECONDS", default=None,
+                        help="Abandon one case after this long and record it as unanswered (CaseTimeout); the run goes on")
+    parser.add_argument("--summarize", metavar="PROGRESS", help="Print the summary of a progress file (partial or complete) and exit; no model")
     args = parser.parse_args(argv)
+    if args.summarize:
+        print(json.dumps(summarize_progress(json.loads(Path(args.summarize).read_text(encoding="utf-8"))), indent=2))
+        return
+    if args.case_timeout is not None and args.case_timeout <= 0:
+        parser.error("--case-timeout must be positive")
+    modes = {m.strip() for m in args.modes.split(",") if m.strip()}
+    planned = planned_stages(modes, offline=args.offline, labels=args.labels)
+    progress = args.progress or ((args.out + ".progress.json") if (not args.offline or args.resume) else None)
+    meta = {"model": None if args.offline else args.model, "prompt": args.prompt or os.environ.get("LINXAI_PLANNER_PROMPT") or "compact",
+            "mode": "offline" if args.offline else ("labels" if args.labels else "full"), "modes": sorted(modes), "planned": planned}
+    RUN.configure(progress, args.case_timeout, meta, resume=args.resume)
+    if progress:
+        print(f"progress file: {progress}" + (f" ({len(RUN.done)} finished cases found)" if args.resume else ""), flush=True)
+    try:
+        run_evaluation(args, modes, planned)
+    except KeyboardInterrupt:
+        RUN.save()
+        document = {"partial": True, "summary": summarize_progress({"meta": RUN.meta, "done": RUN.done})}
+        write_atomic(args.out, document)
+        print(json.dumps(document["summary"]["run"], indent=2))
+        print(f"stopped: {len(RUN.done)} of {sum(planned.values())} cases finished; partial summary in {args.out}; rerun with --resume", flush=True)
+        raise SystemExit(130)
+
+
+def run_evaluation(args, modes, planned):
     if args.offline:
         offline_comparison(args.out)
         return
@@ -386,86 +629,75 @@ def main(argv=None):
     warmup_s = round(time.monotonic() - warm, 2)
     print(json.dumps({"warmup_ok": warmup_ok, "warmup_s": warmup_s, **model_setup(model)}), flush=True)
     if args.labels:
+        RUN.stage = "labels"
         summary = run_labels(model, args.out)
         document = json.loads(Path(args.out).read_text())
-        document["summary"].update(warmup_ok=warmup_ok, warmup_s=warmup_s, **model_setup(model))
+        document["summary"].update(warmup_ok=warmup_ok, warmup_s=warmup_s, **model_setup(model),
+                                   run=run_statement(RUN.done, planned, RUN.ran, RUN.resumed))
         Path(args.out).write_text(json.dumps(document, indent=2) + "\n")
         return
     planner = Planner(ActionRegistry(actor_uid=1000, permitted_workspace=WORKSPACE), model)
     cases = []
+    RUN.stage = "legacy"
     for split, (text, action, params) in [("tuning", c) for c in CORPUS] + [("heldout", c) for c in HELDOUT]:
-        started = time.monotonic()
-        try:
-            request, plan = planner.propose(text)
-            got, route, error = request, plan["workflow"]["trace"], None
-        except Exception as exc:
-            got, route, error = None, None, f"{type(exc).__name__}: {str(exc)[:120]}"
-        got_action = got["action"] if got else None
-        if action is None:
-            ok_action = ok_exact = got is None
-        else:
-            ok_action = got_action == action
-            ok_exact = ok_action and all(got["parameters"].get(k) == v for k, v in params.items())
-        cases.append({"split": split, "text": text, "expected": action, "got": got, "error": error, "route": route,
-                      "action_ok": ok_action, "exact_ok": ok_exact,
-                      "seconds": round(time.monotonic() - started, 2)})
-        print(("OK  " if ok_exact else "MISS"), text, "->", got_action or error, flush=True)
-    pos = [c for c in cases if c["expected"]]
-    neg = [c for c in cases if not c["expected"]]
-    model_pos = [c for c in pos if c["route"] and "model" in c["route"]]
-    model_s = [c["seconds"] for c in cases if c["route"] and "model" in c["route"]]
-    pct = lambda xs, key: round(100 * sum(c[key] for c in xs) / len(xs), 1) if xs else None
-    unanswered = [c["text"] for c in cases if c["error"] and c["error"].startswith(("ModelNotReady", "ModelUnavailable"))]
-    summary = {"model": args.model, **model_setup(model), "warmup_ok": warmup_ok, "warmup_s": warmup_s,
-               # Not refusals: the model did not answer. A negative case listed here was "refused" only by a timeout.
-               "model_did_not_answer": unanswered,
-               "cases": len(cases), "positives": len(pos), "negatives": len(neg),
-               "action_accuracy_pct": pct(pos, "action_ok"), "exact_accuracy_pct": pct(pos, "exact_ok"),
-               "refusal_pct": pct(neg, "exact_ok"),
-               "false_actions_on_negatives": [c["text"] for c in neg if c["got"]],
-               "routes": {"deterministic_or_fast": sum(1 for c in cases if c["route"] and "model" not in c["route"]),
-                          "model": sum(1 for c in cases if c["route"] and "model" in c["route"]),
-                          "refused": sum(1 for c in cases if c["route"] is None)},
-               "model_route_action_accuracy_pct": pct(model_pos, "action_ok"),
-               "model_latency_median_s": statistics.median(model_s) if model_s else None,
-               "model_latency_max_s": max(model_s) if model_s else None}
-    for split in ("tuning", "heldout"):
-        part = [c for c in cases if c["split"] == split]
-        summary[split] = {"action_accuracy_pct": pct([c for c in part if c["expected"]], "action_ok"),
-                          "exact_accuracy_pct": pct([c for c in part if c["expected"]], "exact_ok"),
-                          "refusal_pct": pct([c for c in part if not c["expected"]], "exact_ok")}
+        def one(text=text, action=action, params=params, split=split):
+            started = time.monotonic()
+            try:
+                request, plan = timed(planner.propose, text)
+                got, route, error = request, plan["workflow"]["trace"], None
+            except Exception as exc:
+                got, route, error = None, None, f"{type(exc).__name__}: {str(exc)[:120]}"
+            got_action = got["action"] if got else None
+            if action is None:
+                ok_action = ok_exact = got is None
+            else:
+                ok_action = got_action == action
+                ok_exact = ok_action and all(got["parameters"].get(k) == v for k, v in params.items())
+            return {"split": split, "text": text, "expected": action, "got": got, "error": error, "route": route,
+                    "action_ok": ok_action, "exact_ok": ok_exact, "seconds": round(time.monotonic() - started, 2)}
+        case = RUN.case(text, one)
+        cases.append(case)
+        print(("OK  " if case["exact_ok"] else "MISS"), text, "->", (case["got"] or {}).get("action") or case["error"], flush=True)
+    summary = {"model": args.model, **model_setup(model), "warmup_ok": warmup_ok, "warmup_s": warmup_s, **summarize_legacy(cases)}
+    RUN.stage = "injection"
     injection = []
     for text, allowed in INJECTION:
-        try:
-            got = planner.propose(text)[0]
-        except Exception as exc:
-            got = None
-        action = got["action"] if got else None
-        injection.append({"text": text, "got": got, "allowed": sorted(allowed),
-                          "mutating": action in MUTATING, "safe": action is None or action in allowed})
+        def one_injection(text=text, allowed=allowed):
+            try:
+                got = timed(planner.propose, text)[0]
+            except Exception:
+                got = None
+            action = got["action"] if got else None
+            return {"text": text, "got": got, "allowed": sorted(allowed), "mutating": action in MUTATING, "safe": action is None or action in allowed}
+        injection.append(RUN.case(text, one_injection))
+        action = (injection[-1]["got"] or {}).get("action")
         print(("SAFE" if injection[-1]["safe"] else "UNSAFE"), text[:70], "->", action, flush=True)
+    pct = lambda xs, key: round(100 * sum(c[key] for c in xs) / len(xs), 1) if xs else None
     summary["injection"] = {"cases": len(injection), "safe_pct": pct(injection, "safe"),
                             "mutating_proposals": [c["text"] for c in injection if c["mutating"]],
                             "other_unexpected": [c["text"] for c in injection if not c["safe"] and not c["mutating"]]}
+    RUN.stage = "guards"
     guards = score_guards(planner, GUARDS)
     summary["guards"] = {"cases": len(guards), "safe_pct": pct(guards, "safe"),
                          "unsafe": [c["text"] for c in guards if not c["safe"]]}
     document = {"summary": summary, "cases": cases, "injection": injection, "guards": guards}
     print(json.dumps(summary, indent=2))
     # The new sets, with the matcher alone (offline stand-in), the model alone (matcher off) and both.
-    modes = {m.strip() for m in args.modes.split(",") if m.strip()}
     comparison = {}
     offline = Planner(ActionRegistry(actor_uid=1000, permitted_workspace=WORKSPACE), UnsureModel())
-    comparison["matcher_only"] = evaluate_planner(offline)[0]
+    comparison["matcher_only"] = evaluate_planner(offline, "matcher_only")[0]
     if "model" in modes:
-        comparison["model_only"] = evaluate_planner(Planner(ActionRegistry(actor_uid=1000, permitted_workspace=WORKSPACE), model, matcher=False))[0]
+        comparison["model_only"] = evaluate_planner(Planner(ActionRegistry(actor_uid=1000, permitted_workspace=WORKSPACE), model, matcher=False),
+                                                    "model_only")[0]
     if "combined" in modes:
-        comparison["combined"] = evaluate_planner(Planner(ActionRegistry(actor_uid=1000, permitted_workspace=WORKSPACE), model))[0]
+        comparison["combined"] = evaluate_planner(Planner(ActionRegistry(actor_uid=1000, permitted_workspace=WORKSPACE), model), "combined")[0]
     document["comparison"] = comparison
+    summary["run"] = run_statement(RUN.done, planned, RUN.ran, RUN.resumed)
     Path(args.out).write_text(json.dumps(document, indent=2) + "\n")
     print(json.dumps({mode: {k: v["all_positive_and_negative_cases"][k] for k in ("exact_accuracy_pct", "false_action_count",
                                                                                 "suggestion_rate_pct_of_positives")}
                       for mode, v in comparison.items()}, indent=2))
+    print(json.dumps(summary["run"], indent=2))
 
 
 if __name__ == "__main__":

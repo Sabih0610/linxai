@@ -392,10 +392,11 @@ def _match_plan(match):
 
 
 class Planner:
-    def __init__(self, registry, model=None, matcher=True):
+    def __init__(self, registry, model=None, matcher=True, cache=None):
         """matcher: True builds the packaged phrase matcher (no learned file); a PhraseMatcher uses
-        that one, e.g. with the owner's learned wordings; False or None turns the matcher off."""
-        self.registry, self.model = registry, model or OllamaPlanner()
+        that one, e.g. with the owner's learned wordings; False or None turns the matcher off.
+        cache: an ai.plan_cache.PlanCache of typed plans the model already produced, or None (off)."""
+        self.registry, self.model, self.cache = registry, model or OllamaPlanner(), cache
         from .phrases import PhraseMatcher
         self.matcher = PhraseMatcher() if matcher is True else (matcher or None)
 
@@ -430,6 +431,42 @@ class Planner:
             return None                       # not valid as typed: the model is asked, as before
         return request, {**plan, "source": "matcher", "match": {"variant": variant.id, "score": found.score, "margin": found.margin}}
 
+    def cache_key(self, text):
+        """Cache key for this request under this registry, model and prompt; None when the wording must
+        never be served from or stored in the cache."""
+        if self.cache is None or unsafe_wording(text):
+            return None
+        from .plan_cache import PlanCache
+        from operations.registry import registry_digest
+        return PlanCache.key(text, registry_digest(), getattr(self.model, "model", ""), getattr(self.model, "prompt_name", ""))
+
+    def cached_request(self, text):
+        """(typed request, plan) from the cache, or None. A hit is only a stand-in for the model's answer:
+        the registry validates it here, and propose() runs the same guards on it afterwards. An entry that
+        no longer validates is dropped."""
+        key = self.cache_key(text)
+        stored = self.cache.get(key) if key else None
+        if stored is None:
+            return None
+        try:
+            request = {"action": stored["action"], "parameters": dict(stored["parameters"])}
+            self.registry.prepare(request["action"], request["parameters"])
+        except (ActionError, ValueError, TypeError):
+            self.cache.drop(key)
+            return None
+        shown = next((v for v in request["parameters"].values() if isinstance(v, (str, int)) and not isinstance(v, bool)), "")
+        return request, {"intent": stored["intent"], "target": str(shown)[:256], "port": "", "command": "", "source": "cache"}
+
+    def remember(self, text, request, plan):
+        """Store a model answer that passed every check; nothing else is ever stored."""
+        key = self.cache_key(text)
+        if key and plan.get("source") != "cache" and "model" in plan.get("workflow", {}).get("trace", ()) \
+                and request.get("action") != "remote.operation":
+            try:
+                self.cache.put(key, request, plan.get("intent"), text)
+            except Exception:
+                pass                              # the cache is an optimisation; it must never fail a request
+
     def suggestions(self, text):
         """Up to three actions to ask the owner about; [] unless the wording is plain enough to guess from."""
         if self.matcher is None or unsafe_wording(text, questions=False):
@@ -458,18 +495,26 @@ class Planner:
                 if items:
                     raise NeedsChoice(items, text) from exc
             raise
-        if plan.get("intent") == "follow_up":
-            pass                          # "do it again" repeats the latest job the owner confirmed
-        elif plan.get("source") == "matcher":
-            pass                          # match_request already required the person's own verb for this exact operation
-        elif request["action"] == "remote.operation":
-            inner =ground_service_verb(text, {"action": request["parameters"].get("action")})
-            if inner.get("action") != request["parameters"].get("action"):
-                request = {**request, "parameters": {**request["parameters"], "action": inner["action"]}}
-        else:
-            request = ground_service_verb(text, request)
-        self.registry.prepare(request["action"], request["parameters"])
-        guard_change(text, request)
+        try:
+            if plan.get("intent") == "follow_up":
+                pass                          # "do it again" repeats the latest job the owner confirmed
+            elif plan.get("source") == "matcher":
+                pass                          # match_request already required the person's own verb for this exact operation
+            elif request["action"] == "remote.operation":
+                inner =ground_service_verb(text, {"action": request["parameters"].get("action")})
+                if inner.get("action") != request["parameters"].get("action"):
+                    request = {**request, "parameters": {**request["parameters"], "action": inner["action"]}}
+            else:
+                request = ground_service_verb(text, request)
+            self.registry.prepare(request["action"], request["parameters"])
+            guard_change(text, request)
+        except ActionError:
+            if plan.get("source") == "cache":
+                key = self.cache_key(text)
+                if key:
+                    self.cache.drop(key)          # it no longer passes: forget it
+            raise
+        self.remember(text, request, plan)
         return request, plan
 
     @staticmethod
