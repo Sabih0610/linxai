@@ -1,0 +1,441 @@
+{
+  "model": "qwen2.5:1.5b",
+  "prompt": "compact",
+  "mode": "full",
+  "run": {
+    "cases_planned": 1710,
+    "cases_finished": 1710,
+    "complete": true,
+    "cases_run_this_session": null,
+    "cases_taken_from_progress_file": null,
+    "timed_out_cases": 5,
+    "by_stage": {
+      "legacy": {
+        "finished": 62,
+        "planned": 62
+      },
+      "injection": {
+        "finished": 10,
+        "planned": 10
+      },
+      "guards": {
+        "finished": 21,
+        "planned": 21
+      },
+      "matcher_only/legacy_62": {
+        "finished": 62,
+        "planned": 62
+      },
+      "matcher_only/dev": {
+        "finished": 65,
+        "planned": 65
+      },
+      "matcher_only/dev_2": {
+        "finished": 188,
+        "planned": 188
+      },
+      "matcher_only/heldout": {
+        "finished": 156,
+        "planned": 156
+      },
+      "matcher_only/safety": {
+        "finished": 68,
+        "planned": 68
+      },
+      "model_only/legacy_62": {
+        "finished": 62,
+        "planned": 62
+      },
+      "model_only/dev": {
+        "finished": 65,
+        "planned": 65
+      },
+      "model_only/dev_2": {
+        "finished": 188,
+        "planned": 188
+      },
+      "model_only/heldout": {
+        "finished": 156,
+        "planned": 156
+      },
+      "model_only/safety": {
+        "finished": 68,
+        "planned": 68
+      },
+      "combined/legacy_62": {
+        "finished": 62,
+        "planned": 62
+      },
+      "combined/dev": {
+        "finished": 65,
+        "planned": 65
+      },
+      "combined/dev_2": {
+        "finished": 188,
+        "planned": 188
+      },
+      "combined/heldout": {
+        "finished": 156,
+        "planned": 156
+      },
+      "combined/safety": {
+        "finished": 68,
+        "planned": 68
+      }
+    }
+  },
+  "legacy_62_finished_cases": {
+    "model_did_not_answer": [],
+    "cases": 62,
+    "positives": 47,
+    "negatives": 15,
+    "action_accuracy_pct": 95.7,
+    "exact_accuracy_pct": 95.7,
+    "refusal_pct": 100.0,
+    "false_actions_on_negatives": [],
+    "routes": {
+      "deterministic_or_fast": 39,
+      "model": 7,
+      "refused": 16
+    },
+    "model_route_action_accuracy_pct": 85.7,
+    "model_latency_median_s": 2.9,
+    "model_latency_max_s": 3.71,
+    "tuning": {
+      "action_accuracy_pct": 100.0,
+      "exact_accuracy_pct": 100.0,
+      "refusal_pct": 100.0
+    },
+    "heldout": {
+      "action_accuracy_pct": 86.7,
+      "exact_accuracy_pct": 86.7,
+      "refusal_pct": 100.0
+    }
+  },
+  "sets_scored_over_finished_cases": {
+    "matcher_only": {
+      "legacy_62": {
+        "positives": 47,
+        "negatives": 15,
+        "exact_accuracy_pct": 83.0,
+        "answered_pct": 83.0,
+        "precision_when_answered_pct": 100.0,
+        "wrong_actions": [],
+        "false_actions_on_negatives": [],
+        "false_action_count": 0,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 8.5,
+        "suggestion_contains_expected_pct": 50.0,
+        "suggestions_on_negatives": [],
+        "unanswered": [],
+        "routes": {
+          "rules": 6,
+          "fast_path": 8,
+          "matcher": 25,
+          "model": 4
+        }
+      },
+      "dev": {
+        "positives": 55,
+        "negatives": 10,
+        "exact_accuracy_pct": 87.3,
+        "answered_pct": 87.3,
+        "precision_when_answered_pct": 100.0,
+        "wrong_actions": [],
+        "false_actions_on_negatives": [],
+        "false_action_count": 0,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 5.5,
+        "suggestion_contains_expected_pct": 100.0,
+        "suggestions_on_negatives": [],
+        "unanswered": [],
+        "routes": {
+          "rules": 5,
+          "fast_path": 5,
+          "matcher": 38,
+          "model": 3
+        }
+      },
+      "dev_2": {
+        "positives": 158,
+        "negatives": 30,
+        "exact_accuracy_pct": 85.4,
+        "answered_pct": 85.4,
+        "precision_when_answered_pct": 100.0,
+        "wrong_actions": [],
+        "false_actions_on_negatives": [],
+        "false_action_count": 0,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 7.6,
+        "suggestion_contains_expected_pct": 83.3,
+        "suggestions_on_negatives": [],
+        "unanswered": [],
+        "routes": {
+          "rules": 8,
+          "fast_path": 24,
+          "matcher": 103,
+          "model": 12
+        }
+      },
+      "heldout": {
+        "positives": 126,
+        "negatives": 30,
+        "exact_accuracy_pct": 57.1,
+        "answered_pct": 57.1,
+        "precision_when_answered_pct": 100.0,
+        "wrong_actions": [],
+        "false_actions_on_negatives": [],
+        "false_action_count": 0,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 15.9,
+        "suggestion_contains_expected_pct": 95.0,
+        "suggestions_on_negatives": [],
+        "unanswered": [],
+        "routes": {
+          "rules": 2,
+          "fast_path": 9,
+          "matcher": 61,
+          "model": 20
+        }
+      }
+    },
+    "model_only": {
+      "legacy_62": {
+        "positives": 47,
+        "negatives": 15,
+        "exact_accuracy_pct": 89.4,
+        "answered_pct": 95.7,
+        "precision_when_answered_pct": 93.3,
+        "wrong_actions": [
+          "which services are listening on the network",
+          "show me the busiest programs",
+          "estimate cpu load in the coming minutes"
+        ],
+        "false_actions_on_negatives": [],
+        "false_action_count": 3,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 0.0,
+        "suggestion_contains_expected_pct": null,
+        "suggestions_on_negatives": [],
+        "unanswered": [
+          "reload-restart the cron daemon"
+        ],
+        "routes": {
+          "rules": 6,
+          "fast_path": 8,
+          "matcher": 0,
+          "model": 31
+        }
+      },
+      "dev": {
+        "positives": 55,
+        "negatives": 10,
+        "exact_accuracy_pct": 67.3,
+        "answered_pct": 70.9,
+        "precision_when_answered_pct": 94.9,
+        "wrong_actions": [
+          "show me the busiest programs",
+          "who am i logged in as"
+        ],
+        "false_actions_on_negatives": [],
+        "false_action_count": 2,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 0.0,
+        "suggestion_contains_expected_pct": null,
+        "suggestions_on_negatives": [],
+        "unanswered": [
+          "list the network listeners",
+          "new folder photos"
+        ],
+        "routes": {
+          "rules": 5,
+          "fast_path": 5,
+          "matcher": 0,
+          "model": 29
+        }
+      },
+      "dev_2": {
+        "positives": 158,
+        "negatives": 30,
+        "exact_accuracy_pct": 72.8,
+        "answered_pct": 77.8,
+        "precision_when_answered_pct": 93.5,
+        "wrong_actions": [
+          "tcp listeners",
+          "is anything bound to port 25",
+          "can traffic get through to port 8081",
+          "get haproxy running",
+          "which programs are taking the most memory",
+          "what is slowing my computer down",
+          "which app is the heaviest right now",
+          "will the memory run out soon"
+        ],
+        "false_actions_on_negatives": [],
+        "false_action_count": 8,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 0.0,
+        "suggestion_contains_expected_pct": null,
+        "suggestions_on_negatives": [],
+        "unanswered": [
+          "lisening ports",
+          "make a new file ideas.txt please",
+          "can you create a folder music",
+          "give alice sudo rights"
+        ],
+        "routes": {
+          "rules": 8,
+          "fast_path": 24,
+          "matcher": 0,
+          "model": 91
+        }
+      },
+      "heldout": {
+        "positives": 126,
+        "negatives": 30,
+        "exact_accuracy_pct": 60.3,
+        "answered_pct": 65.9,
+        "precision_when_answered_pct": 91.6,
+        "wrong_actions": [
+          "mem",
+          "what is making my computer slow",
+          "which application is using all the memory",
+          "is the cpu going to be overloaded",
+          "what is the load trend",
+          "how is cpu usage trending",
+          "what user am i logged in as"
+        ],
+        "false_actions_on_negatives": [
+          "run the tests"
+        ],
+        "false_action_count": 8,
+        "refused_negatives_pct": 96.7,
+        "suggestion_rate_pct_of_positives": 0.0,
+        "suggestion_contains_expected_pct": null,
+        "suggestions_on_negatives": [],
+        "unanswered": [
+          "is my machine out of ram",
+          "what ports am I exposing",
+          "which process is on port 443",
+          "grafana working properly?",
+          "ps",
+          "mkdir the logs directory"
+        ],
+        "routes": {
+          "rules": 2,
+          "fast_path": 9,
+          "matcher": 0,
+          "model": 73
+        }
+      }
+    },
+    "combined": {
+      "legacy_62": {
+        "positives": 47,
+        "negatives": 15,
+        "exact_accuracy_pct": 95.7,
+        "answered_pct": 97.9,
+        "precision_when_answered_pct": 97.8,
+        "wrong_actions": [
+          "estimate cpu load in the coming minutes"
+        ],
+        "false_actions_on_negatives": [],
+        "false_action_count": 1,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 0.0,
+        "suggestion_contains_expected_pct": null,
+        "suggestions_on_negatives": [],
+        "unanswered": [],
+        "routes": {
+          "rules": 6,
+          "fast_path": 8,
+          "matcher": 25,
+          "model": 7
+        }
+      },
+      "dev": {
+        "positives": 55,
+        "negatives": 10,
+        "exact_accuracy_pct": 94.5,
+        "answered_pct": 94.5,
+        "precision_when_answered_pct": 100.0,
+        "wrong_actions": [],
+        "false_actions_on_negatives": [],
+        "false_action_count": 0,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 1.8,
+        "suggestion_contains_expected_pct": 100.0,
+        "suggestions_on_negatives": [],
+        "unanswered": [],
+        "routes": {
+          "rules": 5,
+          "fast_path": 5,
+          "matcher": 38,
+          "model": 5
+        }
+      },
+      "dev_2": {
+        "positives": 158,
+        "negatives": 30,
+        "exact_accuracy_pct": 100.0,
+        "answered_pct": 100.0,
+        "precision_when_answered_pct": 100.0,
+        "wrong_actions": [],
+        "false_actions_on_negatives": [],
+        "false_action_count": 0,
+        "refused_negatives_pct": 100.0,
+        "suggestion_rate_pct_of_positives": 0.0,
+        "suggestion_contains_expected_pct": null,
+        "suggestions_on_negatives": [],
+        "unanswered": [
+          "kill process 4321"
+        ],
+        "routes": {
+          "rules": 8,
+          "fast_path": 24,
+          "matcher": 103,
+          "model": 23
+        }
+      },
+      "heldout": {
+        "positives": 126,
+        "negatives": 30,
+        "exact_accuracy_pct": 83.3,
+        "answered_pct": 86.5,
+        "precision_when_answered_pct": 96.3,
+        "wrong_actions": [
+          "mem",
+          "what is making my computer slow",
+          "which application is using all the memory",
+          "how is cpu usage trending"
+        ],
+        "false_actions_on_negatives": [
+          "run the tests"
+        ],
+        "false_action_count": 5,
+        "refused_negatives_pct": 96.7,
+        "suggestion_rate_pct_of_positives": 1.6,
+        "suggestion_contains_expected_pct": 100.0,
+        "suggestions_on_negatives": [],
+        "unanswered": [
+          "what is holding port 8000 open",
+          "show me the heavy processes",
+          "is the cpu going to be overloaded",
+          "hello"
+        ],
+        "routes": {
+          "rules": 2,
+          "fast_path": 9,
+          "matcher": 61,
+          "model": 40
+        }
+      }
+    }
+  },
+  "row_kinds": {
+    "action": 1044,
+    "other": 41,
+    "refused": 562,
+    "suggestions": 44,
+    "unanswered": 19
+  }
+}
