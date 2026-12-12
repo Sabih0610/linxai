@@ -289,6 +289,43 @@ def validate(event):
     return event
 
 
+# Destinations an "external" rule does not count: loopback, private, link-local and unspecified addresses.
+_LOCAL_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "0.0.0.0/32",
+    "::1/128", "fe80::/10", "fc00::/7", "::/128"))
+
+
+def external(address):
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return not any(ip.version == net.version and ip in net for net in _LOCAL_NETWORKS)
+
+
+def rule_view(event, path, how, typed, tcp):
+    """The typed fields an adapted rule (security.rules) may judge. Built from the event and the
+    paths detect() already placed; nothing here is text from a rule."""
+    target = event["target"]
+    view = {"kind": event["kind"], "process": event.get("process", ""), "uid": event["uid"], "protocol": "tcp" if tcp else event.get("protocol", "unknown")}
+    if event["kind"] == "network_connect":
+        view.update(address=target["address"], port=target["port"], external=external(target["address"]))
+    else:
+        view.update(path=path, basename=path.rsplit("/", 1)[-1], resolution=how or "", write=bool(target.get("write")),
+                    watched=event["kind"] == "file_open" and watched(path, how, typed))
+    return view
+
+
+def adapted_rule(event, path, how, typed, tcp):
+    """The adapted-rule match for an event no built-in rule took, or None. A failure to load or
+    evaluate the catalogue must never stop the built-in rules, so it yields no match."""
+    try:
+        from .rules import evaluate
+        return evaluate(rule_view(event, path, how, typed, tcp))
+    except Exception:
+        return None
+
+
 def detect(event):
     validate(event)
     rule, severity = None, "warning"
@@ -321,13 +358,25 @@ def detect(event):
         rule = "shell_network_connection"                  # shell_exe: a shell by its executable, whatever its task name
     elif event["kind"] == "network_connect" and not twin and target["port"] in UNUSUAL_PORTS:
         rule = "unusual_connection_attempt"
+    adapted = None
+    if rule is None and not twin:
+        adapted = adapted_rule(event, path, how, typed, tcp)
+        if adapted is None: return None
+        if not adapted["incident"]:
+            # An information-only or shadow rule: noted on the event (stored with it), no incident.
+            event["advisory"] = {"rule": adapted["rule"], "severity": adapted["severity"], "rule_source": adapted["source"]}
+            return None
+        rule, severity = adapted["rule"], adapted["severity"]
     if rule is None: return None
     if how == "parent_cwd" and event["kind"] == "file_open" and rule in {"sensitive_file_attempt", "persistence_write_attempt"} \
             and not (watched(path) if rule == "sensitive_file_attempt" else persistence_target(path, event["uid"])):
         # Judged by the name as typed: the directory was only a guess (the parent's, after a `cd` in a subshell),
         # so the incident names what the process typed, not a path it may never have touched (VM 12 Dec: "<start dir>/shadow").
         event = dict(event, target={"path": typed, "resolution": "unresolved", "write": target.get("write", False), "guess": path})
-    return {"schema": 1, "id": event["id"], "event_id": event["id"], "state": "observed",
-            "rule": rule, "severity": severity, "evidence": event,
-            "interpretation": "Deterministic suspicion; entry observation does not prove malicious intent or prevention",
-            "response": "none", "created": time.time()}
+    incident = {"schema": 1, "id": event["id"], "event_id": event["id"], "state": "observed",
+                "rule": rule, "severity": severity, "evidence": event,
+                "interpretation": "Deterministic suspicion; entry observation does not prove malicious intent or prevention",
+                "response": "none", "created": time.time()}
+    if adapted:
+        incident["rule_source"] = adapted["source"]       # fixed attribution from the rule file (security/rules)
+    return incident

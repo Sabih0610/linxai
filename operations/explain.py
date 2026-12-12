@@ -443,6 +443,13 @@ def explain_incident(incident):
     lines = [f"The independent monitor raised {incident.get('rule')} ({incident.get('severity')}) for account {evidence.get('uid')}, "
              f"process {evidence.get('process') or evidence.get('pid')} touching {what}.",
              "This came from a deterministic rule on kernel evidence. It shows an attempt, not proof of harm: the syscall outcome is unknown."]
+    if isinstance(incident.get("rule_source"), dict):
+        # An adapted public rule: say whose it is. Fixed data from the rule file, printed as bounded text.
+        try:
+            from security.rules import attribution_lines
+            lines += attribution_lines(incident["rule_source"])
+        except Exception:
+            lines.append("This rule is adapted from a public rule set; its attribution could not be read.")
     lineage = incident.get("lineage") or {}
     chain = [hop.get("comm") or "?" for hop in lineage.get("chain", [])]
     if chain:

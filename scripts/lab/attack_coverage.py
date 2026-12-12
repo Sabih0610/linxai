@@ -162,14 +162,29 @@ TECHNIQUES = [
          run="(not run) needs a destination outside loopback and private ranges", expected=("possible_data_exfiltration",),
          unreproducible="possible_data_exfiltration only fires for a public destination; loopback cannot reproduce it harmlessly"),
 ]
-FIELDS = {"id", "technique", "name", "tactic", "run", "expected", "needs_root", "requires", "state", "note", "unreproducible"}
-DEFAULTS = {"needs_root": False, "requires": (), "state": False, "note": "", "unreproducible": ""}
+FIELDS = {"id", "technique", "name", "tactic", "run", "expected", "needs_root", "requires", "state", "note", "unreproducible",
+          "rule", "runtime_dir"}
+DEFAULTS = {"needs_root": False, "requires": (), "state": False, "note": "", "unreproducible": "", "rule": "", "runtime_dir": False}
+# One row per adapted public rule (security/rules), kept as data beside this script (13 Dec 2026).
+RULE_COVERAGE = Path(__file__).resolve().parent / "rule_coverage.json"
 ID_FORMAT = re.compile(r"^T\d{4}(\.\d{3})?$")
 FORBIDDEN_IN_RUN = ("sudo", "su -", "wget", "dd if=", "mkfs", "nc -e", "rm -rf", "https://", "ftp://")
 
 
 def specs():
     return [{**DEFAULTS, **item} for item in TECHNIQUES]
+
+
+def rule_specs():
+    """Rows for the adapted public rules, from rule_coverage.json. `expected` and `requires` are lists
+    there and become tuples here; `{rt}` in a reproduction is the user's runtime directory (a tmpfs
+    outside /tmp, where a program started from /tmp would be taken by the earlier temp-directory rule)."""
+    rows = json.loads(RULE_COVERAGE.read_text(encoding="utf-8"))["rows"]
+    return [{**DEFAULTS, **row, "expected": tuple(row.get("expected", ())), "requires": tuple(row.get("requires", ()))} for row in rows]
+
+
+def all_specs():
+    return specs() + rule_specs()
 
 
 # ── attribution and classification (pure; tested offline) ───────────────────
@@ -268,7 +283,8 @@ def run_one(spec, store, args, ports, incidents_since):
     home = os.path.join(work, "home")
     os.makedirs(home)
     started = time.time()
-    script = spec["run"].format(tmp=work, home=home, port=ports["port"], c2port=ports["c2port"])
+    script = spec["run"].format(tmp=work, home=home, port=ports["port"], c2port=ports["c2port"],
+                                rt=os.environ.get("XDG_RUNTIME_DIR", ""))
     env = {**os.environ, "HOME": home, "PATH": "/usr/local/bin:/usr/bin:/bin"}
     try:
         child = subprocess.Popen(["/bin/sh", "-c", script], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -299,7 +315,7 @@ def main(argv=None):
     parser.add_argument("--only", action="append", help="run only this id (repeatable)")
     parser.add_argument("--list", action="store_true", help="print the table and run nothing")
     args = parser.parse_args(argv)
-    table = specs()
+    table = all_specs()
     if args.list:
         for item in table:
             print(f"{item['id']} {item['technique']:10} {'root ' if item['needs_root'] else 'user '}"
@@ -327,6 +343,8 @@ def main(argv=None):
             row = classify(spec, [], False, spec["unreproducible"])
         elif missing:
             row = classify(spec, [], False, "tool not installed: " + ", ".join(missing))
+        elif spec["runtime_dir"] and not os.path.isdir(os.environ.get("XDG_RUNTIME_DIR", "")):
+            row = classify(spec, [], False, "no XDG_RUNTIME_DIR: the stand-in program must run outside /tmp")
         elif spec["state"] and args.skip_state:
             row = classify(spec, [], False, "skipped (--skip-state): it edits the user crontab")
         else:

@@ -306,6 +306,8 @@ def main(argv=None):
     from .lake import Lake
     lake_store = Store(Path(args.state) / "lake.sqlite")
     lake = Lake(lake_store, store)
+    from . import rules, settings
+    rules.configure({"web_uids": settings.load(args.state)["web_uids"]})      # owner settings (~/.linxai/monitor.json)
     monitor = Monitor(store, SensorClient(), baseline=lake.model())
     next_cycle = time.monotonic() + LAKE_INTERVAL_S
     try:

@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "source": {
+    "project": "SigmaHQ/sigma",
+    "licence": "DRL-1.1",
+    "licence_name": "Detection Rule License (DRL) 1.1",
+    "licence_text_read": false,
+    "commit": "97a340da810a1dc0a0f937caf462c912a9923528",
+    "retrieved": "2026-12-12"
+  },
+  "rules": [
+    {
+      "id": "linxai.sigma.a015e032.hacktool_execution",
+      "name": "hacktool_execution",
+      "version": 1,
+      "state": "active",
+      "title": "Known offensive tool run",
+      "severity": "warning",
+      "mitre": ["T1587"],
+      "upstream": {"rule_id": "a015e032-146d-4717-8944-7a1884122111", "title": "Linux HackTool Execution", "author": "Nasreddine Bencherchali (Nextron Systems), Georg Lauenstein (sure[secure])", "file": "rules/linux/process_creation/proc_creation_lnx_susp_hktl_execution.yml"},
+      "modified": true,
+      "modification": "Matched on the executed file name equal to a tool name (the original also matches by substring). Tools attack_tool_execution already lists are not repeated; httpx, writeblocker and a few others are left out because they have ordinary uses.",
+      "extends": "attack_tool_execution",
+      "match": {"kind": "process_exec", "all": [{"field": "basename", "op": "in", "value": ["crackmapexec", "havoc", "merlin-agent", "sliver-client", "sliver-server", "ps-empire", "Villain.py", "cobaltstrike", "teamserver", "autorecon", "netdiscover", "nuclei", "recon-ng", "dirb", "dirbuster", "feroxbuster", "ffuf", "gobuster", "wfuzz", "whatweb", "joomscan", "wpscan", "aircrack-ng", "bloodhound-python", "evil-winrm", "ncrack", "pspy32", "pspy32s", "pspy64", "pspy64s", "setoolkit", "linpeas"]}]}
+    },
+    {
+      "id": "linxai.sigma.c0d3734d.web_account_command_execution",
+      "name": "web_account_command_execution",
+      "version": 1,
+      "state": "active",
+      "title": "A shell or recon tool started by the web server's account",
+      "severity": "high",
+      "mitre": ["T1505.003"],
+      "upstream": {"rule_id": "c0d3734d-330f-4a03-aae2-65dacc6a8222", "title": "Webshell Remote Command Execution", "author": "Ilyas Ochkov, Beyu Denis, oscd.community", "file": "rules/linux/auditd/syscall/lnx_auditd_web_rce.yml"},
+      "modified": true,
+      "modification": "Limited to shells, netcat and common recon or download tools (the original matches every program run by that account). The real uid is judged, not the effective uid. The account is configurable (web_uids in ~/.linxai/monitor.json); the default 33 is Debian's www-data.",
+      "params": {"web_uids": [33]},
+      "match": {"kind": "process_exec", "all": [{"field": "uid", "op": "in", "param": "web_uids"}, {"field": "basename", "op": "in", "value": ["sh", "bash", "dash", "zsh", "ksh", "fish", "ash", "busybox", "nc", "ncat", "netcat", "whoami", "id", "uname", "hostname", "ifconfig", "netstat", "ss", "ip", "curl", "wget"]}]}
+    },
+    {
+      "id": "linxai.sigma.a39d7fa7.service_directory_execution",
+      "name": "service_directory_execution",
+      "version": 1,
+      "state": "active",
+      "title": "Program run from a web or service data directory",
+      "severity": "warning",
+      "mitre": ["T1587", "T1584"],
+      "upstream": {"rule_id": "a39d7fa7-3fbd-4dc2-97e1-d87f546b1bbc", "title": "Program Executions in Suspicious Folders", "author": "Florian Roth (Nextron Systems)", "file": "rules/linux/auditd/syscall/lnx_auditd_susp_exe_folders.yml"},
+      "modified": true,
+      "modification": "Only program starts (the original watches the executable of every system call). /tmp is left to temporary_executable_attempt; /home/*/public_html and /etc/bind are not ported.",
+      "match": {"kind": "process_exec", "all": [{"field": "path", "op": "startswith", "value": ["/var/www/", "/srv/www/", "/srv/http/", "/usr/local/apache2/", "/usr/local/httpd/", "/var/apache/", "/home/httpd/html/", "/usr/share/nginx/html/", "/var/lib/pgsql/data/", "/var/lib/mysql/", "/usr/local/mysql/data/", "/var/vsftpd/", "/var/named/"]}]}
+    },
+    {
+      "id": "linxai.sigma.ddb26b76.sudoers_write",
+      "name": "sudoers_write",
+      "version": 1,
+      "state": "active",
+      "title": "Write to /etc/sudoers or /etc/sudoers.d",
+      "severity": "high",
+      "mitre": ["T1548.003"],
+      "upstream": {"rule_id": "ddb26b76-4447-4807-871f-1b035b2bfa5d", "title": "Persistence Via Sudoers Files", "author": "Nasreddine Bencherchali (Nextron Systems)", "file": "rules/linux/file_event/file_event_lnx_persistence_sudoers_files.yml"},
+      "modified": true,
+      "modification": "Judged on an open with write intent (not on file creation), for any account including root, which sensitive_file_attempt ignores. Exceptions on the task name: visudo, and dpkg writing README.dpkg-new. A task name can be set by the process, so an exception narrows the alert, it is not proof of a legitimate writer.",
+      "match": {"kind": "file_open", "all": [{"field": "write", "op": "equals", "value": true}, {"field": "watched", "op": "equals", "value": true}], "none": [{"field": "process", "op": "equals", "value": "visudo"}, {"both": [{"field": "process", "op": "equals", "value": "dpkg"}, {"field": "path", "op": "equals", "value": "/etc/sudoers.d/README.dpkg-new"}]}]}
+    },
+    {
+      "id": "linxai.sigma.106d7cbd.insmod_execution",
+      "name": "insmod_execution",
+      "version": 1,
+      "state": "active",
+      "title": "Kernel module loader insmod run",
+      "severity": "high",
+      "mitre": ["T1547.006"],
+      "upstream": {"rule_id": "106d7cbd-80ff-4985-b682-a7043e5acb72", "title": "Loading of Kernel Module via Insmod", "author": "Pawel Mazur", "file": "rules/linux/auditd/syscall/lnx_auditd_load_module_insmod.yml"},
+      "modified": true,
+      "modification": "Matched on the executed file name insmod; the original also requires the executable /usr/bin/kmod. Boot scripts use modprobe, which is not matched.",
+      "match": {"kind": "process_exec", "all": [{"field": "basename", "op": "equals", "value": "insmod"}]}
+    },
+    {
+      "id": "linxai.sigma.067d8238.doas_execution",
+      "name": "doas_execution",
+      "version": 1,
+      "state": "active",
+      "title": "doas run",
+      "severity": "warning",
+      "mitre": ["T1548"],
+      "upstream": {"rule_id": "067d8238-7127-451c-a9ec-fa78045b618b", "title": "Linux Doas Tool Execution", "author": "Sittikorn S, Teoderick Contreras", "file": "rules/linux/process_creation/proc_creation_lnx_doas_execution.yml"},
+      "modified": false,
+      "match": {"kind": "process_exec", "all": [{"field": "basename", "op": "equals", "value": "doas"}]}
+    },
+    {
+      "id": "linxai.sigma.d2d642d7.scheduled_job_at",
+      "name": "scheduled_job_at",
+      "version": 1,
+      "state": "active",
+      "title": "at or atd run",
+      "severity": "warning",
+      "mitre": ["T1053.002"],
+      "upstream": {"rule_id": "d2d642d7-b393-43fe-bae4-e81ed5915c4b", "title": "Scheduled Task/Job At", "author": "Ömer Günal, oscd.community", "file": "rules/linux/process_creation/proc_creation_lnx_at_command.yml"},
+      "modified": false,
+      "match": {"kind": "process_exec", "all": [{"field": "basename", "op": "in", "value": ["at", "atd"]}]}
+    },
+    {
+      "id": "linxai.sigma.dbfc7c98.malware_callback_port",
+      "name": "malware_callback_port",
+      "version": 1,
+      "state": "active",
+      "title": "Connection to a port used by known malware callbacks",
+      "severity": "warning",
+      "mitre": ["T1571"],
+      "upstream": {"rule_id": "dbfc7c98-04ab-4ab7-aa94-c74d22aa7376", "title": "Potentially Suspicious Malware Callback Communication - Linux", "author": "hasselj", "file": "rules/linux/network_connection/net_connection_lnx_susp_malware_callback_port.yml"},
+      "modified": true,
+      "modification": "Port list shortened to 888, 999, 6789 and 50501: 2200, 2222, 4000, 8531 and 51820 (WireGuard) are common legitimate ports. 4444 stays with unusual_connection_attempt. Public destinations only.",
+      "match": {"kind": "network_connect", "all": [{"field": "external", "op": "equals", "value": true}, {"field": "port", "op": "in", "value": [888, 999, 6789, 50501]}]}
+    }
+  ]
+}

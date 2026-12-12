@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "source": {
+    "project": "falcosecurity/rules",
+    "licence": "Apache-2.0",
+    "licence_name": "Apache License 2.0",
+    "licence_text_read": true,
+    "copyright": "Copyright (C) 2025 The Falco Authors.",
+    "commit": "e7b066bfbc8d81226ca5fa3e95ffd4dee38a2428",
+    "retrieved": "2026-12-12"
+  },
+  "rules": [
+    {
+      "id": "linxai.falco.nettool.network_tool_execution",
+      "name": "network_tool_execution",
+      "version": 1,
+      "state": "active",
+      "title": "Network tool run on the host",
+      "severity": "warning",
+      "mitre": ["T1059"],
+      "upstream": {"rule_id": "Launch Suspicious Network Tool on Host", "title": "Launch Suspicious Network Tool on Host", "author": "The Falco Authors", "file": "rules/falco-incubating_rules.yaml"},
+      "modified": true,
+      "modification": "Matched on the executed file name only. dig, tcpdump and tshark are moved to an information-only rule; nmap, ncat and socat were already covered by attack_tool_execution.",
+      "extends": "attack_tool_execution",
+      "match": {"kind": "process_exec", "all": [{"field": "basename", "op": "in", "value": ["nc", "netcat", "ngrep", "telnet", "mitmproxy", "zmap"]}]}
+    },
+    {
+      "id": "linxai.falco.nettool.network_tool_observed",
+      "name": "network_tool_observed",
+      "version": 1,
+      "state": "active",
+      "title": "Diagnostic network tool run on the host (information only)",
+      "severity": "info",
+      "mitre": ["T1059"],
+      "upstream": {"rule_id": "Launch Suspicious Network Tool on Host", "title": "Launch Suspicious Network Tool on Host", "author": "The Falco Authors", "file": "rules/falco-incubating_rules.yaml"},
+      "modified": true,
+      "modification": "Only dig, tcpdump and tshark, which administrators use routinely: recorded on the event as an information note, no incident.",
+      "match": {"kind": "process_exec", "all": [{"field": "basename", "op": "in", "value": ["dig", "tcpdump", "tshark"]}]}
+    },
+    {
+      "id": "linxai.falco.ssh.ssh_unusual_port",
+      "name": "ssh_unusual_port",
+      "version": 1,
+      "state": "active",
+      "title": "Outbound ssh to a web, DNS or backdoor port",
+      "severity": "warning",
+      "mitre": ["T1059"],
+      "upstream": {"rule_id": "Disallowed SSH Connection Non Standard Port", "title": "Disallowed SSH Connection Non Standard Port", "author": "The Falco Authors", "file": "rules/falco_rules.yaml"},
+      "modified": true,
+      "modification": "Judged on the task name ssh (not the executable path), TCP, and public destinations only; the original also covers private destinations.",
+      "match": {"kind": "network_connect", "all": [{"field": "process", "op": "equals", "value": "ssh"}, {"field": "protocol", "op": "equals", "value": "tcp"}, {"field": "external", "op": "equals", "value": true}, {"field": "port", "op": "in", "value": [80, 8080, 88, 443, 8443, 53, 4444]}]}
+    },
+    {
+      "id": "linxai.falco.shred.bulk_data_removal_tool",
+      "name": "bulk_data_removal_tool",
+      "version": 1,
+      "state": "active",
+      "title": "Disk-wiping or formatting tool run",
+      "severity": "warning",
+      "mitre": ["T1485"],
+      "upstream": {"rule_id": "Remove Bulk Data from Disk", "title": "Remove Bulk Data from Disk", "author": "The Falco Authors", "file": "rules/falco_rules.yaml"},
+      "modified": true,
+      "modification": "Matched on the executed file name; the mkfs.* variants (mkfs.ext4 and others) are matched by prefix.",
+      "match": {"kind": "process_exec", "any": [{"field": "basename", "op": "in", "value": ["shred", "mkfs", "mke2fs"]}, {"field": "basename", "op": "startswith", "value": "mkfs."}]}
+    },
+    {
+      "id": "linxai.falco.usermgmt.user_management_tool",
+      "name": "user_management_tool",
+      "version": 1,
+      "state": "active",
+      "title": "Account-management program run (information only)",
+      "severity": "info",
+      "mitre": ["T1098"],
+      "upstream": {"rule_id": "User mgmt binaries", "title": "User mgmt binaries", "author": "The Falco Authors", "file": "rules/falco-incubating_rules.yaml"},
+      "modified": true,
+      "modification": "Executed file name only, information severity and no incident: the original's exceptions for cron and systemd parents and harmless options cannot be applied to this event.",
+      "match": {"kind": "process_exec", "all": [{"field": "basename", "op": "in", "value": ["shadowconfig", "grpck", "pwunconv", "grpconv", "pwck", "groupmod", "vipw", "pwconv", "useradd", "newusers", "cppw", "chpasswd", "usermod", "groupadd", "groupdel", "grpunconv", "chgpasswd", "userdel", "chage", "chsh", "gpasswd", "chfn", "expiry", "passwd", "vigr", "cpgr", "adduser", "addgroup", "deluser", "delgroup", "groupmems"]}]}
+    }
+  ]
+}

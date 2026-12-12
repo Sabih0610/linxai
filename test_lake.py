@@ -92,7 +92,7 @@ class LakeTests(unittest.TestCase):
             trusted = True
             def poll(self, cursor, epoch): return buffer.poll(cursor, epoch)
         monitor = Monitor(store, Trusted(), baseline=self.lake.model())
-        payload = {"uid": 1000, "pid": 401, "start_ns": 8, "monotonic_ns": 10, "process": "sh", "filename": "/usr/bin/nc"}
+        payload = {"uid": 1000, "pid": 401, "start_ns": 8, "monotonic_ns": 10, "process": "sh", "filename": "/usr/bin/rsync"}
         buffer.publish({"event_type": "process_exec", "payload": payload})
         monitor.tick()
         self.assertEqual(len(store.list("anomaly")), 1)

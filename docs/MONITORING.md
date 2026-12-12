@@ -54,6 +54,22 @@ still run.
 | 8 | `shell_network_connection` | network_connect | A shell or raw network tool (sh, bash, dash, zsh, ksh, fish, nc variants, socat, telnet) makes a non-UDP outbound connection. | warning | UDP connects do not fire. |
 | 9 | `unusual_connection_attempt` | network_connect | Any process connects to port 1337, 4444, 5554, 6666, 6667, 9999, 12345 or 31337. | warning | Other ports do not fire. |
 
+### Adapted public rules (13 Dec 2026)
+
+After the nine rules above, `detect()` tries rules adapted from the public Falco and Sigma rule sets.
+They are data in `security/rules/falco.json` and `security/rules/sigma.json` (a closed grammar over typed
+event fields; no expression language), each with its source project, original id and title, author,
+licence name, source address, a modified flag and the ATT&CK technique. An incident they raise carries a
+`rule_source` record, and `--explain` and the desktop incident detail print "Rule ... Based on ...".
+Rules that extend a built-in list (offensive tools, network tools) raise `attack_tool_execution`; the
+others have their own names (`web_account_command_execution`, `service_directory_execution`,
+`sudoers_write`, `insmod_execution`, `doas_execution`, `scheduled_job_at`, `malware_callback_port`,
+`ssh_unusual_port`, `bulk_data_removal_tool`). Information-only rules (`network_tool_observed`,
+`user_management_tool`) raise no incident: the match is noted on the stored event (`advisory`). Every
+adapted rule is advisory and selects no response. The list, attributions and licence status are in
+`docs/THIRD_PARTY_RULES.md`. The Sigma licence text has not been read yet. The one owner setting so far is
+`web_uids` in `~/.linxai/monitor.json` (accounts a web server runs as; default `[33]`).
+
 Paths are canonicalized first, so `/tmp//x` or `/etc/./shadow` cannot step around
 a rule. An IPv4-mapped IPv6 destination (`::ffff:a.b.c.d`) is judged as its IPv4
 address. Before queuing, the sensor drops file opens that no rule can use and
