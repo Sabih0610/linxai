@@ -100,6 +100,7 @@ def read_monitor(state):
     try: status = store.get("monitor", "status") or {}
     finally: store.close()
     record = {k: status.get(k) for k in ("state", "events", "incidents", "anomalies", "invalid", "gaps")}
+    record["loss_total"] = (status.get("loss") or {}).get("total")      # lets component_up tell old loss from new
     record["age_s"] = round(time.time() - status.get("updated", 0), 1)
     return record
 
@@ -159,7 +160,11 @@ def component_up(record, previous=None):
     age = monitor.get("age_s")
     fresh = isinstance(age, (int, float)) and age < 120
     # The monitor mirrors the sensor's health: its "degraded" is excused only by the same lasting, loss-free sensor state.
-    monitor_up = fresh and (monitor.get("state") == "ready" or (monitor.get("state") == "degraded" and sensor_up
+    # A monitor that is running and current but still reports OLD loss (its state holds "degraded" for 15 minutes
+    # after one) is up when the sensor is up and no loss total grew since the previous cycle; rows without
+    # `loss_total` (earlier runs) keep the original rule.
+    old_loss = monitor.get("state") == "degraded" and sensor_up and "loss_total" in monitor and not _grew(monitor, old_monitor, ("gaps", "loss_total"))
+    monitor_up = fresh and (monitor.get("state") == "ready" or old_loss or (monitor.get("state") == "degraded" and sensor_up
                                                                  and sensor.get("state") == "degraded"
                                                                  and not _grew(monitor, old_monitor, ("gaps",))))
     up = {"ops": bool(record.get("ops")) and all(o.get("ok") for o in record["ops"].values()),

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compile each eBPF probe, current and baseline variant, as root, and print the result and the
+# Compile each eBPF probe (incl. the optional LSM probes), current and baseline variant, as root, and print the result and the
 # compiler's error text. Loads nothing into the kernel for execve/openat beyond what BCC does
 # while compiling (map creation); it attaches no probe. Read-only otherwise.
 #     sudo bash ~/linxai-lab/<label>/src/scripts/lab/vm/probe-compile-check.sh [probe-dir]
@@ -13,7 +13,7 @@ echo "probes: $DIR; kernel $(uname -r)"
 import os, sys
 from bcc import BPF
 rc = 0
-for name in ("execve", "connect", "openat"):
+for name in ("execve", "connect", "openat", "lsm", "lsm_rename", "lsm_inode"):
     text = open(os.path.join(sys.argv[1], name + ".c")).read()
     for label, flags in (("current", []), ("baseline", ["-DLINXAI_BASELINE=1"])):
         try:
