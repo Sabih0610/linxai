@@ -47,6 +47,19 @@ sys.path.insert(0, root)
 from bcc import BPF
 import ebpf.daemon as daemon
 
+def cpu_total(value):
+    """One per-CPU counter value as a plain integer. BCC hands back a ctypes array of c_ulong, a single ctypes
+    value (.value), raw bytes (8 little-endian bytes per CPU) or an iterable of those: never call int() on bytes."""
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        raw = bytes(value)
+        return sum(int.from_bytes(raw[k:k + 8], "little") for k in range(0, len(raw), 8))
+    if isinstance(value, int):
+        return value
+    if hasattr(value, "value"):
+        return cpu_total(value.value)
+    return sum(cpu_total(item) for item in value)
+
+
 status = {"fail": 0}
 def verdict(ok, name, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (" - " + detail if detail else ""))
@@ -154,7 +167,7 @@ for name, bpf in made._lsm.items():
     try: print(f"ring drops {name}:", daemon.dropped_count(bpf))
     except Exception as exc: print(f"ring drops {name}: unreadable ({exc})")
 if "inode_attempt" in made._lsm:
-    try: print("kernel rate-limited reports (inode_attempt):", sum(sum(int(c.value) if hasattr(c, "value") else int(c) for c in (v if hasattr(v, "__iter__") else [v])) for v in made._lsm["inode_attempt"]["attempt_limited"].values()))   # per-CPU array: one counter per CPU
+    try: print("kernel rate-limited reports (inode_attempt):", sum(cpu_total(v) for v in made._lsm["inode_attempt"]["attempt_limited"].values()))   # per-CPU array: one counter per CPU
     except Exception as exc: print(f"rate-limited count unreadable ({exc})")
 print("RESULT:", "FAIL" if status["fail"] else "PASS", f"({status['fail']} failing check(s))")
 sys.exit(1 if status["fail"] else 0)

@@ -222,10 +222,10 @@ class ShellMarkingTests(unittest.TestCase):
 
 class RunnerAndScriptTests(unittest.TestCase):
     def test_lab_text_with_a_literal_brace_pair_is_filled_without_str_format(self):
-        row = next(c for c in load()["cases"] if c["id"] == "BP-008")
-        self.assertIn("{}", row["lab"])
-        command = lab_command(row["lab"], "TMPDIR", 4242)
+        # BP-008 no longer holds a literal {} (its lab command is a ctypes syscall now); the function must still keep one.
+        command = lab_command("cp a {tmp}/xt && py -c \"print({})\" {port}", "TMPDIR", 4242)
         self.assertIn("TMPDIR/xt", command)
+        self.assertIn("4242", command)
         self.assertIn("{}", command)
         self.assertNotIn("{tmp}", command)
         for case in load()["cases"]:
@@ -243,12 +243,7 @@ class RunnerAndScriptTests(unittest.TestCase):
     def test_per_cpu_counter_is_summed_over_every_cpu(self):
         text = (ROOT / "scripts" / "lab" / "vm" / "lsm-observe-check.sh").read_text(encoding="utf-8")
         line = next(l for l in text.splitlines() if "attempt_limited" in l)
-        self.assertNotIn("int(v.value) for v in", line)
-        expression = re.search(r"sum\(sum\(.*\.values\(\)\)\)", line).group(0)[:-1]       # the last ")" closes print(
-        per_cpu = lambda *counts: [types.SimpleNamespace(value=c) for c in counts]
-        table = {0: per_cpu(1, 2, 3), 1: per_cpu(4, 0)}
-        namespace = {"made": types.SimpleNamespace(_lsm={"inode_attempt": {"attempt_limited": types.SimpleNamespace(values=lambda: table.values())}})}
-        self.assertEqual(eval(expression, namespace), 10)
+        self.assertIn("sum(cpu_total(v) for v in", line)               # the value reader itself is tested in test_fix_detect5
 
 
 class OpensslMaskingTests(unittest.TestCase):

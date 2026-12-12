@@ -73,8 +73,8 @@
       "mitre": ["T1547.006"],
       "upstream": {"rule_id": "106d7cbd-80ff-4985-b682-a7043e5acb72", "title": "Loading of Kernel Module via Insmod", "author": "Pawel Mazur", "file": "rules/linux/auditd/syscall/lnx_auditd_load_module_insmod.yml"},
       "modified": true,
-      "modification": "Matched on the executed file name insmod; the original also requires the executable /usr/bin/kmod. Boot scripts use modprobe, which is not matched.",
-      "match": {"kind": "process_exec", "all": [{"field": "basename", "op": "equals", "value": "insmod"}]}
+      "modification": "Matched on the name insmod the program was started under: the executed file name, or argv[0] of the masked command line when the kernel resolved it to /usr/bin/kmod (insmod, modprobe and rmmod are symlinks to kmod). Boot scripts use modprobe, which is not matched.",
+      "match": {"kind": "process_exec", "all": [{"field": "invoked", "op": "equals", "value": "insmod"}]}
     },
     {
       "id": "linxai.sigma.067d8238.doas_execution",
