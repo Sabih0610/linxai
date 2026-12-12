@@ -154,7 +154,7 @@ for name, bpf in made._lsm.items():
     try: print(f"ring drops {name}:", daemon.dropped_count(bpf))
     except Exception as exc: print(f"ring drops {name}: unreadable ({exc})")
 if "inode_attempt" in made._lsm:
-    try: print("kernel rate-limited reports (inode_attempt):", sum(int(v.value) for v in made._lsm["inode_attempt"]["attempt_limited"].values()))
+    try: print("kernel rate-limited reports (inode_attempt):", sum(sum(int(c.value) if hasattr(c, "value") else int(c) for c in (v if hasattr(v, "__iter__") else [v])) for v in made._lsm["inode_attempt"]["attempt_limited"].values()))   # per-CPU array: one counter per CPU
     except Exception as exc: print(f"rate-limited count unreadable ({exc})")
 print("RESULT:", "FAIL" if status["fail"] else "PASS", f"({status['fail']} failing check(s))")
 sys.exit(1 if status["fail"] else 0)

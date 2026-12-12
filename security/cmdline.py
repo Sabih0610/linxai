@@ -58,6 +58,11 @@ _URL_TOKEN = re.compile(r"(?P<head>[A-Za-z][A-Za-z0-9+.-]*://)(?P<secret>[^/\s:@
 _HEADER = re.compile(r"(?i)(?P<head>\b(?:proxy-)?authorization|x-api-key|x-auth-token|x-access-token)(?P<sep>\s*[:=]\s*)(?P<scheme>(?:bearer|basic|token)\s+)?(?P<secret>[^\s'\"]+)")
 _BEARER = re.compile(r"(?i)(?P<head>\b(?:bearer|basic)\s+)(?P<secret>[A-Za-z0-9._~+/=-]{8,})")
 _MYSQL_P = re.compile(r"(?P<head>\b(?:mysql|mysqldump|mysqladmin|mariadb)\w*\b[^|;&\n]*?\s)-p(?P<secret>[^\s'\"]+)")
+# openssl: `-k SECRET` (enc, legacy) and `-pass|-passin|-passout|-password pass:SECRET` (env:, file:, fd: and stdin name
+# where the secret is, not the secret, and are kept). The value may also be written `-pass=pass:SECRET` by wrappers.
+_OPENSSL_PASS_FLAGS = frozenset({"-pass", "-passin", "-passout", "-password", "-passwd"})
+_OPENSSL_PASS = re.compile(r"(?P<head>(?<![\w-])-(?:pass|passin|passout|password)(?:\s+|=))(?P<value>[\"']?pass:)(?P<secret>[^\s\"';&|<>]+)")
+_OPENSSL_K = re.compile(r"(?P<head>\bopenssl\b[^|;&\n]*?\s-k\s+)(?P<secret>\"[^\"]*\"|'[^']*'|[^\s\"';&|<>]+)")
 _CANDIDATE = re.compile(r"[A-Za-z0-9+/=_-]{24,}")
 
 
@@ -89,6 +94,8 @@ def mask_text(text):
     text = _URL_TOKEN.sub(lambda m: f"{m['head']}{MASK}@", text)
     text = _HEADER.sub(lambda m: f"{m['head']}{m['sep']}{m['scheme'] or ''}{MASK}", text)
     text = _BEARER.sub(lambda m: f"{m['head']}{MASK}", text)
+    text = _OPENSSL_PASS.sub(lambda m: f"{m['head']}{m['value']}{MASK}", text)
+    text = _OPENSSL_K.sub(lambda m: f"{m['head']}{MASK}", text)
     text = _MYSQL_P.sub(lambda m: f"{m['head']}-p{MASK}", text)
     text = _ASSIGN.sub(lambda m: f"{m['name']}={MASK}" if _SECRET_NAME.search(m["name"]) else m.group(0), text)
     text = _LONG_FLAG.sub(lambda m: f"{m['flag']}{m['gap']}{MASK}" if _secret_flag(m["flag"]) else m.group(0), text)
@@ -113,10 +120,22 @@ def mask_argv(args, exe=None):
             skip = None
             out.append(MASK if token != MASK else token)
             continue
+        if skip == "openssl_pass":
+            skip = None
+            out.append(f"pass:{MASK}" if token.startswith("pass:") and token != f"pass:{MASK}" else token)
+            continue
         if skip == "colon":
             skip = None
             user, colon, _ = token.partition(":")
             out.append(f"{user}:{MASK}" if colon or token == MASK else token)
+            continue
+        if program == "openssl" and token == "-k" and index + 1 < len(args):
+            out.append(token)
+            skip = "value"
+            continue
+        if program == "openssl" and token in _OPENSSL_PASS_FLAGS and index + 1 < len(args):
+            out.append(token)
+            skip = "openssl_pass"
             continue
         pair = _FLAG_EQ.match(token) if token.startswith("-") else None
         if pair and (_secret_flag(pair[1]) or (pair[1] == "-p" and program not in P_NOT_SECRET)):

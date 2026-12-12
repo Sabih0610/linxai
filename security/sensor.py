@@ -274,8 +274,13 @@ def _capture(buffer, stop, capture_args=True):
         buffer.status.update(state="ready", hooks=hooks, delivery="ringbuf-timed")
         last_drops = last_inodes = 0.0
         pairer = getattr(collector, "_pairer", None)
+        # Drain order: the exec probe first (its typed record carries the command line the kernel record
+        # needs), then the LSM programs (the kernel exec record marks a copied shell by size), then the
+        # connect and open probes: a connect read in the same drain as its process's exec record then
+        # finds the marking in place (VM 12 Dec 2026, BP-007).
+        order = probes[:1] + lsm + probes[1:3]
         while not stop.is_set():
-            drain(probes)
+            drain(order)
             if pairer is not None: pairer.flush()           # holds a typed record one drain for its kernel twin
             if lsm and time.monotonic() - last_inodes >= INODE_REFRESH_S:
                 last_inodes = time.monotonic()

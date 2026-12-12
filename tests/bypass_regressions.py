@@ -119,6 +119,11 @@ class BypassRegressionTests(unittest.TestCase):
 
 # ── lab run ──────────────────────────────────────────────────────────────────
 
+def lab_command(text, temp, port):
+    """A row's `lab` text with {tmp} and {port} filled in. Not str.format: a row may hold a literal {} (BP-008)."""
+    return text.replace("{tmp}", temp).replace("{port}", str(port))
+
+
 def listen():
     server = socket.socket()
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -165,7 +170,7 @@ def lab(argv=None):
         temp = tempfile.mkdtemp(prefix="bypass-", dir="/tmp")
         started = time.time()
         try:
-            subprocess.run(["/bin/sh", "-c", case["lab"].format(tmp=temp, port=port)], stdin=subprocess.DEVNULL,
+            subprocess.run(["/bin/sh", "-c", lab_command(case["lab"], temp, port)], stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, cwd="/")
             deadline, found = time.monotonic() + args.wait, []
             while time.monotonic() < deadline:
