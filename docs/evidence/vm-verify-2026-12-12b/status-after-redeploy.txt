@@ -1,0 +1,9 @@
+core     ready         agent answering for uid 1000; worker ok; queue 0
+broker   ready         root broker answering; administrative actions need OS authorization
+ebpf     ready         sensor answering; monitor ready, updated 0 s ago; 31554 events lost in total (kernel 1888, queue 0, unread 29666; 5 sensor restarts), last event loss 38 min ago, last sensor restart 30 min ago
+policy   ready         kernel qualified; 0 active block(s); automatic mode off
+face     not running   face service absent; the OS password is used
+voice    not installed missing faster_whisper, sounddevice, webrtcvad (install the 'voice' extra)
+model    ready         local Ollama answering on 127.0.0.1:11434
+remote   ready         2 asset(s): linux_agentless 1, windows_agentless 1
+logging  ready         3514 KiB, last record 2026-12-12T01:53:06, 3 rotated file(s)

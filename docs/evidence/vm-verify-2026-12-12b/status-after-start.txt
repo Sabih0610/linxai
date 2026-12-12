@@ -1,0 +1,9 @@
+core     ready         agent answering for uid 1000; worker ok; queue 0
+broker   not running   not running (socket or file absent)
+ebpf     not running   not running (socket or file absent)
+policy   not running   not running (socket or file absent)
+face     not running   face service absent; the OS password is used
+voice    not installed missing faster_whisper, sounddevice, webrtcvad (install the 'voice' extra)
+model    ready         local Ollama answering on 127.0.0.1:11434
+remote   ready         2 asset(s): linux_agentless 1, windows_agentless 1
+logging  ready         3498 KiB, last record 2026-12-12T01:07:59, 3 rotated file(s)
