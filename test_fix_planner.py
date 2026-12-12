@@ -92,7 +92,7 @@ class ModelCase(unittest.TestCase):
         return server
 
     def planner(self):
-        return Planner(ActionRegistry("/workspace", actor_uid=1000), OllamaPlanner())
+        return Planner(ActionRegistry("/workspace", actor_uid=1000), OllamaPlanner(), matcher=False)   # these tests are about the model route; the matcher is tested in test_fix_planner2
 
 
 class PromptTests(ModelCase):

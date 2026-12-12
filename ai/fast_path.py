@@ -350,7 +350,7 @@ def _service(text: str) -> dict | None:
         port = match.group("port") or ""
 
     service = _service_name(service)
-    if not service or service in {"any", "port", "ports", "package", "file", "folder"}:
+    if not service or service in {"any", "port", "ports", "package", "file", "folder", "memory", "ram", "disk", "cpu", "swap", "network", "system", "load", "uptime"}:
         return None
 
     intent = {

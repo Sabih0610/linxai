@@ -7,10 +7,11 @@ import re
 from .local_http import chat, estimate_tokens, runner_options
 
 from .fast_path import classify_fast
+from .phrases import KNOWN_SERVICES
 from .plan_schema import SUPPORTED_INTENTS, validate_plan
 from .prompts import PROMPTS, SYSTEM_PROMPT
 from operations.plans import adapt_plan
-from operations.registry import DirectoryParameters, FileParameters, UnsupportedAction, normalize_service
+from operations.registry import ActionError, DirectoryParameters, FileParameters, UnsupportedAction, normalize_service
 
 
 REQUEST_BUDGET = 60000   # bytes of JSON request body; local_http.chat refuses more than 65536
@@ -343,16 +344,124 @@ def follow_up(text, context):
     return None
 
 
+_CONDITIONAL = re.compile(r"\b(?:if|unless|when|provided|then|also|plus|after|before|while|but|otherwise|except)\b", re.IGNORECASE)
+_QUOTING = re.compile(r"[;|&$`<>\"\\\r\n]")
+
+
+def unsafe_wording(text, *, questions=True):
+    """True when the wording is one the phrase matcher must never turn into an action, a suggestion
+    or a learned example: any refusal rule, injection or negation marker, or shell syntax. (Conditions
+    and second tasks are checked once the action is known: they are harmless for a read.) The fixed rules stay the deciders; this only keeps the matcher out of their way."""
+    plain = _plain(text)
+    rules = [_NON_DIRECTIVE, _NEGATED, _REPORTED, _SHELL_SYNTAX, _ACCOUNT_CHANGE, _DESTRUCTIVE, _WEAKEN, _MACHINE_POWER,
+             _ENABLE, _BOOT, _QUOTING]
+    if questions:
+        rules.append(_QUESTION)
+    return any(rule.search(plain) for rule in rules)
+
+
+# Verb evidence for a matched service operation. A superset of _SERVICE_WORDS (which only the model route
+# uses): the matcher is fed by phrasings such as "turn off X" or "get X running" that have no plain verb.
+# Exactly one of the three must match. "reboot", "enable" and "disable" are not here (RA-5).
+_MATCH_VERBS = {
+    "service.start": re.compile(r"\b(?:start|launch|bring (?:\S+ )?(?:back )?up|spin (?:\S+ )?up|fire (?:\S+ )?up|kick off|turn (?:\S+ )?on|switch (?:\S+ )?on|"
+                                r"boot (?:\S+ )?up|get \S+ (?:back )?(?:up and )?running)\b", re.IGNORECASE),
+    "service.stop": re.compile(r"\b(?:stop|halt|shut ?down|shut \S+ down|kill|terminate|turn (?:\S+ )?off|switch (?:\S+ )?off|take (?:\S+ )?down|bring (?:\S+ )?down)\b",
+                               re.IGNORECASE),
+    "service.restart": re.compile(r"\b(?:restart|bounce|reload|cycle|recycle|give \S+ a restart|do a restart)\b", re.IGNORECASE)}
+
+
+def _spoken_service_actions(text):
+    return [action for action, words in _MATCH_VERBS.items() if words.search(text)]
+
+
+# What each matched variant becomes: the legacy plan slots (so the existing typed bridge, operations.plans,
+# decides what is valid) or, for the two reads that bridge does not carry, the typed request itself.
+def _match_plan(match):
+    variant, value = match.variant, match.value
+    if variant.id == "ports.check":
+        return {"intent": "port_check", "target": value, "port": value}
+    if variant.id == "firewall.inspect":
+        return {"intent": "firewall_list", "target": value, "port": value}
+    if variant.action.startswith("service."):
+        return {"intent": "service_" + variant.action.split(".")[1], "target": value}
+    if variant.action in {"file.create", "directory.create"}:
+        return {"intent": "file_create", "kind": variant.kind, "target": value}
+    return {"intent": {"disk.usage": "disk_usage", "memory.usage": "memory_usage", "ports.listen": "port_list",
+                       "process.list": "process_list", "resource.forecast": "resource_forecast"}[variant.action]}
+
+
 class Planner:
-    def __init__(self, registry, model=None):
+    def __init__(self, registry, model=None, matcher=True):
+        """matcher: True builds the packaged phrase matcher (no learned file); a PhraseMatcher uses
+        that one, e.g. with the owner's learned wordings; False or None turns the matcher off."""
         self.registry, self.model = registry, model or OllamaPlanner()
+        from .phrases import PhraseMatcher
+        self.matcher = PhraseMatcher() if matcher is True else (matcher or None)
+
+    def match_request(self, text):
+        """(typed request, plan) when the phrase matcher clearly recognises the request, else None.
+        Only reached after the fixed refusal rules found nothing (Planner.deterministic); propose()
+        runs the same guards on the result as on a model answer."""
+        if self.matcher is None or unsafe_wording(text, questions=False):
+            return None
+        found = self.matcher.match(text)
+        if found is None:
+            return None
+        variant = found.variant
+        if variant.action not in READ_ONLY and (_QUESTION.search(_plain(text)) or _CONDITIONAL.search(text)):
+            # "how do I restart nginx" is a question, not an instruction; "restart nginx unless ..." has a
+            # condition the typed request would lose. Both go on to the model and the guards as before.
+            return None
+        if variant.action in _MATCH_VERBS and _spoken_service_actions(text) != [variant.action]:
+            # The person's own words must name exactly this service operation, as exact words (never a
+            # corrected spelling): start, stop and restart differ by one verb. propose() does not
+            # re-ground a matched request with _SERVICE_WORDS, so this check is the one that counts.
+            return None
+        try:
+            if variant.action in {"path.inspect", "user.lookup"}:
+                request = {"action": variant.action, "parameters": {"path": found.value} if variant.param else {}}
+                self.registry.prepare(request["action"], request["parameters"])
+                plan = {"intent": "file_permissions" if variant.param else "user_list", "target": found.value or "self", "command": ""}
+            else:
+                plan = validate_plan({"target": "", "command": "", **_match_plan(found)})
+                request = typed_request(adapt_plan(plan, self.registry))
+        except (ActionError, ValueError):
+            return None                       # not valid as typed: the model is asked, as before
+        return request, {**plan, "source": "matcher", "match": {"variant": variant.id, "score": found.score, "margin": found.margin}}
+
+    def suggestions(self, text):
+        """Up to three actions to ask the owner about; [] unless the wording is plain enough to guess from."""
+        if self.matcher is None or unsafe_wording(text, questions=False):
+            return []
+        # A service operation is only offered when the person's own words name that operation (as for a match).
+        named = re.search(r"\b(?:service|daemon|server)\b", text, re.IGNORECASE)
+        conditional = _CONDITIONAL.search(text)
+        return [item for item in self.matcher.suggest(text)
+                if (item["action"] in READ_ONLY or not conditional)
+                and (item["action"] not in _MATCH_VERBS
+                or (_spoken_service_actions(text) == [item["action"]]
+                         and (named or str(item.get("value") or "").lower() in KNOWN_SERVICES)))]
 
     def propose(self, text, context=()):
         """Run the planning state graph (requirement 5); see ai/workflow.py."""
+        from .phrases import NeedsChoice
         from .workflow import run_planning
-        request, plan = run_planning(self, text, context)
+        try:
+            request, plan = run_planning(self, text, context)
+        except ActionError as exc:
+            # The model was asked and its answer is not an action (or not a valid one): ask the owner.
+            # Refusals by the fixed rules and the guards never come here; they raise before the model
+            # or after this point.
+            if getattr(exc, "after_model", False) and not isinstance(exc, NeedsChoice):
+                items = self.suggestions(text)
+                if items:
+                    raise NeedsChoice(items, text) from exc
+            raise
         if plan.get("intent") == "follow_up":
             pass                          # "do it again" repeats the latest job the owner confirmed
+        elif plan.get("source") == "matcher":
+            pass                          # match_request already required the person's own verb for this exact operation
         elif request["action"] == "remote.operation":
             inner =ground_service_verb(text, {"action": request["parameters"].get("action")})
             if inner.get("action") != request["parameters"].get("action"):
@@ -400,7 +509,7 @@ class Planner:
         if scoped:
             if scoped.group(1) not in json.loads(self.registry.assets_json):raise ValueError("Unknown configured remote asset")
             if scoped.re.fullmatch(scoped.group(2)):raise ValueError("Nested remote operation refused")
-            request,plan=Planner(self.registry,self.model).propose(scoped.group(2),context)
+            request,plan=Planner(self.registry,self.model,self.matcher).propose(scoped.group(2),context)
             if request["action"]=="remote.operation":raise ValueError("Nested remote operation refused")
             remote={"action":"remote.operation","parameters":{"asset":scoped.group(1),**request}}
             self.registry.prepare(remote["action"],remote["parameters"])

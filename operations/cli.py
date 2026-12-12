@@ -191,6 +191,29 @@ def wait_for_job(client, key, wait_s):
         time.sleep(0.5)
 
 
+def suggestion_lines(value):
+    """--ask reply that offers choices instead of a preview: a numbered list, one command per choice."""
+    lines = [str(value.get("message") or "I am not sure what you meant. Nothing has run."), ""]
+    for number, item in enumerate((value.get("suggestions") or [])[:3], 1):
+        label = " ".join(str(item.get("label", "")).split())[:60]
+        if item.get("request"):
+            lines.append(f"  {number}. {label}:  linxai --ask {shlex.quote(str(item['request']))}")
+        else:
+            lines.append(f"  {number}. {label}: say which one, for example  linxai --ask {shlex.quote(str(item.get('example', '')))}")
+    lines += ["", "Each choice still shows a preview first; nothing runs until you confirm it."]
+    return lines
+
+
+def forget_phrases(path=None):
+    """--forget-phrases: delete the wordings LINxAI learned from your choices (they are only ever extra examples
+    for the offline matcher). Works while the agent is stopped; a running agent reads the file afresh."""
+    from ai.phrases import LearnedPhrases
+    target = Path(path or Path.home() / ".linxai" / "learned_phrases.json")
+    count = LearnedPhrases(target).clear()
+    print(f"Forgot {count} learned phrase{'s' if count != 1 else ''}." if count else "There were no learned phrases.")
+    return 0
+
+
 def main(argv=None):
     try:
         code = _main(argv)
@@ -225,6 +248,7 @@ def _main(argv=None):
     parser.add_argument("--follow", action="store_true", help="With --logs: keep printing new records until Ctrl-C")
     parser.add_argument("--explain", metavar="ID", help="Explain a job, incident or anomaly in plain English")
     parser.add_argument("--timeline", type=int, metavar="N", help="Show the last N events across operations, audit, security, learning and response")
+    parser.add_argument("--forget-phrases", action="store_true", help="Delete the wordings learned from your choices of suggestions")
     parser.add_argument("--status", action="store_true", help="Show readiness of core, broker, eBPF, policy, face, voice, model, remote and logging")
     parser.add_argument("--health", action="store_true", help="Show the latest read-only health checks of configured assets")
     parser.add_argument("--health-check", metavar="ASSET", help="Run one asset's read-only checks now")
@@ -244,10 +268,12 @@ def _main(argv=None):
         return 2
     selected = sum((bool(args.action), args.ask is not None, args.confirm is not None, args.jobs, args.job is not None,
                     args.logs is not None, args.explain is not None, args.timeline is not None, args.status,
-                    args.health, args.health_check is not None, args.attack_sim))
+                    args.health, args.health_check is not None, args.attack_sim, args.forget_phrases))
     if selected != 1:
         parser.error("Select exactly one action, --ask, --confirm, --jobs, --job, --logs, --explain, --timeline, --status, "
-                     "--health, --health-check or --attack-sim")
+                     "--health, --health-check, --attack-sim or --forget-phrases")
+    if args.forget_phrases:
+        return forget_phrases()
     if args.status:
         from .status import main_status
         return main_status()
@@ -311,6 +337,9 @@ def _main(argv=None):
                     return 0
                 return 0 if row.get("state") == "succeeded" else 1
             value = client.call("preview", text=args.ask) if args.ask is not None else client.call("jobs")
+            if isinstance(value, dict) and value.get("kind") == "suggestions":
+                print("\n".join(suggestion_lines(value)))
+                return 0
             print(json.dumps(value, sort_keys=True))
             return 0
         except Exception as exc:

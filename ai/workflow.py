@@ -16,6 +16,7 @@ from typing import Annotated, Any, TypedDict
 from .fast_path import classify_fast
 from .plan_schema import validate_plan
 from operations.plans import adapt_plan
+from operations.registry import ActionError
 
 MAX_STEPS = 8
 MODEL_TEXT_LIMIT = 1000
@@ -45,6 +46,16 @@ def nodes(planner):
     def fast(state):
         return {"plan": classify_fast(state["text"]), "trace": ["classify_fast"]}
 
+    def match(state):
+        # Offline phrase matcher (ai/phrases.py): a clear single winner is a proposal built by the same
+        # typed bridge as a model answer; anything else goes on to the model. The refusal rules ran
+        # in `deterministic`, and Planner.propose runs the guards on the result.
+        found = planner.match_request(state["text"])
+        update = {"trace": ["match"]}
+        if found is not None:
+            update["request"], update["plan"] = found
+        return update
+
     def model(state):
         if len(state["text"]) > MODEL_TEXT_LIMIT:
             # SQA 7 Dec 2026: a 5,000-character request reached the model and timed out on the
@@ -54,20 +65,35 @@ def nodes(planner):
                                     "characters for the local model; describe one task briefly")
         return {"plan": planner.model.generate(state["text"], state.get("context", ())), "trace": ["model"]}
 
+    def after_model(step):
+        """An action error after the model was asked means the model's answer was not an action:
+        mark it, so the planner can offer suggestions instead of a bare refusal."""
+        def run(state):
+            try:
+                return step(state)
+            except ActionError as exc:
+                if "model" in state.get("trace", ()):
+                    exc.after_model = True
+                raise
+        return run
+
+    @after_model
     def validate(state):
         return {"plan": validate_plan(state["plan"]), "trace": ["validate"]}
 
+    @after_model
     def adapt(state):
         return {"request": typed_request(adapt_plan(state["plan"], planner.registry)), "trace": ["adapt"]}
 
-    return {"normalize": normalize, "deterministic": deterministic, "classify_fast": fast,
+    return {"normalize": normalize, "deterministic": deterministic, "classify_fast": fast, "match": match,
             "model": model, "validate": validate, "adapt": adapt}
 
 
 END = "__end__"
 EDGES = {"normalize": lambda s: "deterministic",
          "deterministic": lambda s: END if s.get("request") else "classify_fast",
-         "classify_fast": lambda s: "validate" if s.get("plan") else "model",
+         "classify_fast": lambda s: "validate" if s.get("plan") else "match",
+         "match": lambda s: END if s.get("request") else "model",
          "model": lambda s: "validate",
          "validate": lambda s: "adapt",
          "adapt": lambda s: END}
@@ -92,7 +118,7 @@ def build_langgraph(planner):
         graph.add_node(name, fn)
     graph.set_entry_point("normalize")
     for name, route in EDGES.items():
-        targets = {"deterministic", "classify_fast", "model", "validate", "adapt", END}
+        targets = {"deterministic", "classify_fast", "match", "model", "validate", "adapt", END}
         graph.add_conditional_edges(name, route, {t: (LG_END if t == END else t) for t in targets})
     return graph.compile()
 

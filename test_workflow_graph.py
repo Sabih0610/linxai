@@ -32,7 +32,7 @@ class FakeStateGraph:
 class WorkflowGraphTests(unittest.TestCase):
     def setUp(self):
         self.model = Mock()
-        self.planner = Planner(ActionRegistry("/workspace", actor_uid=1000), self.model)
+        self.planner = Planner(ActionRegistry("/workspace", actor_uid=1000), self.model, matcher=False)   # the graph tests below are about the model route; test_fix_planner2 covers the matcher
 
     def test_fast_path_trace_and_typed_result(self):
         request, plan = self.planner.propose("show memory usage")
@@ -50,7 +50,7 @@ class WorkflowGraphTests(unittest.TestCase):
         with patch("ai.workflow.classify_fast", return_value=None):
             request, plan = self.planner.propose("how much ram is free right now please")
         self.assertEqual(request["action"], "memory.usage")
-        self.assertEqual(plan["workflow"]["trace"], ["normalize", "deterministic", "classify_fast", "model", "validate", "adapt"])
+        self.assertEqual(plan["workflow"]["trace"], ["normalize", "deterministic", "classify_fast", "match", "model", "validate", "adapt"])
         self.model.generate.return_value = {"intent": "unsupported_root_shell", "command": "rm -rf /", "risk": "low",
                                             "requires_sudo": False}
         with patch("ai.workflow.classify_fast", return_value=None), self.assertRaises(Exception):

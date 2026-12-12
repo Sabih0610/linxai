@@ -754,3 +754,10 @@ Details, decisions and the honest not-verified list: `docs/WINDOWS_CONSOLE.md`.
   The AF_UNIX relay case runs only on Linux and was skipped on Windows.
 - `scripts/console_session.py` drives the window against a real server over SSH, or `--fake`. Evidence in
   `docs/evidence/windows-console/`.
+
+## Planner round 2 (12 Dec 2026, offline only)
+
+`ai/phrases.py` matcher, suggestions, learned wordings and the 539-request evaluation set: see
+`docs/evidence/fix-2026-12-12/PLANNER2.md`. Checked: `scripts/test.py offline` (959 run, 0 failures, the 3 expected
+`SoakSummaryTests` errors), `scripts/eval_intents.py --offline` (held-out set: 57.1 % exact, 100 % precision when answered,
+0 false actions). Not measured: model-only and combined accuracy, the desktop buttons, the agent socket round trip.

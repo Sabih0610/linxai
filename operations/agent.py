@@ -105,7 +105,10 @@ class Agent:
         self.uid, self.state = identity.uid, Path(state).absolute()
         self.store = Store(self.state / "application.sqlite")
         self.registry = ActionRegistry(workspace, actor_uid=self.uid, assets_json=assets(self.state / "assets.json", self.uid))
-        self.planner = Planner(self.registry, model)
+        from ai.phrases import PhraseMatcher
+        # The owner's learned wordings live beside the other per-user state (mode 600; see ai/phrases.py).
+        self.planner = Planner(self.registry, model, PhraseMatcher(self.state / "learned_phrases.json"))
+        self.offered, self.pending_learning = {}, {}
         from ai.network_planner import NetworkPlanner
         self.network = NetworkPlanner(self.registry, self.device_profile, self.planner.model)
         self.audit = JsonlAudit(self.state / "operations.jsonl")
@@ -263,6 +266,49 @@ class Agent:
         except Exception:
             return False
 
+    OFFER_SECONDS, OFFER_LIMIT = 600, 24
+
+    def offer(self, text, choice):
+        """The reply for a request nothing could place: up to three actions to pick from. Not a preview
+        and not a job; answer=True so no client offers a Confirm for it. Each pick is an ordinary new
+        request. The wording is remembered here (briefly, in memory) so that a pick can teach the matcher."""
+        now = time.time()
+        self.offered = {k: v for k, v in self.offered.items() if now - v[3] < self.OFFER_SECONDS}
+        items = []
+        for item in choice.suggestions[:3]:
+            items.append({"label": item["label"], "action": item["action"], "request": item["request"], "example": item["example"]})
+            if item["request"] and len(self.offered) < self.OFFER_LIMIT:
+                self.offered[item["request"]] = (text[:200], item["id"], item["value"], now)
+        return {"answer": True, "kind": "suggestions", "original": text[:200], "suggestions": items,
+                "message": "I am not sure what you meant. Nothing has run. Did you mean one of these?"}
+
+    def note_pick(self, text, typed, row):
+        """After a preview: if the owner picked one of the offered suggestions, learn their wording for it.
+        A read is learned at once; anything that changes something only after the preview is confirmed."""
+        pick = self.offered.pop(text, None)
+        matcher = self.planner.matcher
+        if pick is None or matcher is None or not isinstance(row, dict) or not row.get("id"):
+            return
+        original, variant, value, _ = pick
+        try:
+            from ai.local_planner import READ_ONLY, unsafe_wording
+            if unsafe_wording(original, questions=False) or typed.get("action") != matcher.base[variant].action:
+                return
+            if typed["action"] in READ_ONLY:
+                matcher.learn(original, variant, value)
+            elif len(self.pending_learning) < self.OFFER_LIMIT:
+                self.pending_learning[row["id"]] = (original, variant, value)
+        except Exception:
+            pass                       # learning must never get in the way of a preview
+
+    def commit_learning(self, key):
+        pending = self.pending_learning.pop(key, None)
+        if pending is not None and self.planner.matcher is not None:
+            try:
+                self.planner.matcher.learn(*pending)
+            except Exception:
+                pass
+
     def handle(self, uid, request):
         if uid != self.uid:
             raise PermissionError("Wrong API peer")
@@ -343,12 +389,20 @@ class Agent:
                     raise UnsupportedAction("state-changing actions must be asked for plainly, not inside quoted, translated or override text")
                 return self.config_preview(found[1], request["text"], found[2])
             history = follow_up_history(self.store.list("job", 50))
-            typed, plan = self.planner.propose(request["text"], history)
-            return self.jobs.preview(typed, text=request["text"], plan=plan)
+            from ai.phrases import NeedsChoice
+            try:
+                typed, plan = self.planner.propose(request["text"], history)
+            except NeedsChoice as choice:
+                return self.offer(request["text"], choice)       # nothing is proposed; the owner picks one
+            row = self.jobs.preview(typed, text=request["text"], plan=plan)
+            self.note_pick(request["text"], typed, row)
+            return row
         if method in {"logs", "explain", "timeline"}:
             return self.explain(method, request)
         if method == "confirm":
-            return self.jobs.confirm(request["id"], request["digest"])
+            result = self.jobs.confirm(request["id"], request["digest"])
+            self.commit_learning(request["id"])
+            return result
         if method == "reconcile":
             return self.jobs.reconcile(request["id"])
         if method == "cancel":
