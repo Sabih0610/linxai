@@ -4,7 +4,9 @@
 #     sudo bash ~/linxai-lab/<label>/src/scripts/lab/vm/lsm-observe-check.sh [probe-dir]
 #
 # Hooks covered: bprm_check_security, file_open (lsm_open.c), path_rename (lsm_rename.c), inode_permission
-# (lsm_inode.c); lsm_open.c holds file_open. Each program is loaded alone first, so one rejection is
+# (lsm_inode.c); lsm_open.c holds file_open. inode_attempt.c is a kprobe on the entry of inode_permission
+# (the DAC check that refuses an ordinary user's read of /etc/shadow runs before any LSM hook, so only a
+# probe at the function entry can see that attempt). Each program is loaded alone first, so one rejection is
 # reported by name with the verifier's last lines. What it does, in order:
 #   1. checks the kernel prerequisites (bpf in the LSM list, BTF);
 #   2. compiles every LSM probe in the current and the baseline variant (compiler error shown);
@@ -55,7 +57,11 @@ for name in daemon.LSM_PROGRAMS:
     text = open(os.path.join(probes, name + ".c")).read()
     try:
         alone = daemon._bpf_load_silent(text)          # verifier runs here; LSM programs attach on load
-        verdict(True, f"load+attach {name} current")
+        if spec.get("kprobe"):                          # a kprobe program is verified when it is attached
+            fn = daemon.eBPFDaemon._attach_first_kprobe(alone, spec)
+            verdict(True, f"load+attach {name} current", f"kprobe on {fn}")
+        else:
+            verdict(True, f"load+attach {name} current")
         alone.cleanup()
     except Exception as exc:
         verdict(False, f"load+attach {name} current", f"{type(exc).__name__}: {str(exc)[:200]}")
@@ -95,6 +101,17 @@ def run(command, expect_rc=None):
 def seen(kind, path, how="kernel"):
     return [p for k, p in records if k == kind and p.get("path") == path and p.get("path_how") == how and p["uid"] == uid]
 
+print("--- watched inode map (what the kernel filters compare with)")
+for pname in ("lsm_inode", "inode_attempt"):
+    if pname in made._lsm:
+        keys = sorted((int(k.ino), int(k.dev), int(v.value)) for k, v in made._lsm[pname]["watched_inodes"].items())
+        print(f"watched_inodes in {pname}: {keys}")
+for path in daemon.WATCHED_OBJECTS.values():
+    try:
+        info = os.stat(path)
+        print(f"stat {path}: ino {info.st_ino} dev {(os.major(info.st_dev) << 20) | os.minor(info.st_dev)}")
+    except OSError as exc:
+        print(f"stat {path}: {exc}")
 print("--- cases (ordinary user, harmless commands)")
 run(f"cp /bin/true {tmp}/rt-x && cd {tmp} && ./rt-x")
 verdict(bool(seen("process_exec", f"{tmp}/rt-x")), "exec ./name after cd from a temporary directory", f"expect kernel path {tmp}/rt-x")
@@ -108,6 +125,8 @@ verdict(bool(seen("process_exec", os.path.realpath("/bin/true"))), "exec through
 before = len(records)
 rc = run("cd /etc && cat shadow")
 verdict(bool(seen("file_open", "/etc/shadow")), "refused read of shadow after cd (inode_permission)", f"cat exit status {rc}")
+verdict("inode_attempt" in made._lsm, "the refused attempt is observed by the kprobe program, not an LSM hook (inode_attempt loaded)",
+        "; ".join(made.hooks.get("inode_attempt", [])))
 verdict(rc != 0, "the observation did not change the outcome (cat is refused by file permissions, as without the probe)")
 run(f"ln -s /etc/shadow {tmp}/s && cat {tmp}/s")
 verdict(len(seen("file_open", "/etc/shadow")) >= 2, "symlink to shadow reports /etc/shadow")
@@ -134,6 +153,9 @@ print("kernel records seen:", made._lsm_seen, "| superseded typed twins:", made.
 for name, bpf in made._lsm.items():
     try: print(f"ring drops {name}:", daemon.dropped_count(bpf))
     except Exception as exc: print(f"ring drops {name}: unreadable ({exc})")
+if "inode_attempt" in made._lsm:
+    try: print("kernel rate-limited reports (inode_attempt):", sum(int(v.value) for v in made._lsm["inode_attempt"]["attempt_limited"].values()))
+    except Exception as exc: print(f"rate-limited count unreadable ({exc})")
 print("RESULT:", "FAIL" if status["fail"] else "PASS", f"({status['fail']} failing check(s))")
 sys.exit(1 if status["fail"] else 0)
 PY

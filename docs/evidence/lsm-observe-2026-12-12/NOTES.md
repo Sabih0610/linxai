@@ -67,3 +67,27 @@ name, looked up in a hash map (`watched_names`) the sensor fills from `WATCH_NAM
 branches in the hash). Each program loads, attaches and is cleaned up on its own; a failure logs the compiler text
 and the verifier's last lines (`exc.verifier_tail`). `lsm-observe-check.sh` loads each program alone first.
 Not verified: the verifier's verdict on the new sources (only the compile step is possible without root).
+
+## Addendum 3: refused reads of /etc/shadow (root run on 1e325d4, 46 kernel records)
+
+All four LSM programs loaded; four cases failed, each a read of /etc/shadow refused by ordinary file
+permissions (after `cd`, via a symlink, via `..`, via /proc/self/root).
+
+Cause (reasoned, not yet proven by a kernel run): in 6.8 `inode_permission()` calls `do_inode_permission()`
+(generic_permission, the DAC check) first, and `security_inode_permission()` only if that returned 0. A DAC refusal
+therefore never reaches `inode_permission` as an LSM hook, and `file_open` is only reached after `may_open`
+succeeded. No LSM hook can see the attempt.
+
+Symbol check on the VM, ordinary user, `grep -w … /proc/kallsyms`: `inode_permission` and `generic_permission` are
+both global `T` symbols (out of line, kprobe-able in principle); `do_inode_permission` is absent (static, inlined).
+(Blacklist and `available_filter_functions` are root-only and were not read.)
+
+Fix: `ebpf/probes/inode_attempt.c`, a kprobe on the entry of `inode_permission` (fallback `generic_permission`; exactly one
+is attached, because the first calls the second). Identity match on (dev, ino) through the same `watched_inodes`
+scheme the sensor already fills (now into both inode programs); filters in the order mask → regular file → map lookup;
+a per-CPU window of 64 reports per 100 ms with a counter (`attempt_limited`). Observation only.
+`lsm_inode.c` is kept: it still reports permitted checks. Duplicates of the same pid/start/path collapse in the pairer.
+
+Compile check on the VM as the ordinary user: current and baseline compile; the current stops only at root-only map
+creation. The verifier and the attach are NOT verified until the root run. `lsm-observe-check.sh` now loads the kprobe program
+alone, prints the watched-inode map next to `stat` of the files, and checks the four shadow cases.

@@ -299,6 +299,44 @@ class FakeNames(dict):
     Leaf = staticmethod(lambda value: value)
 
 
+class KprobeSourceTests(unittest.TestCase):
+    """inode_attempt.c: the attempt DAC refuses never reaches an LSM hook (kernel 6.8 inode_permission order)."""
+
+    def test_it_is_a_kprobe_that_only_observes(self):
+        text = source("inode_attempt.c")
+        code = code_of(text)
+        self.assertIn("#ifndef LINXAI_BASELINE", text)
+        self.assertTrue(text.rstrip().endswith("#endif"))
+        self.assertNotIn("LSM_PROBE", code)
+        self.assertIn("int trace_inode_attempt(struct pt_regs *ctx", code)
+        for call in ("bpf_override_return", "bpf_send_signal", "bpf_probe_write_user", "-EPERM", "-EACCES"):
+            self.assertNotIn(call, code)
+        self.assertEqual(set(re.findall(r"return\s+([^;]*);", code)), {"0"})
+        self.assertEqual(re.findall(r"\bfor\s*\(|\bwhile\s*\(", code), [])
+        self.assertNotIn("bpf_d_path", code)                                   # identity, no string work
+
+    def test_cheap_filters_come_before_the_lookup_and_the_rate_limit_before_the_event(self):
+        body = source("inode_attempt.c")
+        body = body[body.index("int trace_inode_attempt"):]
+        lookup = body.index("watched_inodes.lookup")
+        self.assertLess(body.index("MAY_READ_BIT | MAY_WRITE_BIT"), lookup)
+        self.assertLess(body.index("S_IFREG_BITS"), lookup)
+        self.assertLess(lookup, body.index("attempt_rate.lookup"))
+        self.assertLess(body.index("RATE_MAX"), body.index("ringbuf_output"))
+        self.assertIn("attempt_limited", body)
+
+    def test_the_idmap_argument_is_handled_for_both_kernel_signatures(self):
+        text = source("inode_attempt.c")
+        self.assertIn("KERNEL_VERSION(6, 3, 0)", text)
+        self.assertIn("void *idmap, struct inode *inode, int mask", text)
+
+    def test_the_sensor_fills_the_same_map_for_it(self):
+        spec = daemon_module.LSM_PROGRAMS["inode_attempt"]
+        self.assertEqual(spec["kprobe"], "trace_inode_attempt")
+        self.assertEqual(spec["functions"], ("inode_permission", "generic_permission"))
+        self.assertEqual(spec["kind"], "inode")
+
+
 class FakeBpf:
     def __init__(self, events=None):
         self.handlers, self.events, self.maps = {}, events or {}, {"watched_inodes": FakeTable(), "watched_names": FakeNames()}
@@ -306,6 +344,11 @@ class FakeBpf:
 
     def cleanup(self):
         self.cleaned = True
+
+    def attach_kprobe(self, event, fn_name):
+        if event in getattr(self, "unprobeable", ()):
+            raise RuntimeError("cannot attach kprobe " + event)
+        self.attached = getattr(self, "attached", []) + [(event, fn_name)]
 
     def __getitem__(self, table):
         if table in self.maps:
@@ -319,7 +362,7 @@ class FakeBpf:
 
 
 def program_of(text):
-    for marker, name in (("LSM_PROBE(path_rename", "lsm_rename"), ("LSM_PROBE(inode_permission", "lsm_inode"),
+    for marker, name in (("trace_inode_attempt", "inode_attempt"), ("LSM_PROBE(path_rename", "lsm_rename"), ("LSM_PROBE(inode_permission", "lsm_inode"),
                          ("LSM_PROBE(file_open", "lsm_open")):
         if marker in text:
             return name
@@ -352,13 +395,46 @@ class DaemonLsmLoaderTests(unittest.TestCase):
         self.assertEqual(made.hooks["lsm_rename"], ["path_rename"])
         self.assertEqual(made.hooks["lsm_inode"], ["inode_permission"])
         self.assertTrue(made.report()["kernel_paths"])
-        self.assertEqual(set(fakes), {"lsm", "lsm_open", "lsm_rename", "lsm_inode"})
+        self.assertEqual(set(fakes), {"lsm", "lsm_open", "lsm_rename", "lsm_inode", "inode_attempt"})
+        self.assertEqual(made.hooks["inode_attempt"], ["inode_permission"])
+        self.assertEqual(fakes["inode_attempt"].attached, [("inode_permission", "trace_inode_attempt")])
         for name in ("lsm_open", "lsm_rename"):                                # the kernel filter's names are loaded by hash
             table = fakes[name].maps["watched_names"]
             self.assertEqual(set(table), {daemon_module.name_hash(n) for n in daemon_module.WATCH_NAMES})
             self.assertEqual(table[daemon_module.name_hash("shadow")], daemon_module.F_ANY)
         self.assertEqual(dict(fakes["lsm"].maps["watched_names"]), {})                # exec needs no names
         self.assertEqual(set(made._lsm), set(daemon_module.LSM_PROGRAMS))
+
+    def test_the_kprobe_falls_back_to_generic_permission_and_never_attaches_both(self):
+        made, written = made_daemon()
+        fakes = {}
+
+        def fake_load(text, cflags=()):
+            fakes[program_of(text)] = FakeBpf()
+            if program_of(text) == "inode_attempt":
+                fakes["inode_attempt"].unprobeable = ("inode_permission",)
+            return fakes[program_of(text)]
+
+        with patch.object(daemon_module, "_bpf_load_silent", fake_load):
+            made._load_lsm()
+        self.assertEqual(made.hooks["inode_attempt"], ["generic_permission"])
+        self.assertEqual(fakes["inode_attempt"].attached, [("generic_permission", "trace_inode_attempt")])
+        made2, _, fakes2 = self.load({})
+        self.assertEqual(len(fakes2["inode_attempt"].attached), 1)        # inode_permission calls generic_permission: one probe only
+
+    def test_no_probeable_function_costs_only_that_program(self):
+        made, _ = made_daemon()
+
+        def fake_load(text, cflags=()):
+            fake = FakeBpf()
+            fake.unprobeable = ("inode_permission", "generic_permission")
+            return fake if program_of(text) == "inode_attempt" else FakeBpf()
+
+        with patch.object(daemon_module, "_bpf_load_silent", fake_load), self.assertLogs(daemon_module.logger, logging.WARNING):
+            made._load_lsm()
+        self.assertNotIn("inode_attempt", made._lsm)
+        self.assertIn("lsm_inode", made._lsm)
+        self.assertTrue(any(n.startswith("inode_attempt: not loaded") for n in made.notes))
 
     def test_a_program_that_does_not_load_costs_only_itself_and_says_so(self):
         with self.assertLogs(daemon_module.logger, logging.WARNING) as logged:

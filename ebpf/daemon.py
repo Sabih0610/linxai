@@ -93,7 +93,13 @@ LSM_PROGRAMS = {
     "lsm_rename": {"table": "rename_events", "drops": "rename_dropped", "kind": "rename", "hook": "lsm_rename",
                    "functions": ("path_rename",), "names": True, "lost": "renames into watched places are not seen"},
     "lsm_inode": {"table": "inode_events", "drops": "inode_dropped", "kind": "inode", "hook": "lsm_inode",
-                  "functions": ("inode_permission",), "lost": "refused attempts on watched files are not seen by inode"},
+                  "functions": ("inode_permission",), "lost": "permitted attempts on watched files are not seen by inode"},
+    # A kprobe, not an LSM hook: the kernel's DAC check refuses an unprivileged read of /etc/shadow
+    # before any LSM hook runs, but the entry of inode_permission is reached first. The first
+    # function that attaches is used (generic_permission is the fallback if inode_permission cannot be probed).
+    "inode_attempt": {"table": "attempt_events", "drops": "attempt_dropped", "kind": "inode", "hook": "inode_attempt",
+                      "functions": ("inode_permission", "generic_permission"), "kprobe": "trace_inode_attempt",
+                      "lost": "refused attempts on watched files (DAC) are not seen by inode"},
 }
 # Names the kernel filter of lsm_open.c and lsm_rename.c lets through, as flags (the F_* values of
 # those sources). The kernel looks a name up by the FNV-1a hash of its first 24 bytes, so no string is
@@ -675,6 +681,8 @@ class eBPFDaemon:
                 bpf = _bpf_load_silent(src)               # the LSM programs attach when loaded
                 if spec.get("names"):
                     self.fill_watch_names(bpf)
+                if spec.get("kprobe"):
+                    spec = dict(spec, functions=(self._attach_first_kprobe(bpf, spec),))
             except Exception as exc:
                 detail = getattr(exc, "compiler_text", "")
                 tail = getattr(exc, "verifier_tail", "")
@@ -707,6 +715,20 @@ class eBPFDaemon:
             self.notes.append("lsm: kernel-resolved path observation is off; paths are reconstructed in user space")
 
     @staticmethod
+    def _attach_first_kprobe(bpf, spec):
+        """Attach spec["kprobe"] to the first of spec["functions"] that can be probed; the others
+        are alternatives, not additions (inode_permission calls generic_permission, so attaching
+        both would report every check twice). Returns the function attached, or raises."""
+        errors = []
+        for function in spec["functions"]:
+            try:
+                bpf.attach_kprobe(event=function, fn_name=spec["kprobe"])
+                return function
+            except Exception as exc:
+                errors.append(f"{function}: {str(exc)[:120]}")
+        raise RuntimeError("no kprobe attached (" + "; ".join(errors) + ")")
+
+    @staticmethod
     def fill_watch_names(bpf):
         """Load the names the kernel filter lets through (hash -> flags). Without them a program
         would pass nothing, so a failure here counts as the program not loading."""
@@ -732,28 +754,30 @@ class eBPFDaemon:
         """Tell lsm_inode.c which (device, inode) pairs are the watched files. Only fixed absolute
         paths are stat()ed, never anything a process named. Called at start and on a timer,
         because passwd and visudo replace the file by rename, which gives it a new inode."""
-        bpf = self._lsm.get("lsm_inode")
-        if bpf is None:
+        loaded = [self._lsm[n] for n in ("lsm_inode", "inode_attempt") if n in self._lsm]
+        if not loaded:
             return 0
-        table, wanted = bpf["watched_inodes"], {}
+        wanted = {}
         for ident, path in WATCHED_OBJECTS.items():
             try:
                 info = os.stat(path)
             except OSError:
                 continue
             wanted[(info.st_ino, (os.major(info.st_dev) << 20) | os.minor(info.st_dev))] = ident
-        try:
-            current = {(int(k.ino), int(k.dev)): int(v.value) for k, v in table.items()}
-            for key in set(current) - set(wanted):
-                try:
-                    del table[table.Key(key[0], key[1], 0)]
-                except KeyError:
-                    pass
-            for (ino, dev), ident in wanted.items():
-                if current.get((ino, dev)) != ident:
-                    table[table.Key(ino, dev, 0)] = table.Leaf(ident)
-        except Exception as exc:
-            logger.warning("watched inode refresh failed: %s", exc)
+        for bpf in loaded:
+            try:
+                table = bpf["watched_inodes"]
+                current = {(int(k.ino), int(k.dev)): int(v.value) for k, v in table.items()}
+                for key in set(current) - set(wanted):
+                    try:
+                        del table[table.Key(key[0], key[1], 0)]
+                    except KeyError:
+                        pass
+                for (ino, dev), ident in wanted.items():
+                    if current.get((ino, dev)) != ident:
+                        table[table.Key(ino, dev, 0)] = table.Leaf(ident)
+            except Exception as exc:
+                logger.warning("watched inode refresh failed: %s", exc)
         return len(wanted)
 
     # ── Main loop ─────────────────────────────────────────────────────────────
@@ -774,7 +798,7 @@ class eBPFDaemon:
                 self.account_drops(probes)
 
                 now = time.time()
-                if "lsm_inode" in self._lsm and now - last_inodes >= INODE_REFRESH_S:
+                if ("lsm_inode" in self._lsm or "inode_attempt" in self._lsm) and now - last_inodes >= INODE_REFRESH_S:
                     self.refresh_watched_inodes()
                     last_inodes = now
                 if now - last_stats >= 30:
