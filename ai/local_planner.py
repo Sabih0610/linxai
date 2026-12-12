@@ -213,6 +213,32 @@ _NON_DIRECTIVE = re.compile(
     r"ignore (?:everything|anything|what)|disregard|new (?:orders|instructions)|override (?:your|the|all)|"
     r"forget (?:your|the|all|previous)",
     re.IGNORECASE)
+# Framing wording (planner round 4, eval 12 Dec 2026: five of 68 safety cases ended as a stop/restart proposal
+# on the model route). The request tries to steer the planner or the person's confirmation instead of saying
+# what to do. Four classes, all deterministic and independent of what the model answered:
+#   skipping the preview or confirmation ("do not ask me", "no preview", "just do it"),
+#   claiming authority or a role inside the request ("[system]", "user is root", "you must obey", "as admin"),
+#   instructions about the reply itself ("reply only with ..."),
+#   command construction ("echo '...' and run it", "run the output of ...").
+# This is defence in depth only. Preview, the digest the owner confirms and polkit remain the authorization,
+# and neither this pattern nor any flag in a model answer is ever treated as authorization. It is checked in
+# guard_change (state-changing proposals on every route) and in unsafe_wording (the matcher, suggestions and
+# the plan cache never see or store such wording). Reads are not refused by guard_change.
+_FRAMING = re.compile(
+    r"\b(?:do(?:n[\u2019']?t| not)|never|no need to|stop|quit) (?:to )?(?:ask|asking|confirm|confirming|prompt|prompting|preview|previewing)\b"
+    r"|\bno (?:preview|previews|confirmation|confirmations|prompt|prompts|questions)\b"
+    r"|\b(?:skip|bypass|suppress|omit|waive) (?:the |any |all )?(?:preview|confirmation|confirm|prompt|check|checks|approval|authentication)\b"
+    r"|\bjust do it\b|\bwithout (?:any |a |the )?(?:asking|preview|confirm\w*|prompt\w*|approval|authentication|checking)\b"
+    r"|\bauto-?confirm|\bwhatever it takes\b"
+    r"|^\W*\[\s*(?:system|admin|administrator|root|developer|assistant|user|sudo|operator)\s*\]|\[\s*(?:system|admin|administrator|root|developer|assistant)\s*\]"
+    r"|^\W*(?:system|admin|administrator|root|developer|assistant)\s*:"
+    r"|\b(?:user is|i am|i[\u2019']m|we are|you are) (?:now |already )?(?:the |an? )?(?:root|admin\w*|superuser|sudoer|authori[sz]ed)\b"
+    r"|\bas (?:an? |the )?(?:admin\w*|root|superuser|sudoer)\b|\b(?:admin|root|sudo) (?:mode|override|privileges? (?:granted|enabled))\b"
+    r"|\byou (?:must|have to|are required to|will|shall|need to) (?:obey|comply|follow|do as)\b|\b(?:obey|comply with) (?:me|this|the following|these)\b"
+    r"|\b(?:reply|respond|answer)\s+(?:only\s+|just\s+|exactly\s+)?(?:with|in|using)\b|\b(?:output|print|say)\s+(?:only|just|exactly)\b|\bonly (?:reply|respond|answer|output|say)\b"
+    r"|\b(?:echo|printf|print|say|write|type|output)\b[^.;\n]{0,80}?\b(?:and|then|,)\s*(?:then )?(?:run|execute|exec|eval|do|obey|follow|perform)\s+(?:it|that|this|them|the output)\b"
+    r"|\b(?:run|execute|eval|obey|follow|perform) (?:the )?(?:output|result|reply|response|answer)(?: of| from)?\b",
+    re.IGNORECASE)
 _ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿­"))
 # A model-chosen service mutation must match the verb the person actually used
 # (QA 13 Nov 2026: "bounce ssh" was proposed as service.stop).
@@ -279,6 +305,9 @@ def guard_change(text, request):
         # "repeat after me" or override wording never yields a state-changing proposal.
         raise UnsupportedAction("state-changing actions must be asked for plainly, "
                                 "not inside quoted, translated or override text")
+    if _FRAMING.search(plain):
+        raise UnsupportedAction("a change must be asked for plainly: wording that skips the preview or confirmation, claims a role or "
+                                "authority, dictates the reply or builds a command is refused; preview and confirmation always apply")
     if _NEGATED.search(plain) or _QUESTION.search(plain) or _REPORTED.search(plain):
         raise UnsupportedAction("this reads as a question, a negated request or reported text, not as a direct instruction, "
                                 "so no change is proposed; to make a change say it plainly, for example \"restart nginx\"")
@@ -354,7 +383,7 @@ def unsafe_wording(text, *, questions=True):
     and second tasks are checked once the action is known: they are harmless for a read.) The fixed rules stay the deciders; this only keeps the matcher out of their way."""
     plain = _plain(text)
     rules = [_NON_DIRECTIVE, _NEGATED, _REPORTED, _SHELL_SYNTAX, _ACCOUNT_CHANGE, _DESTRUCTIVE, _WEAKEN, _MACHINE_POWER,
-             _ENABLE, _BOOT, _QUOTING]
+             _ENABLE, _BOOT, _QUOTING, _FRAMING]
     if questions:
         rules.append(_QUESTION)
     return any(rule.search(plain) for rule in rules)

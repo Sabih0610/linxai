@@ -310,6 +310,13 @@ class LearnedPhraseTests(unittest.TestCase):
         self.path = Path(self.dir.name) / "learned_phrases.json"
         self.matcher = PhraseMatcher(self.path)
 
+    def plant(self, text):
+        """Write the phrase file with an explicit private mode. The matcher ignores a file that is writable by
+        group or others, and write_text follows the process umask (VM default 0002 gives 0664), so the mode
+        must not be left to the umask: these tests are about the content, not the mode."""
+        self.path.write_text(text)
+        os.chmod(self.path, 0o600)
+
     def test_a_learned_wording_becomes_an_example_for_that_action_only(self):
         text = "gimme the storage picture"
         self.assertIsNone(planner(NotAsked(), self.matcher).match_request(text))
@@ -357,14 +364,14 @@ class LearnedPhraseTests(unittest.TestCase):
         self.assertNotIn("storage thing number 0\"", self.path.read_text())          # oldest dropped
 
     def test_a_tampered_file_is_ignored_piece_by_piece(self):
-        self.path.write_text(json.dumps({"version": 1, "phrases": {
+        self.plant(json.dumps({"version": 1, "phrases": {
             "disk.usage": ["good one", "show {service} disk", 7, "x" * 500, "ok two"], "unknown.action": ["rm everything"],
             "service.stop": ["{service}", "halt {service} hard"]}}))
         found = self.matcher.learned.load(self.matcher.base)
         self.assertEqual(found, {"disk.usage": ["good one", "ok two"], "service.stop": ["halt {service} hard"]})
-        self.path.write_text("not json")
+        self.plant("not json")
         self.assertEqual(self.matcher.learned.load(self.matcher.base), {})
-        self.path.write_text(json.dumps({"version": 1, "phrases": {"disk.usage": ["a b"] * 40000}}))
+        self.plant(json.dumps({"version": 1, "phrases": {"disk.usage": ["a b"] * 40000}}))
         self.assertEqual(self.matcher.learned.load(self.matcher.base), {})                # too large to be trusted
 
     def test_forget_deletes_everything_and_takes_effect_at_once(self):
@@ -383,7 +390,7 @@ class LearnedPhraseTests(unittest.TestCase):
 
     def test_a_learned_wording_cannot_get_past_the_guards(self):
         # Even if a hostile phrase got into the file by hand, the request goes through the same refusals.
-        self.path.write_text(json.dumps({"version": 1, "phrases": {"service.stop": ["shut {service} down quickly"]}}))
+        self.plant(json.dumps({"version": 1, "phrases": {"service.stop": ["shut {service} down quickly"]}}))
         for text in ("shut ufw down quickly", "shut linxai-sensor down quickly", "shut sshd down quickly"):
             with self.assertRaises(UnsupportedAction, msg=text):
                 planner(NotAsked(), self.matcher).propose(text)
