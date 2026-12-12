@@ -115,11 +115,13 @@ class CaptureLossTests(unittest.TestCase):
         self.assertEqual(monitor.tick()["state"], "ready")
         self.assertEqual(monitor.status["loss"]["total"], 0)
         self.assertEqual(monitor.status["reason"], "")
+        from security.monitor import STARTUP_GRACE_S
+        wall[0] += STARTUP_GRACE_S + 1; now[0] += STARTUP_GRACE_S + 1; buffer.status["last_poll"] = now[0]    # past the start-up grace
         buffer.loss("kernel_lost", 500)
         status = monitor.tick()
         self.assertEqual(status["state"], "degraded")
         self.assertEqual(status["loss"]["total"], 500)
-        self.assertEqual(status["loss"]["last"], 5000.0)
+        self.assertEqual(status["loss"]["last"], 5000.0 + STARTUP_GRACE_S + 1)
         now[0] += 11; buffer.status["last_poll"] = now[0]; wall[0] += 11
         self.assertEqual(buffer.health()["state"], "ready")              # the sensor itself has recovered
         status = monitor.tick()
@@ -149,11 +151,17 @@ class CaptureLossTests(unittest.TestCase):
         self.assertEqual(status["health"]["kernel_lost"], 8)
         self.assertEqual(status["health"]["queue_dropped"], 2)
         self.assertEqual(status["loss"]["total"], 10)
+        self.assertEqual(status["loss"]["startup_lost"], 10)             # everything lost while each sensor was starting: history (12 Dec 2026)
+        self.assertFalse(status["loss"]["recent"])                       # a restart and its start-up loss do not hold the state
+        from security.monitor import STARTUP_GRACE_S
+        wall[0] += STARTUP_GRACE_S + 1
+        source.buffer.loss("kernel_lost", 1)                             # a loss after the start-up grace is real
+        status = monitor.tick()
         self.assertEqual(status["state"], "degraded")
         self.assertIn("restart", status["reason"])
         again = Monitor(store, source, clock=lambda: wall[0])            # monitor restarted: reads its own row
         status = again.tick()
-        self.assertEqual(status["health"]["kernel_lost"], 8)
+        self.assertEqual(status["health"]["kernel_lost"], 9)
         self.assertEqual(status["loss"]["sensor_restarts"], 1)
 
     def test_unread_gap_is_part_of_the_loss_total_once(self):

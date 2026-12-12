@@ -16,8 +16,8 @@
       "history": ["2026-12-11 tail judgement of unresolved names; parent cwd guess", "2026-12-12 root-sensor noise filter no longer drops it (see BP-010); kernel record gives /etc/shadow"],
       "variants": [
         {"name": "typed name only", "sensor": "installed", "records": [{"type": "file_open", "payload": {"filename": "shadow", "flags": 0}}], "expect": "sensitive_file_attempt"},
-        {"name": "parent cwd guess is the wrong directory", "sensor": "typed_fixed", "records": [{"type": "file_open", "payload": {"filename": "shadow", "path": "/home/linxai/src/shadow", "path_how": "parent_cwd", "flags": 0}}], "expect": "sensitive_file_attempt"},
-        {"name": "kernel-resolved path", "sensor": "kernel", "records": [{"type": "file_open", "payload": {"filename": "/etc/shadow", "path": "/etc/shadow", "path_how": "kernel", "flags": 0}}], "expect": "sensitive_file_attempt"}
+        {"name": "parent cwd guess is the wrong directory", "sensor": "typed_fixed", "records": [{"type": "file_open", "payload": {"filename": "shadow", "path": "/home/linxai/src/shadow", "path_how": "parent_cwd", "flags": 0}}], "expect": "sensitive_file_attempt", "expect_target": "shadow"},
+        {"name": "kernel-resolved path", "sensor": "kernel", "records": [{"type": "file_open", "payload": {"filename": "/etc/shadow", "path": "/etc/shadow", "path_how": "kernel", "flags": 0}}], "expect": "sensitive_file_attempt", "expect_target": "/etc/shadow"}
       ]
     },
     {
@@ -111,12 +111,13 @@
       "lab": "cp /bin/bash {tmp}/kw && {tmp}/kw -c 'exec 3<>/dev/tcp/127.0.0.1/{port}; exec 3>&-'",
       "technique": "T1036.003",
       "expected_incident": "shell_network_connection",
-      "status": "open",
-      "found_in": "VM 2026-12-11 step 9: no incident; DETECT.md CS-04 limit (facts need the process alive at the 0.5 s poll)",
-      "history": ["2026-12-11 shell identity by content when the process is alive at poll time"],
+      "status": "fixed_needs_kernel_probe",
+      "found_in": "VM 2026-12-11 step 9 and 2026-12-12 (sensor 30baa5f): no incident, anomalies only; the comm is 'kw' and the facts need the process alive at the 0.5 s poll, which it is not",
+      "history": ["2026-12-11 shell identity by content when the process is alive at poll time", "2026-12-12 bprm_check_security reports the executable's size; the sensor marks a process whose executable has a host shell's size under a non-shell name (exe_shell=size) and the connect inherits it. A size match is a heuristic"],
       "variants": [
         {"name": "process gone before facts were read", "sensor": "typed_fixed", "records": [{"type": "network_connect", "payload": {"dest_ip": "127.0.0.1", "dest_port": 8080, "family": 2, "protocol": 6, "process": "kw"}}], "expect": null},
-        {"name": "process still alive: shell recognised by its file", "sensor": "typed_fixed", "records": [{"type": "network_connect", "payload": {"dest_ip": "127.0.0.1", "dest_port": 8080, "family": 2, "protocol": 6, "process": "kw"}}], "facts": {"shell_exe": "bash"}, "expect": "shell_network_connection"}
+        {"name": "process still alive: shell recognised by its file", "sensor": "typed_fixed", "records": [{"type": "network_connect", "payload": {"dest_ip": "127.0.0.1", "dest_port": 8080, "family": 2, "protocol": 6, "process": "kw"}}], "facts": {"shell_exe": "bash"}, "expect": "shell_network_connection"},
+        {"name": "kernel exec size matched a host shell, connect inherits it", "sensor": "kernel", "records": [{"type": "network_connect", "payload": {"dest_ip": "127.0.0.1", "dest_port": 8080, "family": 2, "protocol": 6, "process": "kw", "exe_shell": "size"}}], "expect": "shell_network_connection"}
       ]
     },
     {

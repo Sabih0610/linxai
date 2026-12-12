@@ -77,9 +77,8 @@ class InheritedLossTests(unittest.TestCase):
         self.assertEqual(status["loss"]["inherited"], 28049)
         self.assertEqual(status["loss"]["total"], 28049)
         self.assertNotIn("last_events", status["loss"])
-        self.assertIn("were lost earlier", status["reason"] if status["state"] != "ready" else describe(dict(status, state="degraded")))
+        self.assertEqual(status["state"], "ready")                   # history of an earlier release and a restart: shown, not degrading
         self.assertNotIn("have been lost before being checked", describe(dict(status, state="degraded")))
-        # same epoch afterwards: nothing recent, so ready again once the restart hold ends
         wall[0] += 901
         self.assertEqual(monitor.tick()["state"], "ready")
 

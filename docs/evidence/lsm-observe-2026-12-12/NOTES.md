@@ -39,3 +39,22 @@ every path lookup, filtered on mask and regular file before the map lookup) must
 - `scripts/lab/attack_coverage.py`: 49 techniques; run
   `LINXAI_TEST_COVERAGE=1 python3 -B scripts/lab/attack_coverage.py --out-dir runs/coverage` as the ordinary user.
   Not run yet; the report is the measurement.
+
+## Addendum: VM findings of 12 Dec (sensor 30baa5f) and monitor loss state
+Why the 11 Dec user-space fixes did not help (read from `ebpf/daemon.py`, `security/procfacts.py`; not run):
+- `cd /etc && cat shadow` in a subshell: bash execs `cat` in place of the subshell, which exits in milliseconds, so
+  `/proc/<pid>/cwd` is gone at decode (50 ms) and the only directory left is the PARENT's (`parent_cwd`), the outer
+  shell's start directory. The rule fired on the typed tail, but the incident carried the guessed path. Now the
+  incident names the typed name (`resolution: unresolved`, `guess` kept). With the LSM probes it is `/etc/shadow`.
+- `./rt-x` after `cd /tmp`: same guess; `temporary_executable_attempt` needs a directory, so it cannot fire from a wrong
+  guess and an incident for every unresolved relative exec would flood. Only the kernel exec path closes it (BP-002).
+- renamed bash: comm is `kw` (not in SHELL_TOOLS) and `facts.shell_exe` needs the process alive at the 0.5 s poll;
+  it lives ~5 ms and the file is removed at once, so no hash can be taken later. Now `lsm.c` sends the executable's
+  size; the sensor marks a non-shell-named file with a host shell's size (`exe_shell: size`, a heuristic) and the
+  connect from that process inherits it; rule 8 accepts it. Needs the LSM redeploy.
+Monitor loss state: growth of loss within 30 s of first seeing a sensor process (`STARTUP_GRACE_S`) is start-up
+history (`loss.startup_lost`, shown in the status line) and does not degrade; a restart is shown (count, time) but
+is not by itself a loss; growth after the grace degrades for 15 min as before. `scripts/soak_integrated.py`:
+`read_monitor` records `loss_total`; `component_up` counts a fresh `degraded` monitor as up when the sensor is up and
+neither `gaps` nor `loss_total` grew since the previous cycle (rows without `loss_total` keep the old rule). The
+pass rule and everything else are unchanged.

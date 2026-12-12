@@ -34,11 +34,11 @@ except ImportError:
 
 try:
     from security.events import admit
-    from security.procfacts import NAME_LIMIT, resolve_path
+    from security.procfacts import NAME_LIMIT, SHELLS, resolve_path, shell_named
 except ImportError:                                   # started as a bare script: python3 ebpf/daemon.py
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from security.events import admit
-    from security.procfacts import NAME_LIMIT, resolve_path
+    from security.procfacts import NAME_LIMIT, SHELLS, resolve_path, shell_named
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +97,11 @@ LSM_PROGRAMS = {
 # What lsm_inode.c reports, by id: the files whose inode the sensor keeps in its map.
 WATCHED_OBJECTS = {1: "/etc/shadow", 2: "/etc/gshadow", 3: "/etc/sudoers"}
 INODE_REFRESH_S = 10
+# Host shells looked up by size: a copy of bash under another name ("kw") has the size of bash, and
+# unlike a hash taken later it is known the moment the kernel resolves the exec, even if the copy is
+# deleted a millisecond after it ran. A heuristic, labelled "size": a different file of the same size would match.
+SHELL_DIRS = ("/bin", "/usr/bin", "/usr/local/bin")
+SHELL_IMAGE_LIMIT = 4096
 PARENT_LIMIT = 8192     # pid -> parent remembered from exec records, for names of exited processes
 
 
@@ -357,6 +362,8 @@ class eBPFDaemon:
         self.hooks          = {}      # optional hook -> kernel symbols it is attached to
         self.notes          = []      # why a probe fell back
         self._parents       = {}      # pid -> (start_ns, ppid) from exec records
+        self._shell_images  = {}      # (pid, start_ns) -> "size": executable has a host shell's size under a non-shell name
+        self._shell_sizes   = set()
         self._proc_root     = "/proc"
         self._readlink      = os.readlink
 
@@ -469,6 +476,11 @@ class eBPFDaemon:
                    "process": event.comm.decode("utf-8", errors="replace"),
                    "filename": path, "path": path, "path_how": "kernel"}
         if kind == "lsm" and int(event.kind) == 1:
+            if self._shell_sizes and int(getattr(event, "size", 0)) in self._shell_sizes and not shell_named(os.path.basename(path)):
+                if len(self._shell_images) >= SHELL_IMAGE_LIMIT:
+                    self._shell_images.pop(next(iter(self._shell_images)))
+                self._shell_images[(pid, start)] = "size"
+                payload["exe_shell"] = "size"
             if len(self._parents) >= PARENT_LIMIT and pid not in self._parents:
                 self._parents.pop(next(iter(self._parents)))
             self._parents[pid] = (start, event.ppid)
@@ -491,11 +503,14 @@ class eBPFDaemon:
                 dest_ip = "::"
         else:
             dest_ip = _ip_to_str(event.dest_ip)
-        return {"pid": event.pid, "monotonic_ns": int(event.monotonic_ns), "start_ns": int(event.start_ns),
-                "start_clock": self._start_clock("connect"), "uid": event.uid,
-                "process": event.comm.decode("utf-8", errors="replace"),
-                "dest_ip": dest_ip, "dest_port": event.dest_port, "family": event.family,
-                "protocol": int(event.protocol)}
+        payload = {"pid": event.pid, "monotonic_ns": int(event.monotonic_ns), "start_ns": int(event.start_ns),
+                   "start_clock": self._start_clock("connect"), "uid": event.uid,
+                   "process": event.comm.decode("utf-8", errors="replace"),
+                   "dest_ip": dest_ip, "dest_port": event.dest_port, "family": event.family,
+                   "protocol": int(event.protocol)}
+        if (event.pid, int(event.start_ns)) in self._shell_images:
+            payload["exe_shell"] = "size"                  # its executable is a copy of a host shell
+        return payload
 
     # ── Log writer ────────────────────────────────────────────────────────────
 
@@ -652,8 +667,23 @@ class eBPFDaemon:
         self._bpf_lsm = self._lsm.get("lsm")
         self._pairer.active = bool(self._lsm)
         self.refresh_watched_inodes()
+        self.refresh_shell_sizes()
         if not self._lsm:
             self.notes.append("lsm: kernel-resolved path observation is off; paths are reconstructed in user space")
+
+    def refresh_shell_sizes(self):
+        """Sizes of the host's shells (stat follows links, so /bin/sh is dash's size)."""
+        sizes = set()
+        for name in SHELLS:
+            for directory in SHELL_DIRS:
+                try:
+                    size = os.stat(f"{directory}/{name}").st_size
+                except OSError:
+                    continue
+                if size > 0:
+                    sizes.add(size)
+        self._shell_sizes = sizes
+        return len(sizes)
 
     def refresh_watched_inodes(self):
         """Tell lsm_inode.c which (device, inode) pairs are the watched files. Only fixed absolute

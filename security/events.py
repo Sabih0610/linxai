@@ -262,6 +262,8 @@ def normalize(record, host, boot, *, source):
             "result": "entry_observation; syscall outcome unknown"}
     if payload.get("start_clock") == "boottime":
         event["start_clock"] = "boottime"                  # start_ns is on the clock of /proc/<pid>/stat (CS-02)
+    if payload.get("exe_shell") == "size" and record["event_type"] in {"network_connect", "process_exec"}:
+        event["exe_shell"] = "size"                        # the kernel-resolved executable has a host shell's size under another name
     if record["event_type"] == "network_connect" and payload.get("syscall_only") is True:
         event["syscall_only"] = True
     return event
@@ -315,11 +317,16 @@ def detect(event):
         rule = "temporary_executable_attempt"
     elif event["kind"] == "process_exec" and path.rsplit("/", 1)[-1] in ATTACK_TOOLS:
         rule = "attack_tool_execution"
-    elif event["kind"] == "network_connect" and tcp and not twin and (event.get("process") in SHELL_TOOLS or facts.get("shell_exe")):
+    elif event["kind"] == "network_connect" and tcp and not twin and (event.get("process") in SHELL_TOOLS or facts.get("shell_exe") or event.get("exe_shell") == "size"):
         rule = "shell_network_connection"                  # shell_exe: a shell by its executable, whatever its task name
     elif event["kind"] == "network_connect" and not twin and target["port"] in UNUSUAL_PORTS:
         rule = "unusual_connection_attempt"
     if rule is None: return None
+    if how == "parent_cwd" and event["kind"] == "file_open" and rule in {"sensitive_file_attempt", "persistence_write_attempt"} \
+            and not (watched(path) if rule == "sensitive_file_attempt" else persistence_target(path, event["uid"])):
+        # Judged by the name as typed: the directory was only a guess (the parent's, after a `cd` in a subshell),
+        # so the incident names what the process typed, not a path it may never have touched (VM 12 Dec: "<start dir>/shadow").
+        event = dict(event, target={"path": typed, "resolution": "unresolved", "write": target.get("write", False), "guess": path})
     return {"schema": 1, "id": event["id"], "event_id": event["id"], "state": "observed",
             "rule": rule, "severity": severity, "evidence": event,
             "interpretation": "Deterministic suspicion; entry observation does not prove malicious intent or prevention",

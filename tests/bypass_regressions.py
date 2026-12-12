@@ -38,8 +38,8 @@ def load():
     return json.loads(DATA.read_text(encoding="utf-8"))
 
 
-def judge(variant, defaults):
-    """The rule the real code raises for one variant's records, or None."""
+def judge(variant, defaults, target=False):
+    """The rule the real code raises for one variant's records, or None (with `target`: (rule, evidence path))."""
     from ebpf.daemon import eBPFDaemon
     from security.events import admit, detect, normalize
     daemon = object.__new__(eBPFDaemon)
@@ -56,8 +56,8 @@ def judge(variant, defaults):
             event["facts"] = variant["facts"]
         incident = detect(event)
         if incident:
-            return incident["rule"]
-    return None
+            return (incident["rule"], incident["evidence"]["target"]["path"]) if target else incident["rule"]
+    return (None, None) if target else None
 
 
 class BypassRegressionTests(unittest.TestCase):
@@ -85,6 +85,14 @@ class BypassRegressionTests(unittest.TestCase):
                 with self.subTest(case=case["id"], variant=variant["name"]):
                     self.assertEqual(judge(variant, self.data["defaults"]), variant["expect"],
                                      f"{case['id']} {variant['name']}: update the row (status, history) if this is a fix or a regression")
+
+    def test_incident_names_the_path_the_variant_says(self):
+        """VM 2026-12-12: the incident for `cd /etc && cat shadow` named <start dir>/shadow."""
+        for case in self.data["cases"]:
+            for variant in case["variants"]:
+                if "expect_target" in variant:
+                    with self.subTest(case=case["id"], variant=variant["name"]):
+                        self.assertEqual(judge(variant, self.data["defaults"], target=True), (variant["expect"], variant["expect_target"]))
 
     def test_status_agrees_with_the_variants(self):
         """`installed` rows describe the older sensor; controls must stay quiet; the rest decide the status."""

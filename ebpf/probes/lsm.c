@@ -39,6 +39,7 @@
 struct lsm_event_t {
     u64 monotonic_ns;
     u64 start_ns;
+    u64 size;           /* exec: byte size of the executed file (i_size); lets user space recognise a copied shell */
     u32 pid;
     u32 ppid;
     u32 uid;
@@ -92,6 +93,7 @@ static __always_inline struct lsm_event_t *lsm_begin(u32 kind, struct path *path
     event->uid = bpf_get_current_uid_gid() & 0xFFFFFFFF;
     event->kind = kind;
     event->flags = 0;
+    event->size = 0;
     bpf_get_current_comm(&event->comm, sizeof(event->comm));
     long len = bpf_d_path(path, event->path, PATH_BYTES);
     if (len <= 0 || len > PATH_BYTES) {
@@ -111,7 +113,10 @@ static __always_inline void lsm_send(struct lsm_event_t *event) {
 LSM_PROBE(bprm_check_security, struct linux_binprm *bprm, int ret) {
     if (ret) return ret;
     struct lsm_event_t *event = lsm_begin(KIND_EXEC, &bprm->file->f_path);
-    if (event) lsm_send(event);
+    if (event) {
+        event->size = bprm->file->f_inode->i_size;
+        lsm_send(event);
+    }
     return 0;
 }
 

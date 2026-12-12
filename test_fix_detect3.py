@@ -467,3 +467,156 @@ class ProbeCheckScriptTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StartupLossTests(unittest.TestCase):
+    """12 Dec 2026 (VM run, commit 30baa5f): events evicted unread while the sensor starts left the monitor
+    "degraded" for 15 minutes and the soak counted it unavailable in every cycle."""
+
+    def setUp(self):
+        from security.sensor import Buffer
+        from test_fix_sensor import MemoryStore, Source
+        self.now, self.wall = [100.0], [5000.0]
+        self.buffer = Buffer("h", "b", None, source="kernel", clock=lambda: self.now[0], capacity=4)
+        self.buffer.status.update(state="ready", last_poll=self.now[0])
+        self.monitor = __import__("security.monitor", fromlist=["Monitor"]).Monitor(MemoryStore(), Source(self.buffer), clock=lambda: self.wall[0])
+
+    def keep_fresh(self, seconds):
+        self.wall[0] += seconds
+        self.now[0] += seconds
+        self.buffer.status["last_poll"] = self.now[0]
+
+    def test_events_evicted_unread_at_start_are_history_not_degraded(self):
+        from test_fix_sensor import exec_record
+        self.buffer.publish_many([exec_record(pid=10 + n) for n in range(10)])      # more than the buffer holds before the first read
+        status = self.monitor.tick()
+        self.assertEqual(status["gaps"], 6)
+        self.assertEqual(status["loss"]["total"], 6)                                # counted in the total...
+        self.assertEqual(status["loss"]["startup_lost"], 6)                         # ...and labelled as start-up
+        self.assertFalse(status["loss"]["recent"])                                  # the monitor holds nothing against start-up
+        self.keep_fresh(11)                                                         # the sensor's own 10 s notice has passed
+        self.assertEqual((self.monitor.tick()["state"], self.monitor.status["reason"]), ("ready", ""))
+
+    def test_a_real_loss_after_start_up_still_degrades_and_is_visible(self):
+        from security.monitor import STARTUP_GRACE_S
+        self.monitor.tick()
+        self.keep_fresh(STARTUP_GRACE_S + 1)
+        self.buffer.loss("kernel_lost", 5)
+        status = self.monitor.tick()
+        self.assertEqual(status["state"], "degraded")
+        self.assertTrue(status["loss"]["recent"])
+        self.assertIn("5", status["reason"])
+        self.assertNotIn("startup_lost", status["loss"])
+
+    def test_loss_at_the_start_is_shown_in_the_status_line(self):
+        from operations.status import ebpf_verdict
+        from test_fix_sensor import exec_record
+        self.buffer.publish_many([exec_record(pid=10 + n) for n in range(10)])
+        self.monitor.tick()
+        self.keep_fresh(11)
+        status = self.monitor.tick()
+        state, detail = ebpf_verdict(dict(status, updated=self.wall[0]), self.wall[0])
+        self.assertEqual(state, "ready")
+        self.assertIn("6 events lost in total", detail)
+        self.assertIn("6 were lost while the sensor was starting", detail)
+
+
+class SoakMonitorAvailabilityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from test_fix_devices import load_script
+        cls.soak = load_script("soak_integrated")
+
+    def rows(self, monitor_state="degraded", total=30923, sensor_state="ready", **monitor):
+        sensor = {"state": sensor_state, "kernel_lost": 0, "queue_dropped": 0, "buffer_evicted": 0, "capture_stale": False}
+        return {"sensor": sensor, "monitor": {"state": monitor_state, "gaps": 29666, "loss_total": total, "age_s": 0.4, **monitor}}
+
+    def test_old_loss_on_a_running_current_monitor_is_not_unavailable(self):
+        before = self.rows()
+        self.assertTrue(self.soak.component_up(self.rows(), before)["monitor"])
+
+    def test_loss_that_grew_since_the_last_cycle_still_costs_the_cycle(self):
+        before = self.rows()
+        self.assertFalse(self.soak.component_up(self.rows(total=30924), before)["monitor"])
+        self.assertFalse(self.soak.component_up(self.rows(gaps=29667), before)["monitor"])
+
+    def test_a_stale_monitor_or_a_down_sensor_is_unavailable_whatever_the_loss(self):
+        before = self.rows()
+        self.assertFalse(self.soak.component_up(self.rows(age_s=500), before)["monitor"])
+        self.assertFalse(self.soak.component_up(self.rows(sensor_state="unreachable"), before)["monitor"])
+        self.assertFalse(self.soak.component_up(self.rows(monitor_state="unavailable"), before)["monitor"])
+
+    def test_rows_of_earlier_runs_keep_the_original_rule(self):
+        old = self.rows()
+        del old["monitor"]["loss_total"]
+        self.assertFalse(self.soak.component_up(old, dict(old))["monitor"])        # degraded monitor with a ready sensor, as before
+
+    @unittest.skipUnless(hasattr(__import__("os"), "getuid"), "the store needs a POSIX account")
+    def test_the_monitor_reading_carries_the_loss_total(self):
+        import tempfile
+        from operations.store import Store
+        with tempfile.TemporaryDirectory() as state:
+            store = Store(Path(state) / "security.sqlite")
+            store.put("monitor", "status", {"state": "degraded", "gaps": 3, "updated": __import__("time").time(), "loss": {"total": 7}})
+            store.close()
+            self.assertEqual(self.soak.read_monitor(state)["loss_total"], 7)
+
+
+class VmFindingsOf12DecTests(unittest.TestCase):
+    """Sensor 30baa5f on the VM: the three cases that stayed open after the 11 Dec user-space fixes."""
+
+    def test_a_guessed_directory_is_not_reported_as_the_path(self):
+        # `(cd /etc && cat shadow)`: cat execs in place of the subshell and exits at once, so only the outer
+        # shell's directory is known; the rule still fires on the typed name, and says so.
+        record = {"event_type": "file_open", "payload": {"pid": 5, "uid": 1000, "start_ns": 9, "monotonic_ns": 9, "process": "cat",
+                  "filename": "shadow", "path": "/home/linxai/linxai-lab/src/shadow", "path_how": "parent_cwd", "flags": 0}}
+        event = normalize(record, HOST, BOOT, source="kernel")
+        incident = detect(event)
+        self.assertEqual(incident["rule"], "sensitive_file_attempt")
+        self.assertEqual(incident["evidence"]["target"]["path"], "shadow")
+        self.assertEqual(incident["evidence"]["target"]["resolution"], "unresolved")
+        self.assertEqual(incident["evidence"]["target"]["guess"], "/home/linxai/linxai-lab/src/shadow")
+        validate(incident["evidence"])
+        self.assertEqual(event["target"]["path"], "/home/linxai/linxai-lab/src/shadow")       # the stored event is not rewritten
+
+    def test_a_guess_that_is_itself_watched_keeps_its_path(self):
+        record = {"event_type": "file_open", "payload": {"pid": 5, "uid": 1000, "start_ns": 9, "monotonic_ns": 9, "process": "cat",
+                  "filename": "shadow", "path": "/etc/shadow", "path_how": "parent_cwd", "flags": 0}}
+        self.assertEqual(detect(normalize(record, HOST, BOOT, source="kernel"))["evidence"]["target"]["path"], "/etc/shadow")
+
+    def test_relative_exec_from_a_wrong_guess_is_still_a_known_gap_without_the_kernel_record(self):
+        record = {"event_type": "process_exec", "payload": {"pid": 5, "uid": 1000, "start_ns": 9, "monotonic_ns": 9, "process": "rt-x",
+                  "filename": "./rt-x", "path": "/home/linxai/linxai-lab/src/rt-x", "path_how": "parent_cwd"}}
+        self.assertIsNone(detect(normalize(record, HOST, BOOT, source="kernel")))
+
+    def test_renamed_shell_is_recognised_from_the_kernel_exec_and_the_connect_inherits_it(self):
+        made, written = made_daemon()
+        made._shell_sizes = {1_400_000}
+        exec_event = kernel_event(1, "/home/linxai/kw", comm=b"kw")
+        exec_event.size = 1_400_000
+        kind, payload = made._kernel_record(exec_event, "lsm")
+        self.assertEqual((kind, payload["exe_shell"]), ("process_exec", "size"))
+        shell = kernel_event(1, "/usr/bin/bash", comm=b"bash")
+        shell.size = 1_400_000
+        self.assertNotIn("exe_shell", made._kernel_record(shell, "lsm")[1])            # a shell under its own name is not a masquerade
+        other = kernel_event(1, "/home/linxai/tool", comm=b"tool")
+        other.size = 1234
+        self.assertNotIn("exe_shell", made._kernel_record(other, "lsm")[1])
+        connect = Fake(pid=4242, start_ns=77, monotonic_ns=2000, uid=1000, comm=b"kw", family=2, dest_ip=0x0100007F, dest_port=8080, protocol=6)
+        connection = made._connect_payload(connect)
+        self.assertEqual(connection["exe_shell"], "size")
+        event = normalize({"event_type": "network_connect", "payload": connection}, HOST, BOOT, source="kernel")
+        self.assertEqual(detect(event)["rule"], "shell_network_connection")
+        plain = normalize({"event_type": "network_connect", "payload": {k: v for k, v in connection.items() if k != "exe_shell"}}, HOST, BOOT, source="kernel")
+        self.assertIsNone(detect(plain))                                                 # comm "kw", no facts, no marker: nothing to go on
+
+    def test_shell_sizes_come_from_the_host_shells(self):
+        made, _ = made_daemon()
+        with patch.object(daemon_module.os, "stat", lambda path: types.SimpleNamespace(st_size=777 if path.endswith("/bash") else 0)):
+            self.assertEqual(made.refresh_shell_sizes(), 1)
+        self.assertEqual(made._shell_sizes, {777})
+
+    def test_the_lsm_exec_event_carries_the_file_size(self):
+        text = source("lsm.c")
+        self.assertIn("u64 size;", text)
+        self.assertIn("bprm->file->f_inode->i_size", text)

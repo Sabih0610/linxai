@@ -99,6 +99,9 @@ def _loss_text(monitor, now):
     inherited = min(_count(loss.get("inherited")), unread)
     if inherited:
         text += f", of which {inherited} came from an earlier release and are history"
+    startup = min(_count(loss.get("startup_lost")), total)
+    if startup:
+        text += f", of which {startup} were lost while the sensor was starting (history, not an ongoing loss)"
     last_events = loss.get("last_events", loss.get("last") if "last_restart" not in loss else None)
     if isinstance(last_events, (int, float)):
         text += f", last event loss {_ago(now - last_events)}"

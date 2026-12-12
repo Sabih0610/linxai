@@ -23,6 +23,10 @@ LAKE_INTERVAL_S = 600   # medallion refresh cadence
 # keeps the cumulative counts for good (they survive sensor and monitor restarts).
 LOSS_COUNTERS = ("kernel_lost", "queue_dropped", "buffer_evicted")
 LOSS_HOLD_S = 900.0
+# Events a sensor evicted or lost while it was starting (and before this monitor had read from it)
+# are start-up history: counted in the totals and shown, but not an ongoing loss, so they do not
+# hold the state at "degraded" (12 Dec 2026). Growth after this grace is a real loss.
+STARTUP_GRACE_S = 30.0
 # Incident flood (CS-05): at most INCIDENT_BURST incidents of one rule for one account are
 # stored per INCIDENT_WINDOW_S; the rest are counted in status["suppressed"] and their events
 # are kept and labelled, so a loop of cheap detections cannot push other incidents out.
@@ -132,16 +136,24 @@ class Monitor:
             previous = {name: health[name] for name in LOSS_COUNTERS}
         grown = any(health[name] > _count(previous.get(name)) for name in LOSS_COUNTERS) or batch["gap"] > 0
         loss["sensor_restarts"] = _count(loss.get("sensor_restarts")) + int(restarted)
-        if grown:
+        if pending["epoch"] != self.status.get("epoch"):
+            loss["epoch_started"] = now                   # first sight of this sensor process (monitor or sensor just started)
+        started = loss.get("epoch_started")
+        in_startup = isinstance(started, (int, float)) and 0 <= now - started < STARTUP_GRACE_S
+        if grown and in_startup:
+            loss["last_startup"] = now                    # history of the start, shown, never degrading
+        elif grown:
             loss["last_events"] = now
-        if restarted:
-            loss["last_restart"] = now
-        if grown or restarted:
             loss["last"] = now
+        if restarted:
+            loss["last_restart"] = now                    # a restart is visible (count, time) but is not by itself a loss
         # Events the monitor never saw: lost in the kernel ring, dropped at the sensor queue, or
         # evicted before the monitor read them (gaps). buffer_evicted is the sensor's view of
         # that last kind and is not added again.
-        loss["total"] = health["kernel_lost"] + health["queue_dropped"] + pending["gaps"]
+        total = health["kernel_lost"] + health["queue_dropped"] + pending["gaps"]
+        if grown and in_startup and total > _count(loss.get("total")):
+            loss["startup_lost"] = _count(loss.get("startup_lost")) + total - _count(loss.get("total"))
+        loss["total"] = total
         last = loss.get("last")
         loss["recent"] = isinstance(last, (int, float)) and 0 <= now - last < LOSS_HOLD_S
         pending.update(health=health, carry={name: _count(carry.get(name)) for name in LOSS_COUNTERS}, loss=loss)
