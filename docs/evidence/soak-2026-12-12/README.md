@@ -6,7 +6,9 @@
 - `summary-13h.txt` is the output of `soak_integrated.py --hours 13 --summarize` on the run file
   (the `.jsonl` run file stays on the VM; it is git-ignored).
 
-Result by the script's own pass rule: **FAIL**.
+Result by the script's own pass rule: **FAIL**, on the pause rule only. Every other check in the rule
+passed. The owner reviewed this on 12 December and accepts the run as showing the product stayed up;
+the rule and the script's verdict are left unchanged.
 
 - 1,555 cycles, 0 unavailable cycles, every component up in every cycle.
 - Wall-time availability 99.33 %.
