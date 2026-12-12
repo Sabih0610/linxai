@@ -5,6 +5,8 @@ import json
 import time
 from uuid import UUID, uuid4
 
+from . import cmdline as _cmdline
+
 KINDS = frozenset({"process_exec", "network_connect", "file_open"})
 # File opens are only evidence for the deterministic file rule; every other open
 # on a running host is high-volume noise that starved the capture path on target.
@@ -229,6 +231,19 @@ def text(value, limit=1024):
     return value
 
 
+def command_line(payload, path):
+    """The masked, bounded command line of an exec record, or None. The sensor already masked it; it is
+    masked again here (idempotent) so a record from any other source is judged the same way, and a
+    value that is not a short list of text is dropped rather than kept raw."""
+    args = payload.get("args")
+    if not isinstance(args, list) or not 0 < len(args) <= 16 or not all(isinstance(a, str) and len(a) <= 4096 and "\x00" not in a for a in args):
+        return None
+    masked, cut = _cmdline.mask_argv(args, exe=path)
+    source = payload.get("args_source")
+    return {"args": masked, "truncated": bool(payload.get("args_truncated")) or cut,
+            "source": source if source in ("kernel", "proc") else "unknown", "masked": True}
+
+
 def normalize(record, host, boot, *, source):
     if not isinstance(record, dict) or record.get("event_type") not in KINDS:
         raise ValueError("Unsupported event kind")
@@ -266,6 +281,10 @@ def normalize(record, host, boot, *, source):
         event["exe_shell"] = "size"                        # the kernel-resolved executable has a host shell's size under another name
     if record["event_type"] == "network_connect" and payload.get("syscall_only") is True:
         event["syscall_only"] = True
+    if record["event_type"] == "process_exec" and payload.get("args") is not None:
+        line = command_line(payload, target.get("path") or payload.get("filename"))
+        if line:
+            event["cmdline"] = line                        # masked evidence; never interpreted (docs/MONITORING.md)
     return event
 
 
@@ -286,6 +305,12 @@ def validate(event):
         if "typed" in event["target"]: text(event["target"]["typed"])
         if event["target"].get("resolution") not in RESOLUTIONS | {None}: raise ValueError("Invalid path resolution")
         if event["target"].get("via") not in VIAS | {None}: raise ValueError("Invalid path origin")
+    line = event.get("cmdline")
+    if line is not None:
+        if (not isinstance(line, dict) or not isinstance(line.get("args"), list) or len(line["args"]) > _cmdline.MAX_ARGS
+                or not all(isinstance(a, str) and len(a) <= 4 * _cmdline.MAX_ARG and "\x00" not in a for a in line["args"])
+                or sum(map(len, line["args"])) > 4 * _cmdline.MAX_TOTAL):
+            raise ValueError("Invalid command line")
     return event
 
 
@@ -313,6 +338,9 @@ def rule_view(event, path, how, typed, tcp):
     else:
         view.update(path=path, basename=path.rsplit("/", 1)[-1], resolution=how or "", write=bool(target.get("write")),
                     watched=event["kind"] == "file_open" and watched(path, how, typed))
+        line = event.get("cmdline") if event["kind"] == "process_exec" else None
+        if isinstance(line, dict) and isinstance(line.get("args"), list):
+            view.update(args=list(line["args"]), args_text=" ".join(line["args"]))
     return view
 
 

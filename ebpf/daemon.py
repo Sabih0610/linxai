@@ -33,10 +33,12 @@ except ImportError:
     BPF = None
 
 try:
+    from security import cmdline
     from security.events import admit
     from security.procfacts import NAME_LIMIT, SHELLS, resolve_path, shell_named
 except ImportError:                                   # started as a bare script: python3 ebpf/daemon.py
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from security import cmdline
     from security.events import admit
     from security.procfacts import NAME_LIMIT, SHELLS, resolve_path, shell_named
 
@@ -106,6 +108,11 @@ WATCH_NAMES = {"shadow": F_ANY, "gshadow": F_ANY, "sudoers": F_ANY, "sudoers.d":
                                 "profile.d", "update-motd.d", "autostart"), F_DIRW),
                "system": F_UNIT, "user": F_UNIT, "systemd": F_GRAND}
 NAME_BYTES = 24
+# Command-line capture (13 Dec 2026): the current execve probe copies ARG_SLOTS arguments of ARG_BYTES bytes
+# (ebpf/probes/execve.c, same numbers). The text is masked (security.cmdline) before it leaves this module.
+ARG_SLOTS, ARG_BYTES = 6, 96
+ARG_MORE = 0x80000000           # argflags: more arguments than ARG_SLOTS
+PROC_READS_PER_SECOND = 100     # bound on the /proc/<pid>/cmdline supplement
 
 
 def name_hash(name):
@@ -350,7 +357,8 @@ class eBPFDaemon:
     def __init__(self,
                  log_path: str = DEFAULT_LOG_PATH,
                  event_callback=None,
-                 filter_noise: bool = True):
+                 filter_noise: bool = True,
+                 capture_args: bool = True):
         """
         Args:
             log_path:       where to write JSON Lines audit records
@@ -359,6 +367,7 @@ class eBPFDaemon:
             filter_noise:   if True, suppress high-volume low-value events
         """
         self._init_state(log_path, event_callback, filter_noise)
+        self.capture_args = bool(capture_args)
 
         os.makedirs(os.path.dirname(self.log_path), exist_ok=True)
 
@@ -392,6 +401,8 @@ class eBPFDaemon:
         self._shell_sizes   = set()
         self._proc_root     = "/proc"
         self._readlink      = os.readlink
+        self.capture_args   = True    # owner switch: command lines are read and kept only while True
+        self._proc_budget   = [0, PROC_READS_PER_SECOND]    # [second, reads left]
 
     def report(self):
         """What loaded: probe variants, optional hooks, fall-back reasons (for status and logs)."""
@@ -456,15 +467,54 @@ class eBPFDaemon:
             if path: fields["path"] = path
         return fields
 
+    def _proc_allowed(self):
+        """True while the per-second budget of /proc cmdline reads lasts."""
+        now = int(time.monotonic())
+        if self._proc_budget[0] != now:
+            self._proc_budget[:] = [now, PROC_READS_PER_SECOND]
+        if self._proc_budget[1] <= 0:
+            return False
+        self._proc_budget[1] -= 1
+        return True
+
+    def _exec_args(self, event, payload):
+        """The masked command line of an exec record as payload fields ({} when capture is off or
+        nothing was read). The kernel copy is the source; for a process that is still alive,
+        /proc/<pid>/cmdline read as root supplements it when the copy is missing (the probe is the
+        baseline variant, or it read nothing) or was cut, and is marked "proc". Raw text exists only in
+        local variables here; whatever is returned has been masked, and any failure returns {}."""
+        if not self.capture_args:
+            return {}
+        try:
+            raw, source, cut = [], "kernel", False
+            argc = getattr(event, "argc", None)
+            if argc is not None:
+                flags, buffer = int(event.argflags), bytes(event.args)
+                raw = [buffer[i * ARG_BYTES:(i + 1) * ARG_BYTES].split(b"\0", 1)[0].decode("utf-8", "replace")
+                       for i in range(min(int(argc), ARG_SLOTS))]
+                cut = bool(flags)
+            if (not raw or cut) and self._proc_allowed():
+                found = cmdline.proc_cmdline(payload["pid"], payload, proc_root=self._proc_root)
+                if found:
+                    raw, source, cut = found, "proc", len(found) > cmdline.MAX_ARGS
+            if not raw:
+                return {}
+            masked, clipped = cmdline.mask_argv(raw, exe=payload.get("path") or payload.get("filename"))
+            return {"args": masked, "args_truncated": bool(cut or clipped), "args_source": source}
+        except Exception:
+            return {}                                       # fail closed: no command line rather than a raw one
+
     def _exec_payload(self, event):
         pid, start = event.pid, int(event.start_ns)
         if len(self._parents) >= PARENT_LIMIT and pid not in self._parents:
             self._parents.pop(next(iter(self._parents)))
         self._parents[pid] = (start, event.ppid)
-        return {"pid": pid, "monotonic_ns": int(event.monotonic_ns), "start_ns": start,
-                "start_clock": self._start_clock("execve"), "ppid": event.ppid, "uid": event.uid,
-                "process": event.comm.decode("utf-8", errors="replace"),
-                **self._path_fields(event.filename, pid, start, exe=True)}
+        payload = {"pid": pid, "monotonic_ns": int(event.monotonic_ns), "start_ns": start,
+                   "start_clock": self._start_clock("execve"), "ppid": event.ppid, "uid": event.uid,
+                   "process": event.comm.decode("utf-8", errors="replace"),
+                   **self._path_fields(event.filename, pid, start, exe=True)}
+        payload.update(self._exec_args(event, payload))
+        return payload
 
     def _open_payload(self, event):
         pid, start = event.pid, int(event.start_ns)
@@ -589,8 +639,21 @@ class eBPFDaemon:
 
         bpf["execve_events"].open_ring_buffer(handle_execve)
         bpf.linxai_drop_table = "execve_dropped"
+        self._enable_args(bpf)
         logger.info("eBPF execve kprobe loaded")
         return bpf
+
+    def _enable_args(self, bpf):
+        """Tell the current execve probe to copy arguments (or not). The baseline probe has no such
+        switch and never copies any. Never fatal: without the flag the probe reads no argument."""
+        if self.variants.get("execve") != "current":
+            return                         # "variants" already says baseline: no kernel copy, /proc supplement only
+        try:
+            bpf["execve_args_on"][0] = ctypes.c_uint32(1 if self.capture_args else 0)
+            if self.capture_args:
+                self.hooks["execve_args"] = [f"{ARG_SLOTS}x{ARG_BYTES}"]
+        except Exception as exc:
+            self.notes.append(f"execve: command-line capture flag not set ({type(exc).__name__}: {str(exc)[:120]})")
 
     def _load_connect(self):
         """Load connect kprobe BPF program."""

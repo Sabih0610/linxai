@@ -16,7 +16,7 @@ the monitored account (procfs only lets the owner read these links):
   for sensors that do not resolve it themselves.
 
 Only metadata is read: fd link targets, /proc/<pid>/net/tcp{,6} inode tables, stat and
-the executable's bytes. Never memory, environment or command lines. Identity is bound
+the executable's bytes. Never memory or environment. Command lines are read elsewhere (security/cmdline.py, masked). Identity is bound
 by start time, so a recycled PID yields no facts. Every failure yields no facts.
 
 `resolve_path` is also used by the root sensor when it decodes a record (CS-01,

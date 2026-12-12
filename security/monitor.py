@@ -84,8 +84,10 @@ def describe(status):
 
 
 class Monitor:
-    def __init__(self, store, source, baseline=None, lineage=None, facts=None, *, clock=time.time, monotonic=time.monotonic):
+    def __init__(self, store, source, baseline=None, lineage=None, facts=None, *, clock=time.time, monotonic=time.monotonic,
+                 capture_args=True):
         self.store, self.source = store, source
+        self.capture_args = capture_args                     # owner switch (~/.linxai/monitor.json): keep captured command lines
         self.clock, self.monotonic = clock, monotonic       # wall time for records, monotonic for windows
         # Requirement 42: procfs ancestry for real-kernel incidents only (evidence, not authority).
         if lineage is None and source.trusted:
@@ -193,6 +195,7 @@ class Monitor:
                 if event["id"] in seen or self.store.get("event", event["id"]): continue
                 seen.add(event["id"])
                 try:
+                    if not self.capture_args: event.pop("cmdline", None)       # switched off: never stored, never judged
                     if not self.source.trusted: event["source"] = "simulated"
                     if self.facts and (event["kind"] in {"process_exec", "network_connect"}
                                        or event["kind"] == "file_open" and watched(event["target"].get("path"))):
@@ -307,8 +310,9 @@ def main(argv=None):
     lake_store = Store(Path(args.state) / "lake.sqlite")
     lake = Lake(lake_store, store)
     from . import rules, settings
-    rules.configure({"web_uids": settings.load(args.state)["web_uids"]})      # owner settings (~/.linxai/monitor.json)
-    monitor = Monitor(store, SensorClient(), baseline=lake.model())
+    owner = settings.load(args.state)                                        # owner settings (~/.linxai/monitor.json)
+    rules.configure({"web_uids": owner["web_uids"]})
+    monitor = Monitor(store, SensorClient(), baseline=lake.model(), capture_args=owner["capture_command_lines"])
     next_cycle = time.monotonic() + LAKE_INTERVAL_S
     try:
         while not stop.is_set():

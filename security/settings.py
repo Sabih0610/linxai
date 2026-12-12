@@ -1,6 +1,8 @@
 """Owner settings of the ordinary-user monitor: `~/.linxai/monitor.json` (13 Dec 2026).
 
-    {"web_uids": [33]}      accounts a web server runs as, for rule web_account_command_execution
+    {"web_uids": [33],                  accounts a web server runs as, for rule web_account_command_execution
+     "capture_command_lines": true}     false: the monitor drops the captured command lines of program
+                                        starts (security.cmdline); the root sensor has its own switch
 
 The file is optional, small and read as plain data: an unreadable, oversized, symlinked,
 foreign-owned or malformed file, or a value of the wrong type, is ignored and the default stands.
@@ -11,7 +13,7 @@ import os
 import stat
 
 LIMIT = 4096
-DEFAULTS = {"web_uids": [33]}
+DEFAULTS = {"web_uids": [33], "capture_command_lines": True}
 
 
 def _uids(value):
@@ -20,7 +22,7 @@ def _uids(value):
 
 def load(state_dir):
     """The settings with defaults filled in. Never raises."""
-    settings = {key: list(value) for key, value in DEFAULTS.items()}
+    settings = {key: (list(value) if isinstance(value, list) else value) for key, value in DEFAULTS.items()}
     path = os.path.join(os.fspath(state_dir), "monitor.json")
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
@@ -38,4 +40,6 @@ def load(state_dir):
         os.close(fd)
     if isinstance(data, dict) and _uids(data.get("web_uids")):
         settings["web_uids"] = _uids(data["web_uids"])
+    if isinstance(data, dict) and data.get("capture_command_lines") is False:
+        settings["capture_command_lines"] = False          # only an explicit false; anything else leaves the default
     return settings

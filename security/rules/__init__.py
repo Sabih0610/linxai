@@ -30,9 +30,14 @@ STATES = ("active", "shadow", "retired")
 # Built-in rules an adapted rule may extend (its incident is raised under that name).
 EXTENDABLE = frozenset({"attack_tool_execution"})
 # Typed fields a predicate may read (the view built by security.events), and what each holds.
+# `args` is the masked argument vector (a list of text) and `args_text` the same joined by single spaces;
+# both exist only for an exec whose command line was captured (a rule that reads them lists requires ARGV).
 FIELDS = {"path": str, "basename": str, "process": str, "uid": int, "port": int, "address": str,
-          "protocol": str, "external": bool, "write": bool, "watched": bool, "resolution": str}
-OPS = frozenset({"equals", "in", "startswith", "endswith", "contains"})
+          "protocol": str, "external": bool, "write": bool, "watched": bool, "resolution": str,
+          "args": list, "args_text": str}
+TEXT_OPS = frozenset({"startswith", "endswith", "contains", "icontains", "contains_all"})
+LIST_OPS = frozenset({"any_equals", "any_in", "any_startswith", "any_endswith", "any_contains"})
+OPS = frozenset({"equals", "in"}) | TEXT_OPS | LIST_OPS
 TEXT_LIMIT = 300                # longest metadata string
 MAX_RULES, MAX_PREDICATES, MAX_VALUES = 256, 16, 256
 _ID = re.compile(r"^linxai\.[a-z]+\.[0-9a-z]+\.[a-z0-9_]+$")
@@ -73,17 +78,20 @@ def _predicate(raw, params, where):
     if not items or len(items) > MAX_VALUES or op == "in" and not isinstance(value, list):
         raise RuleError(f"{where}: bad value list")
     kind = FIELDS[field]
+    if (kind is list) != (op in LIST_OPS):
+        raise RuleError(f"{where}: list operators belong to list fields only")
+    kind = str if kind is list else kind
     for item in items:
         if type(item) is not kind or (kind is str and (not item or len(item) > 256 or "\x00" in item)):
             raise RuleError(f"{where}: value type")
-    if op in {"startswith", "endswith", "contains"} and kind is not str:
+    if (op in TEXT_OPS) and kind is not str:
         raise RuleError(f"{where}: text operator on a non-text field")
     return {"field": field, "op": op, "value": value, "param": raw.get("param")}
 
 
 def _group(raw, params, where, allow_both=False):
-    """A list of predicates. In `none` an item may also be {"both": [predicate, ...]}: an exception
-    that applies only when all its predicates hold at once (a program AND a path)."""
+    """A list of predicates. In `any` and `none` an item may also be {"both": [predicate, ...]}: a branch
+    or an exception that applies only when all its predicates hold at once (a program AND a path)."""
     if raw is None:
         return []
     if not isinstance(raw, list) or len(raw) > MAX_PREDICATES:
@@ -141,7 +149,7 @@ def _compile(raw, source):
     return {"id": raw["id"], "name": raw["name"], "state": raw["state"], "severity": raw["severity"], "title": _text(raw["title"], "title"),
             "rule": raw.get("extends") or raw["name"], "incident": raw["severity"] != "info" and raw["state"] == "active",
             "kind": match["kind"], "requires": tuple(requires), "params": dict(params), "source": attribution,
-            "all": _group(match.get("all"), params, where), "any": _group(match.get("any"), params, where),
+            "all": _group(match.get("all"), params, where), "any": _group(match.get("any"), params, where, allow_both=True),
             "none": _group(match.get("none"), params, where, allow_both=True)}
 
 
@@ -199,12 +207,27 @@ def _holds(predicate, view, rule):
     if predicate["param"] and predicate["param"] in _overrides:
         value = _overrides[predicate["param"]]
     values = value if isinstance(value, list) else [value]
+    if op in LIST_OPS:
+        if not isinstance(have, list):
+            return False
+        if op == "any_equals" or op == "any_in":
+            return any(item in values for item in have)
+        if op == "any_startswith":
+            return any(item.startswith(tuple(values)) for item in have)
+        if op == "any_endswith":
+            return any(item.endswith(tuple(values)) for item in have)
+        return any(value in item for item in have for value in values)
     if op == "equals":
         return have in values and type(have) is type(values[0])
     if op == "in":
         return have in values
     if not isinstance(have, str):
         return False
+    if op == "icontains":
+        low = have.lower()
+        return any(item.lower() in low for item in values)
+    if op == "contains_all":
+        return all(item in have for item in values)
     if op == "startswith":
         if have.startswith(tuple(values)):
             return True
@@ -218,10 +241,12 @@ def _holds(predicate, view, rule):
 def matches(rule, view):
     if view.get("kind") != rule["kind"] or rule["state"] == "retired":
         return False
+    if rule["requires"] and view.get("args") is None:
+        return False                                            # needs the command line, which this event does not carry
+    member = lambda p: all(_holds(q, view, rule) for q in p["both"]) if "both" in p else _holds(p, view, rule)
     return (all(_holds(p, view, rule) for p in rule["all"])
-            and (not rule["any"] or any(_holds(p, view, rule) for p in rule["any"]))
-            and not any(all(_holds(q, view, rule) for q in p["both"]) if "both" in p else _holds(p, view, rule)
-                        for p in rule["none"]))
+            and (not rule["any"] or any(member(p) for p in rule["any"]))
+            and not any(member(p) for p in rule["none"]))
 
 
 def evaluate(view):
