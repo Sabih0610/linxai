@@ -268,7 +268,7 @@ class SecurityMonitorTests(unittest.TestCase):
             def _load_openat(self): return Probe("openat", lambda: None)
 
         fake = types.ModuleType("ebpf.daemon")
-        fake.eBPFDaemon, fake.DRAIN_INTERVAL_S = FakeDaemon, 0.001
+        fake.eBPFDaemon, fake.DRAIN_INTERVAL_S, fake.INODE_REFRESH_S = FakeDaemon, 0.001, 10
         fake.drain = lambda probes: [p.ring_buffer_consume() for p in probes]
         buffer = Buffer("host", "boot", capacity=64)
         with patch.dict("sys.modules", {"ebpf.daemon": fake}):
@@ -278,6 +278,72 @@ class SecurityMonitorTests(unittest.TestCase):
         self.assertEqual(drains[:3], ["execve", "connect", "openat"])                 # every ring, every round
         self.assertEqual(len(buffer.poll(0, buffer.epoch)["events"]), 3, buffer.status)   # nothing lost on the way
         self.assertEqual(buffer.status["kernel_lost"], 5)                        # ring-full drops are reported
+
+    def test_capture_loads_drains_and_flushes_the_lsm_programs(self):
+        """12 Dec 2026 VM: the sensor service reported hooks execve/connect/openat only; the lsm programs were
+        never loaded by it, so no kernel-resolved record reached the monitor."""
+        import types
+        stop = threading.Event()
+        calls = []
+
+        class Probe:
+            linxai_drop_table = "x"
+            def __init__(self, name): self.name = name
+            def ring_buffer_consume(self):
+                calls.append(self.name)
+                if calls.count("lsm") >= 3: stop.set()
+            def cleanup(self): pass
+
+        class Pairer:
+            def flush(self): calls.append("flush")
+
+        class FakeDaemon:
+            def __init__(self, path, filter_noise=True): self.hooks, self._lsm, self._pairer = {}, {}, Pairer()
+            def account_drops(self, probes): pass
+            def _load_execve(self): return Probe("execve")
+            def _load_connect(self): return Probe("connect")
+            def _load_openat(self): return Probe("openat")
+            def _load_lsm(self):
+                self._lsm = {"lsm": Probe("lsm"), "inode_attempt": Probe("inode_attempt")}
+                self.hooks = {"lsm_exec": ["bprm_check_security"], "inode_attempt": ["inode_permission"]}
+            def refresh_watched_inodes(self): calls.append("refresh")
+
+        fake = types.ModuleType("ebpf.daemon")
+        fake.eBPFDaemon, fake.DRAIN_INTERVAL_S, fake.INODE_REFRESH_S = FakeDaemon, 0.001, 10
+        fake.drain = lambda probes: [p.ring_buffer_consume() for p in probes]
+        buffer = Buffer("host", "boot", capacity=64)
+        with patch.dict("sys.modules", {"ebpf.daemon": fake}):
+            capture(buffer, stop)
+        self.assertEqual(buffer.status["hooks"], ["execve", "connect", "openat", "lsm_exec", "inode_attempt"])
+        self.assertIn("inode_attempt", calls)                          # its ring is drained every round
+        self.assertIn("flush", calls)                                   # typed records wait one drain for their kernel twin
+        self.assertIn("refresh", calls)                                 # the watched inodes are filled at once
+
+    def test_a_failing_lsm_loader_never_stops_the_capture(self):
+        import types
+        stop = threading.Event()
+
+        class Probe:
+            linxai_drop_table = "x"
+            def ring_buffer_consume(self): stop.set()
+            def cleanup(self): pass
+
+        class FakeDaemon:
+            def __init__(self, path, filter_noise=True): pass
+            def account_drops(self, probes): pass
+            def _load_execve(self): return Probe()
+            def _load_connect(self): return Probe()
+            def _load_openat(self): return Probe()
+            def _load_lsm(self): raise RuntimeError("verifier")
+
+        fake = types.ModuleType("ebpf.daemon")
+        fake.eBPFDaemon, fake.DRAIN_INTERVAL_S, fake.INODE_REFRESH_S = FakeDaemon, 0.001, 10
+        fake.drain = lambda probes: [p.ring_buffer_consume() for p in probes]
+        buffer = Buffer("host", "boot", capacity=64)
+        with patch.dict("sys.modules", {"ebpf.daemon": fake}):
+            capture(buffer, stop)
+        self.assertEqual(buffer.status["state"], "ready")
+        self.assertEqual(buffer.status["hooks"], ["execve", "connect", "openat"])
 
     def test_ring_drop_counter_is_reported_once_as_a_delta(self):
         # T-1 (11 Dec 2026): this test assigned __class__ on a SimpleNamespace (TypeError where BCC
