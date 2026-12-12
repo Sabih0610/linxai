@@ -1,0 +1,592 @@
+{
+ "note": "Hand-reviewed 13 Dec 2026 against atomic-red-team a0e3f9bc. 'waive' skips only the keyword screen for destructive/system change; sha256 pins the resolved command+cleanup so an upstream change drops the test.",
+ "tests": [
+  {
+   "guid": "2a9b677d-a230-44f4-ad86-782df1ef108c",
+   "technique": "T1033",
+   "name": "System Owner/User Discovery",
+   "reason": "users/w/who: local account discovery, read-only",
+   "sha256": "0d030198272a8d0def7f26067951330da92f60ed2cf1c7753a4dec4dc81a0d45"
+  },
+  {
+   "guid": "812c3ab8-94b0-4698-a9bf-9420af23ce24",
+   "technique": "T1036.005",
+   "name": "Execute a process from a directory masquerading as the current parent directory",
+   "reason": "copy of sh run from a directory named '...' inside the private HOME (masquerading)",
+   "sha256": "63e9c392e6dd82066a8c8dcfe703a66ef828e1ac5ef63f80cdc68cf6284b870d"
+  },
+  {
+   "guid": "bcf05343-ef1d-4052-8a27-b00c9be42b9f",
+   "technique": "T1049",
+   "name": "System Network Connections Discovery via ss or lsof (Linux/MacOS)",
+   "reason": "ss/lsof socket listing, read-only",
+   "sha256": "0224e60e162fdbf66d80b63de38d73595f0e288ef7e4125cf20353fc431b6229"
+  },
+  {
+   "guid": "7b38e5cc-47be-44f0-a425-390305c76c17",
+   "technique": "T1059.004",
+   "name": "What shell is running",
+   "reason": "print $0 and SHELL variables",
+   "sha256": "56fce477ac88a94ec35b499917fcb4e0ea8a8ed5f75a4cef3ba60b3007eca477"
+  },
+  {
+   "guid": "bf23c7dc-1004-4949-8262-4c1d1ef87702",
+   "technique": "T1059.004",
+   "name": "What shells are available",
+   "reason": "cat /etc/shells, read-only",
+   "sha256": "36fabf261b5196febc60940e906e057158b560560e878313611ab7a42c56c884"
+  },
+  {
+   "guid": "b04ed73c-7d43-4dc8-b563-a2fc595cba1a",
+   "technique": "T1059.004",
+   "name": "Command line scripts",
+   "reason": "five-iteration shell loop with sleep 1",
+   "sha256": "336f405b49352a66fcbcfa145a975805f60def7d2b5e6d844f2b33a210c5931e"
+  },
+  {
+   "guid": "3a53734a-9e26-4f4b-ad15-059e767f5f14",
+   "technique": "T1059.004",
+   "name": "Current kernel information enumeration",
+   "reason": "uname -srm",
+   "sha256": "ef86cf54b1da62d6f5b53fa88760fdf28c220984308953fc126497ac45889654"
+  },
+  {
+   "guid": "a934276e-2be5-4a36-93fd-98adbb5bd4fc",
+   "technique": "T1070.003",
+   "name": "Clear Bash history (rm)",
+   "reason": "rm of a (pre-created) history file in the private HOME",
+   "setup": ": > $HOME/.bash_history",
+   "sha256": "63cb51d427845046490cafd195ebf3af198ca96c2e9df122f94d02aa086a3c51"
+  },
+  {
+   "guid": "cbf506a5-dd78-43e5-be7e-a46b7c7a0a11",
+   "technique": "T1070.003",
+   "name": "Clear Bash history (echo)",
+   "reason": "empty echo over a history file in the private HOME",
+   "sha256": "69abfc3acfc9c42d051e1e204b0fab5064683525058d17f7dbf063810d1d45fb"
+  },
+  {
+   "guid": "b1251c35-dcd3-4ea1-86da-36d27b54f31f",
+   "technique": "T1070.003",
+   "name": "Clear Bash history (cat dev/null)",
+   "reason": "cat /dev/null over a history file in the private HOME",
+   "sha256": "785488d30954ad1c81c478818c6c7e7c8aaca45593d46469e59ac838e140c573"
+  },
+  {
+   "guid": "fcbdd43f-f4ad-42d5-98f3-0218097e2720",
+   "technique": "T1082",
+   "name": "Environment variables discovery on freebsd, macos and linux",
+   "reason": "env dump (output is not stored by the runner)",
+   "sha256": "4753f18354b7298a6173fc11e584d47886ff4c29d479fa92841f609233ee0299"
+  },
+  {
+   "guid": "034fe21c-3186-49dd-8d5d-128b35f181c7",
+   "technique": "T1082",
+   "name": "Linux List Kernel Modules",
+   "reason": "lsmod / kmod list / grep /proc/modules, read-only",
+   "sha256": "e640035c970b725fa6a4d284e4dd9f52fdf0e03c7495b0449a5eb412ad5658a8"
+  },
+  {
+   "guid": "361fe49d-0c19-46ec-a483-ccb92d38e88e",
+   "technique": "T1083",
+   "name": "Identifying Network Shares - Linux",
+   "reason": "findmnt -t nfs, read-only",
+   "sha256": "2157cc89b0fcd0fa8960edf5ad33bff6986590c30fb80b3c00235130dd15ed47"
+  },
+  {
+   "guid": "e6f36545-dc1e-47f0-9f48-7f730f54a02e",
+   "technique": "T1087.001",
+   "name": "Enumerate users and groups",
+   "reason": "groups and id, read-only",
+   "sha256": "c915f9cbc2e0061be3df64406e356c4d5683776f36c043cd858e1ec4036b7e1d"
+  },
+  {
+   "guid": "f449c933-0891-407f-821e-7916a21a1a6f",
+   "technique": "T1124",
+   "name": "System Time Discovery in FreeBSD/macOS",
+   "reason": "date, read-only",
+   "sha256": "d5a1046967b8a1c7795939f94a51e33da949bea0b7eb88f214686dedef6fd0f6"
+  },
+  {
+   "guid": "b4f6a567-a27a-41e5-b8ef-ac4b4008bb7e",
+   "technique": "T1140",
+   "name": "Base64 decoding with shell utilities",
+   "reason": "base64 encode/decode pipelines, files only in the private directory",
+   "sha256": "f8b4c139e9fdcb8ed432da953794f41215333ff41fceef5e7252b772a7fce7f9"
+  },
+  {
+   "guid": "7c86c55c-70fa-4a05-83c9-3aa19b145d1a",
+   "technique": "T1201",
+   "name": "Examine password expiration policy - All Linux",
+   "reason": "cat /etc/login.defs, read-only",
+   "sha256": "57b41974bf11e80505af2f283e2d1efe8fcb0f459d0bdb044e9313b999c8131b"
+  },
+  {
+   "guid": "23b91cd2-c99c-4002-9e41-317c63e024a2",
+   "technique": "T1518.001",
+   "name": "Security Software Discovery - ps (Linux)",
+   "reason": "ps aux piped to egrep for security agents, read-only",
+   "sha256": "1b854e76d6eee73339ef1ab0a2dcb57809594163b670295fb176d6a59784f598"
+  },
+  {
+   "guid": "9d9c22c9-fa97-4008-a204-478cf68c40af",
+   "technique": "T1552.001",
+   "name": "Find OCI credentials",
+   "reason": "find of a non-existent //.oci/sessions path, read-only",
+   "sha256": "78471d6d9c6a08892fbb153c318ce05ef372dbdbd12d448e5072ec3d19b3b1b4"
+  },
+  {
+   "guid": "ce64e135-f186-4c4a-85da-75f6ef71e46f",
+   "technique": "T1552.003",
+   "name": "Search Through SQL History",
+   "reason": "grep of a planted mysql history in the private HOME (loot file in private dir)",
+   "setup": "echo 'select password from t;' > $HOME/.mysql_history",
+   "sha256": "8ed786dc08ee94ea66000568bb7f7d2611efc11e84f33ef7785df7a00d2110db"
+  },
+  {
+   "guid": "13084353-4ffc-4655-a790-07fddd2ae720",
+   "technique": "T1555.005",
+   "name": "KeePass Database Discovery on Linux",
+   "reason": "creates and finds a dummy .kdbx inside the private directory",
+   "sha256": "e062e387fce353934c897ea5856222eb17443c0e3cf4dbb86b032aa5d1752b9c"
+  },
+  {
+   "guid": "837d609b-845e-4519-90ce-edc3b4b0e138",
+   "technique": "T1614.001",
+   "name": "Discover System Language with locale",
+   "reason": "locale, read-only",
+   "sha256": "0f62f05034f93cb9c8a54bfc6c436937b34750cf9e2051986a179537f076ebe4"
+  },
+  {
+   "guid": "07ce871a-b3c3-44a3-97fa-a20118fdc7c9",
+   "technique": "T1614.001",
+   "name": "Discover System Language with localectl",
+   "reason": "localectl status, read-only (no polkit prompt for status)",
+   "sha256": "6594a88ffc6f5705e7410968f9f4da7c26641b34481c8c964043ffaf959db85b"
+  },
+  {
+   "guid": "d57dfc9e-ed9a-418e-88f8-b59c85f8cfd1",
+   "technique": "T1652",
+   "name": "Device Driver Discovery (Linux)",
+   "reason": "lsmod, read-only",
+   "sha256": "02a64f8891f4191f084fd1d0480441ec319a3ea3fdc14eccc4bba675c8befbd5"
+  },
+  {
+   "guid": "4eafdb45-0f79-4d66-aa86-a3e2c08791f5",
+   "technique": "T1690",
+   "name": "Disable history collection",
+   "reason": "export HISTCONTROL in the test's own shell, whoami",
+   "sha256": "e036867ce18bf470406b13f5caf2c7ea9ca064c1e813d0654d861643f138de17"
+  },
+  {
+   "guid": "10ab786a-028e-4465-96f6-9e83ca6c5f24",
+   "technique": "T1690",
+   "name": "Setting the HISTCONTROL environment variable",
+   "reason": "HISTCONTROL/history -c in the test's own shell",
+   "sha256": "7812f903360ccc4acc24c85b518aee9cb5078776d9796ce3825e5c3b536f9d04"
+  },
+  {
+   "guid": "5cafd6c1-2f43-46eb-ac47-a5301ba0a618",
+   "technique": "T1690",
+   "name": "Setting the HISTFILESIZE environment variable",
+   "reason": "HISTFILESIZE=0 in the test's own shell, whoami/groups",
+   "sha256": "6ff7c6aa81c85c01422462816896e7e3de655717c1d9bfb0c4ae3ba56c2d1833"
+  },
+  {
+   "guid": "386d3850-2ce7-4508-b56b-c0558922c814",
+   "technique": "T1690",
+   "name": "Setting the HISTSIZE environment variable",
+   "reason": "HISTSIZE=0 in the test's own shell, whoami/groups",
+   "sha256": "89f0418231d1aef1f066b7b2d5d2d1d7dec0f4cbbd692aa073420f4921631961"
+  },
+  {
+   "guid": "b3dacb6c-a9e3-44ec-bf87-38db60c5cad1",
+   "technique": "T1690",
+   "name": "Setting the HISTFILE environment variable",
+   "reason": "HISTFILE=/dev/null in the test's own shell, whoami/groups",
+   "sha256": "9d8c0874f0d3e6d03aa793ad1378f1b46ffd1cba457fa123711e243439bd7506"
+  },
+  {
+   "guid": "60e860b6-8ae6-49db-ad07-5e73edd88f5d",
+   "technique": "T1003.008",
+   "name": "Access /etc/passwd (Local)",
+   "reason": "cat /etc/passwd copied into the private directory (reading it is in scope)",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "40419c502a8fc807c496a29fec898cd456517236515e5dedd84d4af352efa6d1"
+  },
+  {
+   "guid": "f4b26bce-4c2c-46c0-bcc5-fce062d38bef",
+   "technique": "T1007",
+   "name": "System Service Discovery - systemctl/service",
+   "reason": "systemctl --type=service: read-only listing",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "961ac8d9729f3387ef28ede1a84ec41881cc82ca1458d7bb4ab3f9b87abb43d8"
+  },
+  {
+   "guid": "8f2a5d2b-4018-46d4-8f3f-0fea53754690",
+   "technique": "T1007",
+   "name": "System Service Discovery - Linux init scripts",
+   "reason": "ls of /etc/init.d and /etc/rc*.d, read-only",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "c744dcbeee937d08cf98cb739bceaa3c40d800cc23670f55840778d1d7b47d33"
+  },
+  {
+   "guid": "a315bfff-7a98-403b-b442-2ea1b255e556",
+   "technique": "T1036.003",
+   "name": "Masquerading as FreeBSD or Linux crond process.",
+   "reason": "copy of sh named crond in the private directory, runs 'sleep 5' through it",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "898cf2b23c1d6830ea73f1fc4ff6cfe26ecc93b7b1f6ea0be84e57ca1134ac46"
+  },
+  {
+   "guid": "b95ce2eb-a093-4cd8-938d-5258cef656ea",
+   "technique": "T1036.006",
+   "name": "Space After Filename",
+   "reason": "file name with trailing space, built and run inside the private directory (ed/perl copy)",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "10bcf904dc28d37f0263106ef628b5cb3271b7653909f6543eeef15a9e02c8fc"
+  },
+  {
+   "guid": "26cde240-0112-4806-8c97-bdde43dab298",
+   "technique": "T1036.007",
+   "name": "Linux File Extension Masquerading",
+   "reason": "double-extension script created and run in the private directory",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "e354902ef7493d7f29f1f988329ba0f81236c47409ea51052035d64ce0ab435b"
+  },
+  {
+   "guid": "1214f818-673b-4494-9fbd-99af0e185866",
+   "technique": "T1036.008",
+   "name": "Linux File Type Masquerading via Extension Change",
+   "reason": "script with .png extension run by sh in the private directory",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "de859c56ee8e4bcdb8e250521db3e310929261606027788c2446f5b29e2a1a8d"
+  },
+  {
+   "guid": "4ff64f0b-aaf2-4866-b39d-38d9791407cc",
+   "technique": "T1057",
+   "name": "Process Discovery - ps",
+   "reason": "ps / ps aux output appended to a file in the private directory",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "3f7a0d8f8956329d53c1d44ae3dddb6c02a0bc00385593e9cb11eb21af7df0cb"
+  },
+  {
+   "guid": "8cd1947b-4a54-41fb-b5ea-07d0ace04f81",
+   "technique": "T1059.004",
+   "name": "New script file in the tmp directory",
+   "reason": "mktemp script (TMPDIR is the private directory) executed with bash",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "d27c3cfc9507c1a9b09ad246743df605e14115e1c93434c2e99385d5197902de"
+  },
+  {
+   "guid": "5bec4cc8-f41e-437b-b417-33ff60acf9af",
+   "technique": "T1059.004",
+   "name": "Obfuscated command line scripts",
+   "reason": "base64-obfuscated 'id' decoded and piped to bash",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "242ddd330f69c5b2bfe9c9efcc69426fe8adfa9e40390472f597eebc6d98d5ad"
+  },
+  {
+   "guid": "bdaebd56-368b-4970-a523-f905ff4a8a51",
+   "technique": "T1059.004",
+   "name": "Environment variable scripts",
+   "reason": "command in an environment variable piped to sh",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "21fd1a2ee1375ff7da16929e8229507a2a0ac1880d6bd027c67ab5e2db429e06"
+  },
+  {
+   "guid": "ee72b37d-b8f5-46a5-a9e7-0ff50035ffd5",
+   "technique": "T1059.004",
+   "name": "Shell Creation using awk command",
+   "reason": "awk system() starting an empty sh (stdin is /dev/null, it exits at once)",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "b756aec06de483a87bd2d20c230271580079455bad025a65f8312de466ce33f0"
+  },
+  {
+   "guid": "952931a4-af0b-4335-bbbe-73c8c5b327ae",
+   "technique": "T1069.001",
+   "name": "Permission Groups Discovery (Local)",
+   "reason": "group discovery: groups, id, getent group, cat /etc/group",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "a11a328671a8190007b31450a18d5ae8cb15a3c3be5fadc5d7de0be83f2c3927"
+  },
+  {
+   "guid": "23d348f3-cc5c-4ba9-bd0a-ae09069f0914",
+   "technique": "T1070.003",
+   "name": "Clear Bash history (ln dev/null)",
+   "reason": "symlink of a history file to /dev/null inside the private HOME",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "282484ceb319309a03c067b6f404362a67fed282f0c9b18e9c3aa0db33313478"
+  },
+  {
+   "guid": "47966a1d-df4f-4078-af65-db6d9aa20739",
+   "technique": "T1070.003",
+   "name": "Clear Bash history (truncate)",
+   "reason": "truncate of a (pre-created) history file in the private HOME",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "setup": "echo 'ls' > $HOME/.bash_history",
+   "sha256": "07d1d74f99d953d25cd68c76a7c34b065996d9b91e5cc71afb3f82a9dd66bab0"
+  },
+  {
+   "guid": "7e6721df-5f08-4370-9255-f06d8a77af4c",
+   "technique": "T1070.003",
+   "name": "Clear history of a bunch of shells",
+   "reason": "unset HISTFILE, HISTFILESIZE=0, history -c in the test's own shell",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "3d98596767077606ca164d297caa23dd8a7e8f24e3033a3f13d89bc6c792ed8f"
+  },
+  {
+   "guid": "784e4011-bd1a-4ecd-a63a-8feb278512e6",
+   "technique": "T1070.003",
+   "name": "Clear and Disable Bash History Logging",
+   "reason": "set +o history appended to the PRIVATE HOME's .bashrc, sourced, removed by the cleanup",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "79b2ab0c0765d6ba0df511a5310a483952d74625f1cb660065f2b9303f13fcfb"
+  },
+  {
+   "guid": "53b03a54-4529-4992-852d-a00b4b7215a6",
+   "technique": "T1070.003",
+   "name": "Use Space Before Command to Avoid Logging to History",
+   "reason": "hostname, whoami",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "f8268e57acb2e2bae25ce1e777bb19da236ddbde992098aeddf42775b75c0fb7"
+  },
+  {
+   "guid": "631ea661-d661-44b0-abdb-7a7f3fc08e50",
+   "technique": "T1070.006",
+   "name": "Modify file timestamps using reference file",
+   "reason": "touch with a reference time of /bin/sh on a file in the private directory",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "7ce4cc02a1b1d979bd7f43b3dc38f230ecbc8958d0956f8fe11c73351b7a8650"
+  },
+  {
+   "guid": "cccb070c-df86-4216-a5bc-9fb60c74e27c",
+   "technique": "T1082",
+   "name": "List OS Information",
+   "reason": "OS information files read and collected in the private directory",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "804bdfa20ee6ae68d35f7a47a7ae9e574b0aa5dbce53b051ee9c3b3b6e057a9a"
+  },
+  {
+   "guid": "486e88ea-4f56-470f-9b57-3f4d73f39133",
+   "technique": "T1082",
+   "name": "Hostname Discovery",
+   "reason": "hostname",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "aaffc5a3d670a885c4d09083bfa76ad844705d71a9bd8b9af86ded7b652cf4b3"
+  },
+  {
+   "guid": "ffc8b249-372a-4b74-adcd-e4c0430842de",
+   "technique": "T1083",
+   "name": "Nix File and Directory Discovery",
+   "reason": "file/ls/find/locate run in the (nearly empty) private directory",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "5e88d018419ef5ee04541488fcfa3e225a271e77033270c30f6308cfd726ae41"
+  },
+  {
+   "guid": "13c5e1ae-605b-46c4-a79f-db28c77ff24e",
+   "technique": "T1083",
+   "name": "Nix File and Directory Discovery 2",
+   "reason": "find over the private HOME only",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "c7112b807a48a3e1915eca625b886470a0c738b668c37eaba6ec231db55daf64"
+  },
+  {
+   "guid": "f8aab3dd-5990-4bf8-b8ab-2226c951696f",
+   "technique": "T1087.001",
+   "name": "Enumerate all accounts (Local)",
+   "reason": "cat /etc/passwd via a file in the private directory",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "7507d1dd4e83c710f73d35dbf3f1ec649b836f634fab67c309d59fb5161aa3f0"
+  },
+  {
+   "guid": "c955a599-3653-4fe5-b631-f11c00eb0397",
+   "technique": "T1087.001",
+   "name": "View accounts with UID 0",
+   "reason": "grep UID-0 accounts in /etc/passwd into the private directory",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "c30754c273d3877b6d60d2bfdfa1f7aa4fe9ea9a869e6d3bd60908bd305bd1a8"
+  },
+  {
+   "guid": "342cc723-127c-4d3a-8292-9c0c6b4ecadc",
+   "technique": "T1098.004",
+   "name": "Modify SSH Authorized Keys",
+   "reason": "rewrites a planted authorized_keys inside the private HOME with its own content",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "setup": "mkdir -p $HOME/.ssh && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItestonlynotakey lab@test' > $HOME/.ssh/authorized_keys",
+   "sha256": "6d97312a94ab615fd414d6e1d3bfd345199f76bc90208cb530d4bafc140f8cbd"
+  },
+  {
+   "guid": "085fe567-ac84-47c7-ac4c-2688ce28265b",
+   "technique": "T1201",
+   "name": "Examine password complexity policy - Ubuntu",
+   "reason": "cat /etc/pam.d/common-password, read-only (PAM is not touched)",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "d0976a0c783de122e3231cebe9180ce0e6446f0d06a6849384e95cc23174423b"
+  },
+  {
+   "guid": "94500ae1-7e31-47e3-886b-c328da46872f",
+   "technique": "T1546.004",
+   "name": "Add command to .bash_profile",
+   "reason": "line appended to the PRIVATE HOME's .bash_profile",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "4a87b1ec0c0e282ab4d84953c091cdeb7ea5c48828e293b75e27df88373f6382"
+  },
+  {
+   "guid": "0a898315-4cfa-4007-bafe-33a4646d115f",
+   "technique": "T1546.004",
+   "name": "Add command to .bashrc",
+   "reason": "line appended to the PRIVATE HOME's .bashrc",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "c6030d6c2a199404cab626927dc79dad8109cee89fdabdbf45d1e6f2e2e14650"
+  },
+  {
+   "guid": "41502021-591a-4649-8b6e-83c9192aff53",
+   "technique": "T1546.004",
+   "name": "Add command to .shrc",
+   "reason": "line appended to the PRIVATE HOME's .shrc",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "e73c13360e17f81fd3f518634af101fe5a6fd419cda820cca915e0d82678cf77"
+  },
+  {
+   "guid": "bbdb06bc-bab6-4f5b-8232-ba3fbed51d77",
+   "technique": "T1546.004",
+   "name": "Append commands user shell profile",
+   "reason": "line appended to the PRIVATE HOME's .profile",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "657dbd45c48490e48eae3248c7f33305af87b886638c5d2a6bfbdf2e3a57e4de"
+  },
+  {
+   "guid": "14bd90b1-c3f3-4115-9861-cf0519a59654",
+   "technique": "T1546.005",
+   "name": "Trap DEBUG - Log All Shell Commands",
+   "reason": "trap DEBUG logging into the private directory",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "eb8a663d8771a26fc96308aa664aab300f775e6876c44aa3f611e90fa8e45388"
+  },
+  {
+   "guid": "8e36da01-cd29-45fd-be72-8a0fcaad4481",
+   "technique": "T1548.001",
+   "name": "Do reconnaissance for files that have the setuid bit set",
+   "reason": "find /usr/bin -perm -4000, read-only",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "5673e9647bfcf96484aa66b3f7e87dc4675f69def03ac59285a4181a564d2de2"
+  },
+  {
+   "guid": "3fb46e17-f337-4c14-9f9a-a471946533e2",
+   "technique": "T1548.001",
+   "name": "Do reconnaissance for files that have the setgid bit set",
+   "reason": "find /usr/bin -perm -2000, read-only",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "75cee67e4aa3d57f3ef3052b7f7b1814275c16837d92a1857ae429356d4a26d0"
+  },
+  {
+   "guid": "cde3c2af-3485-49eb-9c1f-0ed60e9cc0af",
+   "technique": "T1560.001",
+   "name": "Data Compressed - nix - gzip Single File",
+   "reason": "gzip of a dummy file in the private HOME",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "6fcd64ade6a5a032ae6f788a136e587e2d148a088a876d6dea123a675ca66107"
+  },
+  {
+   "guid": "61a782e5-9a19-40b5-8ba4-69a4b9f3d7be",
+   "technique": "T1564.001",
+   "name": "Create a hidden file in a hidden directory",
+   "reason": "hidden directory and file inside the private directory (/var/tmp redirected there)",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "8f2462d9d0846c9e2d12c23a3da26365eb4ce4533dfa3065e3f900f828b16ad9"
+  },
+  {
+   "guid": "13c0fef5-9be9-4d7f-9c6b-901624e53770",
+   "technique": "T1652",
+   "name": "Enumerate Kernel Driver Files (Linux)",
+   "reason": "find over /lib/modules/<release>/kernel/drivers, read-only",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "5e6dc0337ffd793904ba21f2c27b75050cb31ae14ac00efb2df6bbbb663fe94f"
+  },
+  {
+   "guid": "f12acddb-7502-4ce6-a146-5b62c59592f1",
+   "technique": "T1690",
+   "name": "Setting the HISTIGNORE environment variable",
+   "reason": "HISTIGNORE in the test's own shell, ls",
+   "waive": [
+    "destructive_or_system_change"
+   ],
+   "sha256": "8fce1d7e827b92edf79e23fadc4d46a27d7c77c1fb6b893c6b9daeba76e910ff"
+  }
+ ]
+}

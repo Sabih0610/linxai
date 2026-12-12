@@ -1,0 +1,49 @@
+ls: cannot access '/tmp/linxai-atomic.*': No such file or directory
+Sat Dec 12 11:39:52 PM UTC 2026
+{
+ "health": {
+  "sensor": {
+   "NRestarts": "0",
+   "ActiveState": "active",
+   "ActiveEnterTimestamp": "Sat 2026-12-12 23:08:39 UTC"
+  },
+  "policy": {
+   "NRestarts": "0",
+   "ActiveState": "active",
+   "ActiveEnterTimestamp": "Sat 2026-12-12 23:08:39 UTC"
+  },
+  "broker": {
+   "NRestarts": "0",
+   "ActiveState": "active",
+   "ActiveEnterTimestamp": "Sat 2026-12-12 23:08:39 UTC"
+  },
+  "monitor_unit": {
+   "NRestarts": "0",
+   "ActiveState": "active",
+   "ActiveEnterTimestamp": "Sat 2026-12-12 23:23:03 UTC"
+  },
+  "agent_unit": {
+   "NRestarts": "0",
+   "ActiveState": "active",
+   "ActiveEnterTimestamp": "Sat 2026-12-12 23:23:03 UTC"
+  }
+ },
+ "monitor": {
+  "state": "ready",
+  "age_s": 0.1,
+  "events": 1487684,
+  "incidents": 721,
+  "invalid": 0,
+  "gaps": 32500,
+  "suppressed": null,
+  "loss": {
+   "total": 49052,
+   "kernel_lost": null,
+   "queue_dropped": null,
+   "buffer_evicted": null
+  },
+  "health": "ready"
+ }
+}
+active
+active
