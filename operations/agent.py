@@ -257,6 +257,22 @@ class Agent:
                                                                "transaction_id": str(uuid4())}}
         return self.jobs.preview(typed, text=text, plan=plan)
 
+    def remote_approval(self):
+        """True when polkit would ask for authentication for this agent's administrator requests
+        (the owner installed the remote-approval rule, or the agent runs in an active local session).
+        A passive probe, cached for 10 s; the Windows console offers "Approve on the server" only then."""
+        now = time.monotonic()
+        cached = getattr(self, "_remote_approval", None)
+        if cached is None or now - cached[0] > 10:
+            try:
+                from .remote_approval import challenge_possible
+                start = int(Path("/proc/self/stat").read_text().rpartition(")")[2].split()[19])
+                cached = (now, challenge_possible(os.getpid(), start, self.uid))
+            except Exception:
+                cached = (now, False)
+            self._remote_approval = cached
+        return cached[1]
+
     def audit_event(self, phase, status, **details):
         """Lifecycle and voice records (SRS FR-10). Best effort: operations still refuse to run
         when their own audit write fails, but a full disk must not stop the agent from starting."""
@@ -450,7 +466,7 @@ class Agent:
         from security.face import FaceClient
         try:face=FaceClient().call("status")
         except Exception:face={"state":"unavailable; trusted OS password required"}
-        return {"face":face,"uid": self.uid, "worker_degraded": self.jobs.degraded, "response": self.response_worker.health, "workspace": self.registry.permitted_workspace, "queue": self.jobs.queue.qsize(),
+        return {"face":face,"uid": self.uid, "remote_approval": self.remote_approval(), "worker_degraded": self.jobs.degraded, "response": self.response_worker.health, "workspace": self.registry.permitted_workspace, "queue": self.jobs.queue.qsize(),
                 "assets": {name:{"platform":asset["platform"]} for name,asset in json.loads(self.registry.assets_json).items()},
                 "broker": "OS authorization required for administrative requests", "model": "local; contacted only on a planning request"}
 

@@ -761,3 +761,12 @@ Details, decisions and the honest not-verified list: `docs/WINDOWS_CONSOLE.md`.
 `docs/evidence/fix-2026-12-12/PLANNER2.md`. Checked: `scripts/test.py offline` (959 run, 0 failures, the 3 expected
 `SoakSummaryTests` errors), `scripts/eval_intents.py --offline` (held-out set: 57.1 % exact, 100 % precision when answered,
 0 false actions). Not measured: model-only and combined accuracy, the desktop buttons, the agent socket round trip.
+## Windows console remote approval (12 December 2026)
+
+- `python -B scripts/test.py offline` (Windows interpreter): 948 run, 3 errors, 42 skipped. The 3 errors are the known
+  `test_fix_devices.SoakSummaryTests` cases (git-ignored `*.jsonl` inputs absent from a worktree). 44 of the run are the new
+  `test_windows_approval.py` (rule text, installer option/uninstall, helper refusals, command shape, console wiring, wording);
+  its Qt cases and `test_windows_console.ConsoleWindowTests` pass under `scripts/test.py desktop` (28 run, 1 skipped).
+- The rule was also executed under `node` against every user and LINxAI/other action: `auth_admin` only for the owner and the four action ids.
+- Not run: a real polkit decision for an SSH session, a real `pkttyagent` (the POSIX-only `TextAgent` case skips on Windows), a real
+  `cmd.exe` console window, the installer on a real system. Procedure and threat notes: `docs/WINDOWS_CONSOLE.md` section 9.

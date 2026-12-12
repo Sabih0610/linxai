@@ -15,10 +15,22 @@ from ui import remote, servers as store
 
 class Chrome:
     """What ui.desktop asks of a remote client: a label, the link state, Reconnect and the Servers screen."""
-    admin_note = remote.ADMIN_NOTE
-
     def __init__(self, console):
         self.console = console
+
+    @property
+    def admin_note(self):
+        return remote.APPROVE_NOTE if self.can_approve() else remote.ADMIN_NOTE
+
+    def can_approve(self):
+        """True when the server last reported that polkit would ask for authentication (remote approval
+        enabled), the link is up and the saved server says where the approval program is."""
+        client = self.console.client
+        return bool(self.console.remote_approval and client is not None and client.state == remote.CONNECTED
+                    and client.server.get("source_dir"))
+
+    def approve(self, job, digest):
+        return self.console.approve(job, digest)
 
     def label(self):
         client = self.console.client
@@ -43,12 +55,14 @@ class Console:
     """The active server and its connection. `client` below is what the window is given: calls go to the
     active RemoteAgentClient, and switching servers swaps it without rebuilding the window."""
 
-    def __init__(self, known_hosts=None, servers_file=None, state_file=None, ssh=None, launcher=None):
+    def __init__(self, known_hosts=None, servers_file=None, state_file=None, ssh=None, launcher=None, terminal=None):
         self.known_hosts = known_hosts or store.known_hosts_path()
         self.servers_file = servers_file or store.servers_path()
         self.state_file = state_file or (store.data_dir() / "state.json")
         self.ssh, self.launcher = ssh, launcher
         self.client = None
+        self.remote_approval = False               # what the server's last status said; never more than a hint
+        self.terminal = terminal or remote.open_terminal
         self.chrome = Chrome(self)
         self.confirm_host_key = None               # set by the GUI: (server, keys) -> bool
         self.window = None
@@ -59,7 +73,24 @@ class Console:
         client = self.client
         if client is None:
             raise ConnectionError("No server is chosen. Press Servers… and add one.")
-        return client.call(method, **fields)
+        result = client.call(method, **fields)
+        if method == "status" and isinstance(result, dict):
+            self.remote_approval = result.get("remote_approval") is True
+        return result
+
+    def approve(self, job, digest):
+        """Open the approval terminal for one previewed job. The terminal is the person's: this program starts
+        it and does not read, write or automate it, and the window has no password field. Raises ValueError with
+        a sentence when it cannot be opened."""
+        client = self.client
+        if client is None or client.state != remote.CONNECTED:
+            raise ValueError("Not connected to the server.")
+        if not self.remote_approval:
+            raise ValueError("This server has not enabled approval from here.")
+        ssh = self.ssh or remote.find_tool("ssh")
+        if not ssh:
+            raise ValueError("The Windows OpenSSH client (ssh.exe) was not found.")
+        self.terminal(remote.approval_command(client.server, job, digest, ssh=ssh, known_hosts=self.known_hosts))
 
     def readiness(self):
         client = self.client
@@ -91,6 +122,7 @@ class Console:
     def activate(self, server):
         """Make `server` the active one and connect. Returns the final connection state."""
         old = self.client
+        self.remote_approval = False
         self.client = remote.RemoteAgentClient(server, ssh=self.ssh, known_hosts=self.known_hosts, launcher=self.launcher)
         if old is not None:
             old.close()

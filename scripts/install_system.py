@@ -13,7 +13,7 @@ Build the trusted archive from a reviewed checkout as the owner, then install it
     python3 -I scripts/package_trusted.py linxai-trusted.tar
     sudo /usr/bin/python3 -I scripts/install_system.py install --trusted linxai-trusted.tar \\
         --block-target 127.0.0.1:4444 [--components broker,sensor,policy[,face]] \\
-        [--service myapp.service ...] [--enable]
+        [--service myapp.service ...] [--enable] [--allow-remote-approval]
     sudo /usr/bin/python3 -I scripts/install_system.py status
     sudo /usr/bin/python3 -I scripts/install_system.py uninstall [--purge] [--keep-config]
 
@@ -25,6 +25,11 @@ them at boot only with --enable. A first install that fails part-way is removed 
 upgrade is left recorded as incomplete (rerun install, or uninstall). It never installs OS
 packages, never touches PAM, and never turns on automatic response or face as the primary
 method. Missing prerequisites stop the install with the package to add.
+
+--allow-remote-approval additionally installs ONE polkit rule (docs/WINDOWS_CONSOLE.md section 9) that
+makes polkit ask the owner for an administrator password for LINxAI's own broker actions even from an
+SSH session. It never allows without authentication. It is off by default, is removed by uninstall, and
+an install without the option removes it again.
 """
 import argparse
 import hashlib
@@ -48,6 +53,12 @@ UNIT = {name: f"linxai-{name}.service" for name in COMPONENTS}
 TRUSTED = "usr/lib/linxai-trusted"
 MANIFEST = "usr/share/doc/linxai/broker-manifest.json"
 POLKIT = "usr/share/polkit-1/actions/org.linxai.service.policy"
+# Optional remote-approval rule (docs/WINDOWS_CONSOLE.md section 9). The text must equal
+# operations.remote_approval.rule_text (this script runs as `python3 -I` and cannot import it).
+RULE = "etc/polkit-1/rules.d/49-linxai-remote-approval.rules"
+RULE_ACTIONS = ("org.linxai.service.manage", "org.linxai.response.manage",
+                "org.linxai.process.manage", "org.linxai.firewall.read")
+OWNER_NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}\Z")
 STATE = "var/lib/linxai-install"
 RECORD = STATE + "/installed.json"
 LOG = STATE + "/install.jsonl"
@@ -71,6 +82,33 @@ INFRASTRUCTURE_UNITS = frozenset({"polkit.service", "dbus.service"})
 
 class InstallError(Exception):
     pass
+
+
+def rule_text(owner):
+    if not isinstance(owner, str) or not OWNER_NAME.match(owner):
+        raise InstallError("the owner account name is not a plain Linux user name; the remote-approval rule needs one")
+    tests = " ||\n         ".join(f'action.id == "{name}"' for name in RULE_ACTIONS)
+    return (
+        "// LINxAI optional remote-approval rule. Installed only by: install_system.py install --allow-remote-approval\n"
+        "// Removed by: install_system.py uninstall (or an install without that option).\n"
+        "// For the account below and only for LINxAI's own broker actions: always ask for an administrator\n"
+        "// password, even when the request comes from a remote (SSH) session. It never allows without\n"
+        "// authentication and never remembers an approval. Everything else is left to polkit's own policy.\n"
+        "polkit.addRule(function(action, subject) {\n"
+        f'    if (subject.user == "{owner}" &&\n'
+        f"        ({tests})) {{\n"
+        "        return polkit.Result.AUTH_ADMIN;\n"
+        "    }\n"
+        "    return polkit.Result.NOT_HANDLED;\n"
+        "});\n")
+
+
+def owner_name(uid):
+    import pwd
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        raise InstallError(f"no account has uid {uid}") from None
 
 
 def resolve(components):
@@ -186,8 +224,8 @@ def _read(path):
 class Installer:
     """All paths are under `root` ("/" for real use; a temporary folder in tests)."""
 
-    def __init__(self, root="/", *, run=run_command, chown=True, clock=time.time):
-        self.root, self.run, self.chown, self.clock = Path(root), run, chown, clock
+    def __init__(self, root="/", *, run=run_command, chown=True, clock=time.time, user_name=owner_name):
+        self.root, self.run, self.chown, self.clock, self.user_name = Path(root), run, chown, clock, user_name
 
     def path(self, relative):
         return self.root / relative
@@ -227,7 +265,7 @@ class Installer:
     def _systemctl(self, *args, check=True):
         return self.run(["/usr/bin/systemctl", *args], check=check)
 
-    def install(self, files, components, *, owner_uid, block_targets=(), services=(), enable=False):
+    def install(self, files, components, *, owner_uid, block_targets=(), services=(), enable=False, remote_approval=False):
         previous = self.record()
         if previous and previous["owner_uid"] != owner_uid:
             raise InstallError(f"installed for uid {previous['owner_uid']}; uninstall first to change the owner")
@@ -252,6 +290,14 @@ class Installer:
         for name in components:
             if f"usr/lib/systemd/system/{UNIT[name]}" not in files:
                 raise InstallError(f"archive has no unit for {name}")
+        rule = None
+        if remote_approval:
+            if "broker" not in components:
+                raise InstallError("--allow-remote-approval needs the broker component")
+            if not self.path(RULE).parent.is_dir():
+                raise InstallError("/etc/polkit-1/rules.d does not exist (polkit 0.106 or newer is needed); "
+                                   "the remote-approval rule was not installed")
+            rule = rule_text(self.user_name(owner_uid))
         units = [UNIT[name] for name in components]
         created, kept = list((previous or {}).get("created_config", [])), []
         for name in components:
@@ -263,17 +309,18 @@ class Installer:
                 kept.append("/" + relative)
             else:
                 created.append(relative)
-        installed = sorted(set((previous or {}).get("files", []))
-                           | {TRUSTED, POLKIT, *(f"etc/systemd/system/{unit}" for unit in units)})
+        installed = set((previous or {}).get("files", [])) | {TRUSTED, POLKIT, *(f"etc/systemd/system/{unit}" for unit in units)}
+        # Off by default and re-decided at every install: an install without the option removes the rule.
+        installed = sorted(installed | {RULE} if rule else installed - {RULE})
         record = {"schema": 1, "state": "incomplete", "installed": self.clock(), "owner_uid": owner_uid,
                   "components": components, "units": units, "enabled": False,
                   "enabled_units": [unit for unit in self._enabled_before(previous) if unit in units],
-                  "files": installed, "created_config": sorted(set(created)),
+                  "files": installed, "remote_approval": bool(rule), "created_config": sorted(set(created)),
                   "manifest_sha256": hashlib.sha256(files[MANIFEST]).hexdigest()}
         # Recorded before the first change: whatever happens next, uninstall knows what to remove.
         self._save(record)
         try:
-            self._apply(files, trusted, components, units, owner_uid, block_targets, services, enable, created)
+            self._apply(files, trusted, components, units, owner_uid, block_targets, services, enable, created, rule)
             # What systemd reports, not what this command line asked for: an upgrade without
             # --enable leaves units enabled, and a unit added without it is not.
             record["enabled_units"] = [unit for unit in units
@@ -304,7 +351,7 @@ class Installer:
             return []
         return previous.get("enabled_units", previous["units"] if previous.get("enabled") else [])
 
-    def _apply(self, files, trusted, components, units, owner_uid, block_targets, services, enable, created):
+    def _apply(self, files, trusted, components, units, owner_uid, block_targets, services, enable, created, rule=None):
         for unit in reversed(units):                       # stop before replacing code
             self._systemctl("stop", unit, check=False)
         # Trusted code: build beside the live copy, then swap, so a failure never leaves half a tree.
@@ -324,6 +371,10 @@ class Installer:
         os.replace(staging, live)
         shutil.rmtree(old, ignore_errors=True)
         self._write(POLKIT, files[POLKIT])
+        if rule:
+            self._write(RULE, rule.encode())
+        else:
+            self.path(RULE).unlink(missing_ok=True)
         for name in components:
             self._write(f"etc/systemd/system/{UNIT[name]}", files[f"usr/lib/systemd/system/{UNIT[name]}"])
         configs = {"broker": {"owner_uid": owner_uid, "services": list(services)},
@@ -409,6 +460,7 @@ class Installer:
             units[unit] = {"active": active, "enabled": enabled}
         state = record.get("state", "installed")           # records written before 11 Dec 2026 have no state
         status = {"installed": state == "installed", "components": record["components"], "owner_uid": record["owner_uid"],
+                  "remote_approval_rule": bool(record.get("remote_approval")),
                   "enabled_at_install": record["enabled"], "units": units, "manifest_sha256": record["manifest_sha256"]}
         if "enabled_units" in record:
             status["enabled_units"] = record["enabled_units"]
@@ -437,6 +489,10 @@ def main(argv=None):
     install.add_argument("--service", action="append", default=[],
                          help="unit the broker may start/stop/restart (1 to 32; needed when broker.json is first written)")
     install.add_argument("--enable", action="store_true", help="also start the units at boot")
+    install.add_argument("--allow-remote-approval", action="store_true",
+                         help="also install ONE polkit rule so the owner can approve LINxAI administrator actions from an SSH "
+                              "session (the Windows console); the password is still required every time. Off by default; "
+                              "removed by uninstall and by any install without this option")
     remove = commands.add_parser("uninstall", help="remove exactly what install recorded")
     remove.add_argument("--purge", action="store_true", help="also delete component state in /var/lib and the install log")
     remove.add_argument("--keep-config", action="store_true", help="keep /etc/linxai files the installer created")
@@ -467,9 +523,12 @@ def main(argv=None):
         files = read_archive(args.trusted)
         record = installer.install(files, components, owner_uid=owner_from_environment(args.owner_uid),
                                    block_targets=[parse_target(t) for t in args.block_target],
-                                   services=[parse_service(s) for s in args.service], enable=args.enable)
+                                   services=[parse_service(s) for s in args.service], enable=args.enable,
+                                   remote_approval=args.allow_remote_approval)
         for path in record["kept_config"]:
             print(f"kept existing {path}; edit it yourself to change owner settings")
+        print("remote approval rule: " + ("installed (the password is still required every time)" if record["remote_approval"]
+                                          else "not installed"))
         off = [unit for unit in record["units"] if unit not in record["enabled_units"]]
         print(f"installed {', '.join(record['components'])} for uid {record['owner_uid']}; "
               + ("enabled at boot" if not off else f"not enabled at boot: {', '.join(off)} (rerun with --enable)"))

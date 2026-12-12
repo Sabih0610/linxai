@@ -270,6 +270,47 @@ def ssh_command(server, ssh="ssh", known_hosts=None):
     return [ssh, *ssh_options(server, known_hosts), "--", f"{server['user']}@{server['host']}", remote]
 
 
+APPROVE_NOTE = ("Yes. Press Approve on the server…: a terminal window opens, signed in to the server by your key, and the "
+                "server's own prompt asks for your administrator password there. LINxAI on this PC never sees it.")
+JOB_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
+DIGEST = re.compile(r"[0-9a-f]{64}\Z")
+_CMD_QUOTED = set('"%\r\n')
+_CMD_META = _CMD_QUOTED | set("&|<>^!`")
+
+
+def approval_command(server, job, digest, ssh="ssh", known_hosts=None):
+    """The ssh command that opens the approval helper in a terminal: same key, same strict host keys
+    and no password methods as the connection (so ssh itself can never ask for one); only `-t` differs,
+    giving the helper a terminal for the server's own prompt. `job` and `digest` are checked here, so
+    only a UUID and 64 hex digits can reach the server's shell. Raises ValueError when the server has
+    no LINxAI folder set (where the helper is) or a setting cannot safely be passed to a terminal."""
+    server = store.validate(server)
+    if not isinstance(job, str) or not JOB_ID.match(job) or not isinstance(digest, str) or not DIGEST.match(digest):
+        raise ValueError("The preview's job id or digest is not in the expected form.")
+    folder = server.get("source_dir")
+    if not folder:
+        raise ValueError("Set “LINxAI folder on the server” for this server (Servers…) so the approval program can be found.")
+    known_hosts = known_hosts or store.known_hosts_path()
+    options = ["-t" if option == "-T" else option for option in ssh_options(server, known_hosts)]
+    remote = f"cd '{folder}' && exec python3 -B -m operations.approve_helper --job {job} --digest {digest}"
+    command = [ssh, *options, "--", f"{server['user']}@{server['host']}", remote]
+    # cmd.exe runs the line: inside double quotes (an argument with a space) only a quote, % and a line break
+    # matter; in a bare argument every cmd metacharacter does.
+    if any(char in (_CMD_QUOTED if re.search(r"\s", part) else _CMD_META) for part in command for char in part):
+        raise ValueError("A server setting contains a character that cannot be passed to a terminal window.")
+    return command
+
+
+def open_terminal(command, popen=subprocess.Popen):
+    """Show `command` in its own visible console window and leave it to the person. The window is never
+    read from or written to: LINxAI hands over the command line and does not touch the terminal again.
+    `pause` keeps the result readable after ssh ends."""
+    if os.name != "nt":
+        raise OSError("A terminal window can only be opened on Windows.")
+    line = subprocess.list2cmdline(command)
+    return popen(f'cmd.exe /d /s /c "title LINxAI approval && {line} & pause"', creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+
 def explain_ssh_failure(text):
     """(state, plain sentence) for what ssh said when it could not connect. `text` is untrusted."""
     low = (text or "").lower()
