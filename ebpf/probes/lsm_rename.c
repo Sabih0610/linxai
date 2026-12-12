@@ -5,6 +5,7 @@
  * the new name. It is reported to user space as a WRITE of that path (the file now at a
  * persistence location arrived by rename), marked via="rename".
  *
+ * (Names are matched by hash, no byte loops: the first version was rejected by the verifier as too complex.)
  * Kept in its own program, apart from lsm.c: BCC attaches every LSM function of a program when
  * it loads, so a kernel without this hook must cost only this probe, not exec/open observation.
  * inode_symlink / path_symlink are deliberately NOT hooked: a symlink changes nothing until it
@@ -20,7 +21,6 @@
 #include <linux/path.h>
 
 #define PATH_BYTES 256
-#define NAME_BYTES 24
 #define LEAF_BYTES 128
 
 struct rename_event_t {
@@ -42,13 +42,34 @@ BPF_RINGBUF_OUTPUT(rename_events, 64);
 BPF_PERCPU_ARRAY(rename_dropped, u64, 1);
 BPF_PERCPU_ARRAY(rename_scratch, struct rename_event_t, 1);
 
-static __always_inline int name_is(const char *name, const char *lit, int len) {
+/* A name is judged by one 64-bit FNV-1a hash of its first 24 bytes (23 characters and the NUL,
+ * zero padded: the buffers start zeroed and the copy stops at the NUL), looked up in a hash map
+ * that the sensor fills from its own list (ebpf/daemon.py WATCH_NAMES). That is 24 straight-line
+ * multiply steps per name, no loop, no branch, no byte compares: the first version compared names
+ * byte by byte in about thirty unrolled loops chained by `||` and the verifier gave up (E2BIG). */
+#define NAME_BYTES 24
+#define F_ANY   1       /* basename: any open of it is watched (shadow, gshadow, sudoers) */
+#define F_WRITE 2       /* basename: a write open of it is watched (shell start-up files, authorized_keys, ...) */
+#define F_DIR   4       /* parent directory name: any open of a file inside it (sudoers.d) */
+#define F_DIRW  8       /* parent directory name: a write open of a file inside it (cron.d, autostart, ...) */
+#define F_UNIT  32      /* parent directory name that counts only under a grandparent with F_GRAND (system, user) */
+#define F_GRAND 64      /* grandparent name (systemd) */
+
+BPF_HASH(watched_names, u64, u32, 128);
+
+static __always_inline u64 name_hash(const char *name) {
+    u64 h = 14695981039346656037ULL;
 #pragma unroll
     for (int i = 0; i < NAME_BYTES; i++) {
-        if (i >= len) return 1;
-        if (name[i] != lit[i]) return 0;
+        h = (h ^ (u8)name[i]) * 1099511628211ULL;
     }
-    return 0;
+    return h;
+}
+
+static __always_inline u32 name_flags(const char *name) {
+    u64 h = name_hash(name);
+    u32 *flags = watched_names.lookup(&h);
+    return flags ? *flags : 0;
 }
 
 LSM_PROBE(path_rename, const struct path *old_dir, struct dentry *old_dentry,
@@ -56,27 +77,17 @@ LSM_PROBE(path_rename, const struct path *old_dir, struct dentry *old_dentry,
     if (ret) return ret;
     char name[NAME_BYTES] = {};
     char parent[NAME_BYTES] = {};
-    char grand[NAME_BYTES] = {};
-    struct dentry *dir = new_dir->dentry;
+    struct dentry *dir = new_dentry->d_parent;
     bpf_probe_read_kernel_str(&name, sizeof(name), new_dentry->d_name.name);
     bpf_probe_read_kernel_str(&parent, sizeof(parent), dir->d_name.name);
-    bpf_probe_read_kernel_str(&grand, sizeof(grand), dir->d_parent->d_name.name);
-
-    int watched = name_is(name, "shadow", 7) || name_is(name, "gshadow", 8) || name_is(name, "sudoers", 8)
-               || name_is(parent, "sudoers.d", 10)
-               || name_is(name, "authorized_keys", 16) || name_is(name, "authorized_keys2", 17)
-               || name_is(name, ".bashrc", 8) || name_is(name, ".bash_profile", 14)
-               || name_is(name, ".bash_login", 12) || name_is(name, ".profile", 9)
-               || name_is(name, ".zshrc", 7) || name_is(name, ".zprofile", 10)
-               || name_is(name, "ld.so.preload", 14) || name_is(name, "rc.local", 9)
-               || name_is(name, "environment", 12)
-               || name_is(parent, "cron.d", 7) || name_is(parent, "cron.daily", 11)
-               || name_is(parent, "cron.hourly", 12) || name_is(parent, "cron.weekly", 12)
-               || name_is(parent, "cron.monthly", 13) || name_is(parent, "crontabs", 9)
-               || name_is(parent, "init.d", 7) || name_is(parent, "profile.d", 10)
-               || name_is(parent, "update-motd.d", 14) || name_is(parent, "autostart", 10)
-               || (name_is(parent, "system", 7) && name_is(grand, "systemd", 8))
-               || (name_is(parent, "user", 5) && name_is(grand, "systemd", 8));
+    u32 nf = name_flags(name);
+    u32 pf = name_flags(parent);
+    int watched = ((nf & (F_ANY | F_WRITE)) != 0) | ((pf & (F_DIR | F_DIRW)) != 0);   /* a rename is a write */
+    if (!watched && (pf & F_UNIT)) {
+        char grand[NAME_BYTES] = {};
+        bpf_probe_read_kernel_str(&grand, sizeof(grand), dir->d_parent->d_name.name);
+        watched = (name_flags(grand) & F_GRAND) != 0;
+    }
     if (!watched) return 0;
 
     int zero = 0;
