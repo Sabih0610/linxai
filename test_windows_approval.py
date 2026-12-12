@@ -371,6 +371,13 @@ class TextAgentTests(unittest.TestCase):
             good = tool("good", 'while [ "$1" != "--notify-fd" ]; do shift; done; fd=$2\neval "exec $fd>&-"\nsleep 30\n')
             bad = tool("bad", "exit 1\n")
             with patch("os.stat", lambda path: os.stat_result((0o100755, 0, 0, 1, 0, 0, 0, 0, 0, 0))):
+                # VM 12 Dec 2026: one failure at load 6.9, none on a quiet rerun. The product waits on the real clock
+                # (8 s for registration, 0.4 s to see that the agent stays up, and the "bad" tool must be seen to
+                # exit within the same 0.4 s after closing its descriptor). Under load a shell start or an exit can
+                # take longer than that, so the test widens both bounds; the logic is the same, only slower to give up.
+                helper.TextAgent.REGISTER_SECONDS, helper.TextAgent.SETTLE_SECONDS = 60, 3.0
+                self.addCleanup(setattr, helper.TextAgent, "REGISTER_SECONDS", 8)
+                self.addCleanup(setattr, helper.TextAgent, "SETTLE_SECONDS", 0.4)
                 agent = helper.TextAgent(tool=good)
                 self.assertTrue(agent.start([(1, 2)]))
                 self.assertIsNotNone(agent.child)

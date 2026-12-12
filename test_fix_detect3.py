@@ -718,9 +718,16 @@ class SoakMonitorAvailabilityTests(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(__import__("os"), "getuid"), "the store needs a POSIX account")
     def test_the_monitor_reading_carries_the_loss_total(self):
-        import tempfile
+        import os, tempfile
         from operations.store import Store
-        with tempfile.TemporaryDirectory() as state:
+        from operations.system import LinuxSystemAdapter
+        # VM finding 12 Dec: Store refuses any directory chain with a group/world-writable element, and /tmp (1777)
+        # always is one, so a temporary directory under it can never open a Store on Linux. What is tested here is
+        # the loss total read from the stored status, not the chain policy (covered by tests/test_native_runtime.py
+        # and test_application.py with real directories), so the chain check is skipped for this private,
+        # mode-0700 directory. The file checks (owner, 0600, single link) still run.
+        with tempfile.TemporaryDirectory() as state, patch.object(LinuxSystemAdapter, "_directories", return_value=None):
+            os.chmod(state, 0o700)
             store = Store(Path(state) / "security.sqlite")
             store.put("monitor", "status", {"state": "degraded", "gaps": 3, "updated": __import__("time").time(), "loss": {"total": 7}})
             store.close()

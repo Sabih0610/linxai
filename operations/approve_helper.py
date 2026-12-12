@@ -80,6 +80,10 @@ class TextAgent:
     """pkttyagent for a set of processes, in this terminal, until stop(). It talks to the person through
     the terminal itself; this program never sees what is typed."""
 
+    REGISTER_SECONDS = 8      # how long to wait for the agent to register (it closes the notify descriptor)
+    SETTLE_SECONDS = 0.4      # an agent that exits within this time after "registering" did not register
+    # Class attributes so a test on a loaded machine can widen both bounds; the values above are the product's.
+
     def __init__(self, tool=TTYAGENT, popen=subprocess.Popen):
         self.tool, self.popen, self.child = tool, popen, None
 
@@ -98,7 +102,7 @@ class TextAgent:
                 continue
             os.close(write)
             registered = False
-            deadline = time.monotonic() + 8
+            deadline = time.monotonic() + self.REGISTER_SECONDS
             while time.monotonic() < deadline:
                 ready, _, _ = select.select([read], [], [], 0.2)
                 if ready:                                # pkttyagent closes the descriptor once registered
@@ -109,7 +113,7 @@ class TextAgent:
             os.close(read)
             if registered:                               # a failed registration closes it too, by exiting
                 try:
-                    child.wait(0.4)
+                    child.wait(self.SETTLE_SECONDS)
                     registered = False
                 except subprocess.TimeoutExpired:
                     pass
