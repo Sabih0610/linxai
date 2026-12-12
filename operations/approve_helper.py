@@ -199,12 +199,14 @@ def run(job, digest, *, call=agent_call, agent=None, ask=input, out=print, clock
         out("Confirmed. The server's own prompt asks for the password; type it here.")
         deadline = clock() + wait_s
         final = {}
-        while clock() < deadline:
+        for _ in range(int(wait_s) + 2):                    # bounded by count as well as by the clock
+            if clock() >= deadline:
+                break
             final, _ = call("job", id=job)
             if isinstance(final, dict) and final.get("state") in FINAL:
                 break
             sleep(1)
-        else:
+        if not (isinstance(final, dict) and final.get("state") in FINAL):
             out("Still waiting after a long time; check the Jobs tab in the LINxAI window. Nothing is retried.")
             return 1
         return report(final, out)
