@@ -1,0 +1,7 @@
+Stored process_exec events (security.sqlite, kind=event) read at 16:15:42 UTC; they have since rotated out of the 2000-event window,
+so this file copies the relevant fields from that read (target.path, resolution, cmdline).
+16:15:36 target /usr/bin/true    resolution kernel  cmdline {"args": ["/usr/bin/true", "--password=<masked>"], "truncated": false, "source": "kernel", "masked": true}
+16:15:38 target /usr/bin/openssl resolution kernel  cmdline {"args": ["openssl", "enc", "-k", "<masked>", "-in", "/dev/null"], "truncated": true, "source": "kernel", "masked": true}
+16:15:42 target /usr/bin/openssl resolution kernel  cmdline {"args": ["openssl", "enc", "-pass", "pass:<masked>", "-in", "/dev/null"], "truncated": true, "source": "kernel", "masked": true}
+16:15:44 target /usr/bin/openssl resolution kernel  cmdline {"args": ["openssl", "version", "-k", "<masked>"], "truncated": false, "source": "kernel", "masked": true}
+Parent bash -c records (the ssh command line that held the secrets) also stored masked: "...date +%s > /tmp/t3.start; /usr/bin/true <masked>; echo rc=$?; sleep 3; openssl enc -k <masked> -in /dev/null ..." (truncated at 100 chars).

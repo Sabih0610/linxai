@@ -1,0 +1,26 @@
+a=0
+16:17:58 temporary_executable_attempt warning  | keys: 
+===b
+b=0
+16:17:58 temporary_executable_attempt warning  | keys: 
+16:18:10 temporary_executable_attempt warning  | keys: 
+===c
+cat: /etc/shadow: Permission denied
+c=1
+16:17:58 temporary_executable_attempt warning  | keys: 
+16:18:10 temporary_executable_attempt warning  | keys: 
+16:18:23 sensitive_file_attempt warning  | keys: 
+ls: cannot access '/tmp/rt-x': No such file or directory
+ls: cannot access '/tmp/kw': No such file or directory
+2026-12-12 16:18:23  security   incident   sensitive_file_attempt on /etc/shadow  [5965b8d9-c1f]
+2026-12-12 16:18:10  security   incident   temporary_executable_attempt on /tmp/kw  [8c0248c7-0af]
+2026-12-12 16:17:58  security   incident   temporary_executable_attempt on /tmp/rt-x  [6ca397cc-2d3]
+2026-12-12 16:17:32  security   incident   setuid_capability_set on /run/user/1000/linxai-rules.NXuCjn/setcap  [8d23ca8a-89b]
+2026-12-12 16:17:31  security   incident   immutable_attribute_removed on /run/user/1000/linxai-rules.NXuCjn/chattr  [2530357b-63e]
+2026-12-12 16:17:30  security   incident   base64_pipe_to_shell on /usr/bin/dash  [56947438-a10]
+2026-12-12 16:17:29  security   incident   private_key_or_password_search on /usr/bin/grep  [6a532363-e9c]
+2026-12-12 16:17:28  security   incident   ufw_disable on /run/user/1000/linxai-rules.NXuCjn/ufw  [adce2086-3ee]
+2026-12-12 16:17:27  security   incident   log_clearing_command on /usr/bin/rm  [e18b1771-ba9]
+2026-12-12 16:17:26  security   incident   history_file_deletion on /usr/bin/rm  [f88793cb-6af]
+2026-12-12 16:17:25  security   incident   miner_command_line on /usr/bin/dash  [13fb0ad7-d9a]
+2026-12-12 16:17:23  security   incident   download_exec_from_temp on /usr/bin/dash  [290904eb-ab2]

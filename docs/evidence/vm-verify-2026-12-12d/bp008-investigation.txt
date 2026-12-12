@@ -1,0 +1,35 @@
+MISSED (needs the LSM redeploy)                BP-008 execveat / fexecve with AT_EMPTY_PATH: the typed name is emp  []
+1 rows run, 0 failure(s); written to /home/linxai/linxai-lab/0f60f7f/runs/bypass-run-20261212-161840.json
+result file: /home/linxai/linxai-lab/0f60f7f/runs/bypass-run-20261212-161840.json (exit 0)
+timeline for comparison: python3 -B -m operations.cli --timeline 40
+16:18:41 sshd /usr/bin/bash kernel {"args": ["bash", "-c", "date +%s > /tmp/bp8.start; timeout 120 bash ~/linxai-lab/0f60f7f/bypass-run.sh --only BP-008 2>&1 | tail -5; sleep 5; timeout 30 python3 -B /tmp/ev2.py /tmp/bp8.start \"/xt\" \"\\\"xt\\\"\" | cut -c1-500; timeout 20 python3 -B /tmp/inc.py /tmp/bp8.start"], "truncated": false, "source": "proc", "masked": true} "" 
+16:18:41 sh /usr/bin/cp kernel {"args": ["cp", "/usr/bin/true", "/tmp/bypass-mpobd1ic/xt"], "truncated": false, "source": "kernel", "masked": true} "" 
+16:18:41 python3 /usr/bin/dash kernel {"args": ["/bin/sh", "-c", "cp /usr/bin/true /tmp/bypass-mpobd1ic/xt && python3 -c \"import os;fd=os.open('/tmp/bypass-mpobd1ic/xt',os.O_RDONLY);os.execveat(fd,'',['xt'],{},os.AT_EMPTY_PATH)\""], "truncated": false, "source": "proc", "masked": true} "" 
+16:18:41 sh /usr/bin/python3.12 kernel {"args": ["python3", "-c", "import os;fd=os.open('/tmp/bypass-mpobd1ic/xt',os.O_RDONLY);os.execveat(fd,'',['xt'],{},os.AT_EMPTY_PATH)"], "truncated": false, "source": "proc", "masked": true} "" 
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+AttributeError: module 'os' has no attribute 'execveat'. Did you mean: 'execve'?
+rc=1
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+AttributeError: module 'os' has no attribute 'execveat'. Did you mean: 'execve'?
+rc=1
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+AttributeError: module 'os' has no attribute 'execveat'. Did you mean: 'execve'?
+rc=1
+process_exec /usr/bin/python3.12 bash kernel ['python3', '-c', 'import os;fd=os.open("/tmp/bp8d/xt",os.O_RDONLY);os.execveat(fd,"",["xt"],{},os.AT_EMPTY_PATH)']
+process_exec /usr/bin/python3.12 bash kernel ['python3', '-c', 'import os;fd=os.open("/tmp/bp8d/xt",os.O_RDONLY);os.execveat(fd,"",["xt"],{},os.AT_EMPTY_PATH)']
+process_exec /usr/bin/cp bash kernel ['cp', '/usr/bin/true', '/tmp/bp8d/xt']
+process_exec /usr/bin/python3.12 bash kernel ['python3', '-c', 'import os;fd=os.open("/tmp/bp8d/xt",os.O_RDONLY);os.execveat(fd,"",["xt"],{},os.AT_EMPTY_PATH)']
+5
+cleaned
+rc=0
+16:19:29 temporary_executable_attempt warning  | keys: 
+2026-12-12 16:19:29  security   incident   temporary_executable_attempt on /tmp/bp8d/xt  [9bc2c23d-5ca]
+process_exec /usr/bin/python3.12 bash kernel ['python3', '-B', '/tmp/xe.py', '/tmp/bp8d/xt']
+process_exec /usr/bin/mkdir bash kernel ['mkdir', '/tmp/bp8d']
+process_exec /tmp/bp8d/xt python3 kernel ['xt']
+process_exec /usr/bin/cp bash kernel ['cp', '/usr/bin/true', '/tmp/bp8d/xt']
+None None None None None
+6
