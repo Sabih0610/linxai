@@ -1,0 +1,130 @@
+#!/bin/bash
+# Root diagnostic for the BPF LSM observation probes (ebpf/probes/lsm.c, lsm_rename.c, lsm_inode.c).
+# Run ONCE by the owner, with sudo, from a user shell on the lab VM:
+#     sudo bash ~/linxai-lab/<label>/src/scripts/lab/vm/lsm-observe-check.sh [probe-dir]
+#
+# Hooks covered: bprm_check_security, file_open (lsm.c), path_rename (lsm_rename.c), inode_permission
+# (lsm_inode.c). What it does, in order:
+#   1. checks the kernel prerequisites (bpf in the LSM list, BTF);
+#   2. compiles every LSM probe in the current and the baseline variant (compiler error shown);
+#   3. loads and attaches the three programs through the sensor's own loader (ebpf/daemon.py
+#      _load_lsm), in THIS process only: nothing is installed, no unit is touched or restarted;
+#   4. runs harmless commands as the ordinary user (SUDO_USER) in a temporary directory and
+#      prints PASS or FAIL per case, comparing what the hooks reported with what the kernel
+#      should have resolved;
+#   5. detaches (the process exits), removes the temporary directory, prints the loader report.
+# The hooks only observe: they return 0 and never deny. The commands read no secret (the
+# attempts on /etc/shadow are refused by ordinary file permissions, as they always are) and write
+# only under the temporary directory. A FAIL in step 2 or 3 means the sensor will fall back to the
+# reconstructed paths and say so (journalctl shows "eBPF lsm... probe did not load" with the
+# compiler or verifier text); the output of this script is what to send back.
+set -uo pipefail
+[ "$(id -u)" = 0 ] || { echo "run with sudo (id -u must be 0)"; exit 1; }
+USER_NAME="${SUDO_USER:-}"
+[ -n "$USER_NAME" ] && [ "$USER_NAME" != root ] || { echo "run it with sudo from the ordinary user's shell (SUDO_USER is empty or root)"; exit 1; }
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../../.." && pwd)"
+DIR="${1:-$ROOT/ebpf/probes}"
+[ -f "$DIR/lsm.c" ] || { DIR=/usr/lib/linxai-trusted/ebpf/probes; ROOT=/usr/lib/linxai-trusted; }
+echo "probes: $DIR; kernel $(uname -r); user $USER_NAME"
+
+echo "--- prerequisites"
+if tr ',' '\n' < /sys/kernel/security/lsm | grep -qx bpf; then echo "PASS bpf is in /sys/kernel/security/lsm ($(cat /sys/kernel/security/lsm))"
+else echo "FAIL bpf is not in the active LSM list: $(cat /sys/kernel/security/lsm)"; fi
+if [ -r /sys/kernel/btf/vmlinux ]; then echo "PASS BTF present (/sys/kernel/btf/vmlinux)"; else echo "FAIL no BTF: bpf_d_path cannot be used"; fi
+
+T="$(mktemp -d /tmp/lsm-check.XXXXXX)"
+chown "$USER_NAME" "$T"; chmod 755 "$T"
+trap 'rm -rf "$T"' EXIT
+
+/usr/bin/python3 -I - "$ROOT" "$DIR" "$USER_NAME" "$T" <<'PY'
+import json, os, pwd, subprocess, sys, time, types
+root, probes, user, tmp = sys.argv[1:5]
+sys.path.insert(0, root)
+from bcc import BPF
+import ebpf.daemon as daemon
+
+status = {"fail": 0}
+def verdict(ok, name, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + (" - " + detail if detail else ""))
+    if not ok: status["fail"] += 1
+
+print("--- compile (current and baseline variant)")
+for name in daemon.LSM_PROGRAMS:
+    text = open(os.path.join(probes, name + ".c")).read()
+    for label, flags in (("current", []), ("baseline", ["-DLINXAI_BASELINE=1"])):
+        try:
+            BPF(text=text, cflags=flags).cleanup()
+            verdict(True, f"compile {name} {label}")
+        except Exception as exc:
+            verdict(False, f"compile {name} {label}", f"{type(exc).__name__}: {str(exc)[:300]}")
+
+print("--- load and attach through the sensor's loader (this process only)")
+made = object.__new__(daemon.eBPFDaemon)
+made._init_state()
+records = []
+made._write_event = lambda kind, payload: records.append((kind, payload))
+made._load_lsm()
+for name, spec in daemon.LSM_PROGRAMS.items():
+    verdict(name in made._lsm, f"attach {name} ({', '.join(spec['functions'])})",
+            next((n for n in made.notes if n.startswith(name + ":")), ""))
+if not made._lsm:
+    print("nothing attached: the cases below cannot run"); sys.exit(1)
+
+uid = pwd.getpwnam(user).pw_uid
+def pump(rounds=4):
+    for _ in range(rounds):
+        daemon.drain(list(made._lsm.values()))
+        made._pairer.flush()
+        time.sleep(0.08)
+
+def run(command, expect_rc=None):
+    done = subprocess.run(["runuser", "-u", user, "--", "/bin/sh", "-c", command], capture_output=True, timeout=20, cwd="/")
+    pump()
+    return done.returncode
+
+def seen(kind, path, how="kernel"):
+    return [p for k, p in records if k == kind and p.get("path") == path and p.get("path_how") == how and p["uid"] == uid]
+
+print("--- cases (ordinary user, harmless commands)")
+run(f"cp /bin/true {tmp}/rt-x && cd {tmp} && ./rt-x")
+verdict(bool(seen("process_exec", f"{tmp}/rt-x")), "exec ./name after cd from a temporary directory", f"expect kernel path {tmp}/rt-x")
+run(f"ln -s /bin/true {tmp}/lnk && {tmp}/lnk")
+verdict(bool(seen("process_exec", os.path.realpath("/bin/true"))), "exec through a symlink reports the real file", os.path.realpath("/bin/true"))
+run("/proc/self/root/bin/true")
+verdict(bool(seen("process_exec", os.path.realpath("/bin/true"))), "exec through /proc/self/root", os.path.realpath("/bin/true"))
+before = len(records)
+rc = run("cd /etc && cat shadow")
+verdict(bool(seen("file_open", "/etc/shadow")), "refused read of shadow after cd (inode_permission)", f"cat exit status {rc}")
+verdict(rc != 0, "the observation did not change the outcome (cat is refused by file permissions, as without the probe)")
+run(f"ln -s /etc/shadow {tmp}/s && cat {tmp}/s")
+verdict(len(seen("file_open", "/etc/shadow")) >= 2, "symlink to shadow reports /etc/shadow")
+n = len(seen("file_open", "/etc/shadow"))
+run("cat /tmp/../etc/shadow")
+verdict(len(seen("file_open", "/etc/shadow")) > n, "'..' traversal to shadow")
+n = len(seen("file_open", "/etc/shadow"))
+run("cat /proc/self/root/etc/shadow")
+verdict(len(seen("file_open", "/etc/shadow")) > n, "/proc/self/root path to shadow")
+run(f"echo x > {tmp}/.bashrc")
+verdict(bool(seen("file_open", f"{tmp}/.bashrc")), "write open of a start-up file (file_open, filtered in the kernel)")
+run(f"echo x > {tmp}/evil && mv {tmp}/evil {tmp}/.profile")
+rename = [p for k, p in records if p.get("via") == "rename" and p.get("path") == f"{tmp}/.profile"]
+verdict(bool(rename), "rename of a file onto a start-up file name (path_rename)")
+before = len(records)
+rc = run("cat /etc/hostname /etc/os-release > /dev/null")
+verdict(rc == 0 and not seen("file_open", "/etc/hostname") and not seen("file_open", "/etc/os-release"),
+        "control: ordinary files are neither denied nor reported (kernel filter)")
+verdict(run("true") == 0, "control: the system keeps working with the probes attached")
+
+print("--- loader report")
+print(json.dumps(made.report(), indent=1))
+print("kernel records seen:", made._lsm_seen, "| superseded typed twins:", made._pairer.superseded)
+for name, bpf in made._lsm.items():
+    try: print(f"ring drops {name}:", daemon.dropped_count(bpf))
+    except Exception as exc: print(f"ring drops {name}: unreadable ({exc})")
+print("RESULT:", "FAIL" if status["fail"] else "PASS", f"({status['fail']} failing check(s))")
+sys.exit(1 if status["fail"] else 0)
+PY
+RC=$?
+echo "--- done (exit $RC); temporary directory removed, programs detached with the process"
+exit $RC

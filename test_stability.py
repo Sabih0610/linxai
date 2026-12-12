@@ -109,7 +109,8 @@ class LabKitTests(unittest.TestCase):
         kit = Path(__file__).parent / "scripts" / "lab"
         scripts = {p.name: p.read_text(encoding="utf-8") for p in kit.rglob("*.sh")}
         self.assertEqual(set(scripts), {"deploy.sh", "status.sh", "console-run.sh", "qualify.sh", "uninstall.sh",
-                                        "sync-src.sh", "netconf-root-prep.sh", "iot-root-prep.sh", "probe-compile-check.sh"})
+                                        "sync-src.sh", "netconf-root-prep.sh", "iot-root-prep.sh", "probe-compile-check.sh",
+                                        "lsm-observe-check.sh", "bypass-run.sh"})
         for name, text in scripts.items():
             self.assertNotIn("\r", text, name)
             code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))

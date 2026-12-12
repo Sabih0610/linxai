@@ -28,7 +28,11 @@ def canonical(path):
 #   unresolved  the path is the part that could not be placed (a relative name): judged by its tail
 #   parent_cwd  a guess from the parent's directory: the path and the typed name are both judged
 #   truncated   the name filled the probe's buffer: judged by what the visible part can still reach
-RESOLUTIONS = frozenset({"cwd", "parent_cwd", "dirfd", "proc_link", "exe", "truncated", "unresolved"})
+#   kernel      reported by a BPF LSM hook (bpf_d_path of the object the kernel resolved): symlinks,
+#               '..', cwd, /proc links and renames are already applied. Preferred over every
+#               reconstructed path; the original typed name is not carried (12 Dec 2026)
+RESOLUTIONS = frozenset({"cwd", "parent_cwd", "dirfd", "proc_link", "exe", "truncated", "unresolved", "kernel"})
+VIAS = frozenset({"rename"})            # how a kernel-resolved file record arose, besides an open
 NAME_LIMIT = 127        # bytes of a name the probes copy
 
 
@@ -196,6 +200,8 @@ def file_target(payload):
     target = {"path": resolved, "resolution": how}
     if typed != resolved:
         target["typed"] = typed
+    if how == "kernel" and payload.get("via") in VIAS:
+        target["via"] = payload["via"]
     return target
 
 
@@ -277,6 +283,7 @@ def validate(event):
         text(event["target"]["path"])
         if "typed" in event["target"]: text(event["target"]["typed"])
         if event["target"].get("resolution") not in RESOLUTIONS | {None}: raise ValueError("Invalid path resolution")
+        if event["target"].get("via") not in VIAS | {None}: raise ValueError("Invalid path origin")
     return event
 
 

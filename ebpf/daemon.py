@@ -33,9 +33,11 @@ except ImportError:
     BPF = None
 
 try:
+    from security.events import admit
     from security.procfacts import NAME_LIMIT, resolve_path
 except ImportError:                                   # started as a bare script: python3 ebpf/daemon.py
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from security.events import admit
     from security.procfacts import NAME_LIMIT, resolve_path
 
 logger = logging.getLogger(__name__)
@@ -81,6 +83,20 @@ DRAIN_INTERVAL_S = 0.05
 # selects the probes exactly as they were verified on the lab VM on 8 Dec 2026. A newer hook
 # can therefore cost its own coverage, never the whole sensor.
 BASELINE_CFLAGS = ["-DLINXAI_BASELINE=1"]
+# Optional observation-only BPF LSM programs (12 Dec 2026), each its own source so a kernel that
+# lacks one hook loses only that one. `kind` selects how a record is decoded (_kernel_record).
+LSM_PROGRAMS = {
+    "lsm": {"table": "lsm_events", "drops": "lsm_dropped", "kind": "lsm", "hook": "lsm_kernel_paths",
+            "functions": ("bprm_check_security", "file_open"),
+            "lost": "kernel-resolved exec and open paths unavailable"},
+    "lsm_rename": {"table": "rename_events", "drops": "rename_dropped", "kind": "rename", "hook": "lsm_rename",
+                   "functions": ("path_rename",), "lost": "renames into watched places are not seen"},
+    "lsm_inode": {"table": "inode_events", "drops": "inode_dropped", "kind": "inode", "hook": "lsm_inode",
+                  "functions": ("inode_permission",), "lost": "refused attempts on watched files are not seen by inode"},
+}
+# What lsm_inode.c reports, by id: the files whose inode the sensor keeps in its map.
+WATCHED_OBJECTS = {1: "/etc/shadow", 2: "/etc/gshadow", 3: "/etc/sudoers"}
+INODE_REFRESH_S = 10
 PARENT_LIMIT = 8192     # pid -> parent remembered from exec records, for names of exited processes
 
 
@@ -157,6 +173,84 @@ class ConnectCoalescer:
             while key in self.pending and self.pending[key][0][0] < self.generation:
                 self._release(key)
         self.generation += 1
+
+
+class KernelPathPairer:
+    """Prefer the kernel-resolved record to the reconstructed one (LSM observation, 12 Dec 2026).
+
+    With the LSM probes loaded, an exec or a watched open is reported twice: by the kprobe or
+    tracepoint with the name the process typed (path rebuilt in user space, racy) and by the LSM
+    hook with the object the kernel resolved. Sent on as they came that is two incidents for one
+    action. A record of the fallback path is held for one drain; each kernel record then
+    supersedes the LATEST earlier fallback record of the same process, kind and start time within
+    WINDOW_NS (the latest, because a shell trying PATH leaves failed execs before the real one;
+    those have no kernel twin and are sent as before). A fallback with no twin is sent unchanged,
+    so a hook that does not see an event, or is not loaded, costs nothing."""
+    WINDOW_NS = 100_000_000
+
+    def __init__(self, emit, active=False, limit=4096):
+        self.emit, self.active, self.limit = emit, active, limit
+        self.waiting, self.kernel, self.generation = [], [], 0
+        self.superseded = 0
+        self.sent = {}
+
+    def fallback(self, event_type, payload):
+        if not self.active:
+            self.emit(event_type, payload)
+            return
+        if len(self.waiting) >= self.limit:
+            self.emit(*self.waiting.pop(0)[1:3])             # never held back without bound
+        self.waiting.append((self.generation, event_type, payload))
+
+    def observed(self, event_type, payload):
+        """A kernel-resolved record: sent at once, and remembered to cancel its twin. The same
+        object reported by two hooks (an open of /etc/shadow passes inode_permission and file_open)
+        is sent once."""
+        if len(self.kernel) >= self.limit:
+            self.kernel.pop(0)
+        self.kernel.append([self.generation, event_type, payload, False])
+        ident = (event_type, payload.get("pid"), payload.get("start_ns"), payload.get("path"))
+        stamp = payload.get("monotonic_ns") or 0
+        last = self.sent.get(ident)
+        if len(self.sent) >= self.limit:
+            self.sent.pop(next(iter(self.sent)))
+        self.sent[ident] = stamp
+        if last is not None and 0 <= stamp - last <= self.WINDOW_NS:
+            return
+        self.emit(event_type, payload)
+
+    @staticmethod
+    def _same(a, b):
+        return (a.get("pid"), a.get("start_ns")) == (b.get("pid"), b.get("start_ns"))
+
+    def flush(self):
+        """After a drain: pair, then send what a drain ago had no kernel twin."""
+        if self.waiting:
+            taken = set()
+            for entry in sorted((e for e in self.kernel if not e[3]), key=lambda item: item[2].get("monotonic_ns") or 0):
+                _, kind, record, _ = entry
+                best = None
+                for index, (_, wkind, wrecord) in enumerate(self.waiting):
+                    if index in taken or wkind != kind or not self._same(wrecord, record):
+                        continue
+                    gap = (record.get("monotonic_ns") or 0) - (wrecord.get("monotonic_ns") or 0)
+                    if 0 <= gap <= self.WINDOW_NS and (best is None or wrecord["monotonic_ns"] >= self.waiting[best][2]["monotonic_ns"]):
+                        best = index
+                if best is not None:
+                    taken.add(best)
+                    entry[3] = True                          # one kernel record supersedes one twin
+            self.superseded += len(taken)
+            keep = []
+            for index, item in enumerate(self.waiting):
+                if index in taken:
+                    continue
+                if item[0] < self.generation:
+                    self.emit(item[1], item[2])
+                else:
+                    keep.append(item)
+            self.waiting = keep
+        self.generation += 1
+        self.kernel = [item for item in self.kernel if item[0] >= self.generation - 3]
 
 
 def dropped_count(bpf) -> int:
@@ -251,8 +345,12 @@ class eBPFDaemon:
         self._bpf_execve    = None
         self._bpf_connect   = None
         self._bpf_openat    = None
+        self._bpf_lsm       = None    # kernel-resolved observation (lsm.c); optional
+        self._lsm           = {}      # program name -> loaded BPF object (LSM_PROGRAMS)
+        self._pairer        = KernelPathPairer(self._emit_record)
         self._lock          = threading.Lock()
         self._event_count   = {"execve": 0, "connect": 0, "openat": 0}
+        self._lsm_seen      = 0       # kernel-resolved records (also counted as execve/openat when sent)
         self._lost_samples  = 0
         self._dropped_seen  = 0
         self.variants       = {}      # probe -> "current" | "baseline" (what actually loaded)
@@ -265,7 +363,8 @@ class eBPFDaemon:
     def report(self):
         """What loaded: probe variants, optional hooks, fall-back reasons (for status and logs)."""
         return {"variants": dict(self.variants), "hooks": {k: list(v) for k, v in self.hooks.items()},
-                "notes": list(self.notes)}
+                "notes": list(self.notes), "kernel_paths": self._pairer.active,
+                "superseded": self._pairer.superseded}
 
     def _build(self, name, attach):
         """Compile ebpf/probes/<name>.c and attach its mandatory hooks; on any failure do the
@@ -342,6 +441,48 @@ class eBPFDaemon:
                 "process": event.comm.decode("utf-8", errors="replace"),
                 **self._path_fields(event.filename, pid, start, dfd=dfd), "flags": event.flags}
 
+    def _emit_record(self, event_type, payload):
+        """Count and write one record that left the pairer."""
+        if event_type == "process_exec":
+            self._event_count["execve"] += 1
+        elif event_type == "file_open":
+            self._event_count["openat"] += 1
+        self._write_event(event_type, payload)
+
+    def _kernel_record(self, event, kind):
+        """(event type, payload) from an LSM record. The path is the kernel's own (`path_how`
+        "kernel"), so no user-space resolution happens and the rules judge it as it stands."""
+        if kind == "inode":
+            path = WATCHED_OBJECTS.get(int(event.id))
+            if path is None:
+                path = "/unknown-watched-object"
+        else:
+            raw = event.dir if kind == "rename" else event.path
+            path = raw.decode("utf-8", errors="replace")
+            if kind == "rename":
+                path = path.rstrip("/") + "/" + event.leaf.decode("utf-8", errors="replace")
+            if path.endswith(" (deleted)"):
+                path = path[:-len(" (deleted)")]
+        pid, start = event.pid, int(event.start_ns)
+        payload = {"pid": pid, "monotonic_ns": int(event.monotonic_ns), "start_ns": start,
+                   "start_clock": "boottime", "uid": event.uid,
+                   "process": event.comm.decode("utf-8", errors="replace"),
+                   "filename": path, "path": path, "path_how": "kernel"}
+        if kind == "lsm" and int(event.kind) == 1:
+            if len(self._parents) >= PARENT_LIMIT and pid not in self._parents:
+                self._parents.pop(next(iter(self._parents)))
+            self._parents[pid] = (start, event.ppid)
+            payload["ppid"] = event.ppid
+            return "process_exec", payload
+        if kind == "lsm":
+            payload["flags"] = int(event.flags)
+        elif kind == "inode":
+            payload["flags"] = 0o1 if int(event.mask) & 0x2 else 0
+        else:
+            payload["flags"] = 0o101                       # a file arriving by rename is a creation
+            payload["via"] = "rename"
+        return "file_open", payload
+
     def _connect_payload(self, event):
         if event.family == 10:             # AF_INET6
             try:
@@ -403,9 +544,7 @@ class eBPFDaemon:
         self._attach_optional(bpf, "execve", "execveat", ["__x64_sys_execveat"], "trace_execveat")
 
         def handle_execve(cpu, data, size):
-            payload = self._exec_payload(bpf["execve_events"].event(data))
-            self._event_count["execve"] += 1
-            self._write_event("process_exec", payload)
+            self._pairer.fallback("process_exec", self._exec_payload(bpf["execve_events"].event(data)))
 
         bpf["execve_events"].open_ring_buffer(handle_execve)
         bpf.linxai_drop_table = "execve_dropped"
@@ -446,6 +585,26 @@ class eBPFDaemon:
         logger.info("eBPF connect kprobe loaded")
         return bpf
 
+    def _keep_open(self, payload):
+        """The noise filter of the open path. A record the detection rules can use is never noise,
+        whatever process opened it (12 Dec 2026: the filter judged the name as typed, so `cat
+        shadow` after `cd /etc` and `echo >> ~/.bashrc` from a shell, both on the noise list, were
+        dropped here before any rule saw them)."""
+        filename, process = payload["filename"], payload["process"]
+        if not self.filter_noise:
+            return True
+        is_sensitive = (any(filename.startswith(p) for p in SENSITIVE_PATHS)
+                        or admit({"event_type": "file_open", "payload": payload}))
+        if process in NOISE_PROCESSES and not is_sensitive:
+            return False
+        if not is_sensitive and any(filename.endswith(ext) for ext in NOISE_EXTENSIONS):
+            return False
+        if not is_sensitive and filename.startswith(("/proc/", "/sys/", "/dev/")):
+            return False
+        if not filename or filename == "/":
+            return False
+        return True
+
     def _load_openat(self):
         """Load the open tracepoints (openat; open and openat2 too in the current variant, CS-03)."""
         bpf = self._build("openat", lambda b: None)         # tracepoints attach when the source loads
@@ -453,28 +612,76 @@ class eBPFDaemon:
 
         def handle_openat(cpu, data, size):
             payload = self._open_payload(bpf["openat_events"].event(data))
-            filename, process = payload["filename"], payload["process"]
-
-            if self.filter_noise:
-                is_sensitive = any(
-                    filename.startswith(p) for p in SENSITIVE_PATHS
-                )
-                if process in NOISE_PROCESSES and not is_sensitive:
-                    return
-                if any(filename.endswith(ext) for ext in NOISE_EXTENSIONS):
-                    return
-                if filename.startswith(("/proc/", "/sys/", "/dev/")):
-                    return
-                if not filename or filename == "/":
-                    return
-
-            self._event_count["openat"] += 1
-            self._write_event("file_open", payload)
+            if self._keep_open(payload):
+                self._pairer.fallback("file_open", payload)
 
         bpf["openat_events"].open_ring_buffer(handle_openat)
         bpf.linxai_drop_table = "openat_dropped"
         logger.info("eBPF openat tracepoint loaded")
         return bpf
+
+    def _load_lsm(self):
+        """Load the observation-only LSM programs: lsm.c (exec and open, resolved by the kernel),
+        lsm_rename.c (rename into watched places) and lsm_inode.c (attempts on watched files by
+        inode, which file_open never sees because a refused open ends before it). Each is optional
+        and independent: a failure to compile, pass the verifier or attach is recorded in `notes`
+        and the sensor goes on with the kprobe paths exactly as before. Nothing here can deny."""
+        for name, spec in LSM_PROGRAMS.items():
+            try:
+                with open(os.path.join(PROBE_DIR, name + ".c"), "r") as f:
+                    src = f.read()
+                bpf = _bpf_load_silent(src)               # the LSM programs attach when loaded
+            except Exception as exc:
+                detail = getattr(exc, "compiler_text", "")
+                self.notes.append(f"{name}: not loaded ({type(exc).__name__}: {str(exc)[:200]}); {spec['lost']}")
+                logger.warning("eBPF %s probe did not load (%s)%s; continuing without it", name, exc,
+                               f" compiler: {detail}" if detail else "")
+                continue
+            self.hooks[spec["hook"]] = list(spec["functions"])
+            self.variants[name] = "current"
+
+            def handle(cpu, data, size, bpf=bpf, name=name, spec=spec):
+                event = bpf[spec["table"]].event(data)
+                self._lsm_seen += 1
+                self._pairer.observed(*self._kernel_record(event, spec["kind"]))
+
+            bpf[spec["table"]].open_ring_buffer(handle)
+            bpf.linxai_drop_table = spec["drops"]
+            self._lsm[name] = bpf
+            logger.info("eBPF %s hooks attached (observation only): %s", name, ", ".join(spec["functions"]))
+        self._bpf_lsm = self._lsm.get("lsm")
+        self._pairer.active = bool(self._lsm)
+        self.refresh_watched_inodes()
+        if not self._lsm:
+            self.notes.append("lsm: kernel-resolved path observation is off; paths are reconstructed in user space")
+
+    def refresh_watched_inodes(self):
+        """Tell lsm_inode.c which (device, inode) pairs are the watched files. Only fixed absolute
+        paths are stat()ed, never anything a process named. Called at start and on a timer,
+        because passwd and visudo replace the file by rename, which gives it a new inode."""
+        bpf = self._lsm.get("lsm_inode")
+        if bpf is None:
+            return 0
+        table, wanted = bpf["watched_inodes"], {}
+        for ident, path in WATCHED_OBJECTS.items():
+            try:
+                info = os.stat(path)
+            except OSError:
+                continue
+            wanted[(info.st_ino, (os.major(info.st_dev) << 20) | os.minor(info.st_dev))] = ident
+        try:
+            current = {(int(k.ino), int(k.dev)): int(v.value) for k, v in table.items()}
+            for key in set(current) - set(wanted):
+                try:
+                    del table[table.Key(key[0], key[1], 0)]
+                except KeyError:
+                    pass
+            for (ino, dev), ident in wanted.items():
+                if current.get((ino, dev)) != ident:
+                    table[table.Key(ino, dev, 0)] = table.Leaf(ident)
+        except Exception as exc:
+            logger.warning("watched inode refresh failed: %s", exc)
+        return len(wanted)
 
     # ── Main loop ─────────────────────────────────────────────────────────────
 
@@ -483,15 +690,20 @@ class eBPFDaemon:
         logger.info("eBPF daemon running — execve, connect, openat")
         logger.info(f"eBPF writing to: {self.log_path}")
 
-        last_stats = time.time()
+        last_stats = last_inodes = time.time()
 
         while self.running:
             try:
                 probes = [b for b in (self._bpf_execve, self._bpf_connect, self._bpf_openat) if b]
+                probes += list(self._lsm.values())
                 drain(probes)
+                self._pairer.flush()
                 self.account_drops(probes)
 
                 now = time.time()
+                if "lsm_inode" in self._lsm and now - last_inodes >= INODE_REFRESH_S:
+                    self.refresh_watched_inodes()
+                    last_inodes = now
                 if now - last_stats >= 30:
                     total = sum(self._event_count.values())
                     logger.info(
@@ -499,6 +711,7 @@ class eBPFDaemon:
                         f"execve:{self._event_count['execve']} "
                         f"connect:{self._event_count['connect']} "
                         f"openat:{self._event_count['openat']} "
+                        f"kernel-resolved:{self._lsm_seen} "
                         f"total:{total}"
                     )
                     last_stats = now
@@ -522,6 +735,7 @@ class eBPFDaemon:
         except Exception as e:
             self.running = False
             raise RuntimeError(f"Failed to load eBPF programs: {e}")
+        self._load_lsm()                    # optional; never stops the sensor
         self._run()
 
     def start_async(self):
