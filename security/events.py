@@ -5,6 +5,8 @@ import json
 import time
 from uuid import UUID, uuid4
 
+from . import cmdline as _cmdline
+
 KINDS = frozenset({"process_exec", "network_connect", "file_open"})
 # File opens are only evidence for the deterministic file rule; every other open
 # on a running host is high-volume noise that starved the capture path on target.
@@ -229,6 +231,19 @@ def text(value, limit=1024):
     return value
 
 
+def command_line(payload, path):
+    """The masked, bounded command line of an exec record, or None. The sensor already masked it; it is
+    masked again here (idempotent) so a record from any other source is judged the same way, and a
+    value that is not a short list of text is dropped rather than kept raw."""
+    args = payload.get("args")
+    if not isinstance(args, list) or not 0 < len(args) <= 16 or not all(isinstance(a, str) and len(a) <= 4096 and "\x00" not in a for a in args):
+        return None
+    masked, cut = _cmdline.mask_argv(args, exe=path)
+    source = payload.get("args_source")
+    return {"args": masked, "truncated": bool(payload.get("args_truncated")) or cut,
+            "source": source if source in ("kernel", "proc") else "unknown", "masked": True}
+
+
 def normalize(record, host, boot, *, source):
     if not isinstance(record, dict) or record.get("event_type") not in KINDS:
         raise ValueError("Unsupported event kind")
@@ -266,6 +281,10 @@ def normalize(record, host, boot, *, source):
         event["exe_shell"] = "size"                        # the kernel-resolved executable has a host shell's size under another name
     if record["event_type"] == "network_connect" and payload.get("syscall_only") is True:
         event["syscall_only"] = True
+    if record["event_type"] == "process_exec" and payload.get("args") is not None:
+        line = command_line(payload, target.get("path") or payload.get("filename"))
+        if line:
+            event["cmdline"] = line                        # masked evidence; never interpreted (docs/MONITORING.md)
     return event
 
 
@@ -286,7 +305,53 @@ def validate(event):
         if "typed" in event["target"]: text(event["target"]["typed"])
         if event["target"].get("resolution") not in RESOLUTIONS | {None}: raise ValueError("Invalid path resolution")
         if event["target"].get("via") not in VIAS | {None}: raise ValueError("Invalid path origin")
+    line = event.get("cmdline")
+    if line is not None:
+        if (not isinstance(line, dict) or not isinstance(line.get("args"), list) or len(line["args"]) > _cmdline.MAX_ARGS
+                or not all(isinstance(a, str) and len(a) <= 4 * _cmdline.MAX_ARG and "\x00" not in a for a in line["args"])
+                or sum(map(len, line["args"])) > 4 * _cmdline.MAX_TOTAL):
+            raise ValueError("Invalid command line")
     return event
+
+
+# Destinations an "external" rule does not count: loopback, private, link-local and unspecified addresses.
+_LOCAL_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "0.0.0.0/32",
+    "::1/128", "fe80::/10", "fc00::/7", "::/128"))
+
+
+def external(address):
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return not any(ip.version == net.version and ip in net for net in _LOCAL_NETWORKS)
+
+
+def rule_view(event, path, how, typed, tcp):
+    """The typed fields an adapted rule (security.rules) may judge. Built from the event and the
+    paths detect() already placed; nothing here is text from a rule."""
+    target = event["target"]
+    view = {"kind": event["kind"], "process": event.get("process", ""), "uid": event["uid"], "protocol": "tcp" if tcp else event.get("protocol", "unknown")}
+    if event["kind"] == "network_connect":
+        view.update(address=target["address"], port=target["port"], external=external(target["address"]))
+    else:
+        view.update(path=path, basename=path.rsplit("/", 1)[-1], resolution=how or "", write=bool(target.get("write")),
+                    watched=event["kind"] == "file_open" and watched(path, how, typed))
+        line = event.get("cmdline") if event["kind"] == "process_exec" else None
+        if isinstance(line, dict) and isinstance(line.get("args"), list):
+            view.update(args=list(line["args"]), args_text=" ".join(line["args"]))
+    return view
+
+
+def adapted_rule(event, path, how, typed, tcp):
+    """The adapted-rule match for an event no built-in rule took, or None. A failure to load or
+    evaluate the catalogue must never stop the built-in rules, so it yields no match."""
+    try:
+        from .rules import evaluate
+        return evaluate(rule_view(event, path, how, typed, tcp))
+    except Exception:
+        return None
 
 
 def detect(event):
@@ -321,13 +386,25 @@ def detect(event):
         rule = "shell_network_connection"                  # shell_exe: a shell by its executable, whatever its task name
     elif event["kind"] == "network_connect" and not twin and target["port"] in UNUSUAL_PORTS:
         rule = "unusual_connection_attempt"
+    adapted = None
+    if rule is None and not twin:
+        adapted = adapted_rule(event, path, how, typed, tcp)
+        if adapted is None: return None
+        if not adapted["incident"]:
+            # An information-only or shadow rule: noted on the event (stored with it), no incident.
+            event["advisory"] = {"rule": adapted["rule"], "severity": adapted["severity"], "rule_source": adapted["source"]}
+            return None
+        rule, severity = adapted["rule"], adapted["severity"]
     if rule is None: return None
     if how == "parent_cwd" and event["kind"] == "file_open" and rule in {"sensitive_file_attempt", "persistence_write_attempt"} \
             and not (watched(path) if rule == "sensitive_file_attempt" else persistence_target(path, event["uid"])):
         # Judged by the name as typed: the directory was only a guess (the parent's, after a `cd` in a subshell),
         # so the incident names what the process typed, not a path it may never have touched (VM 12 Dec: "<start dir>/shadow").
         event = dict(event, target={"path": typed, "resolution": "unresolved", "write": target.get("write", False), "guess": path})
-    return {"schema": 1, "id": event["id"], "event_id": event["id"], "state": "observed",
-            "rule": rule, "severity": severity, "evidence": event,
-            "interpretation": "Deterministic suspicion; entry observation does not prove malicious intent or prevention",
-            "response": "none", "created": time.time()}
+    incident = {"schema": 1, "id": event["id"], "event_id": event["id"], "state": "observed",
+                "rule": rule, "severity": severity, "evidence": event,
+                "interpretation": "Deterministic suspicion; entry observation does not prove malicious intent or prevention",
+                "response": "none", "created": time.time()}
+    if adapted:
+        incident["rule_source"] = adapted["source"]       # fixed attribution from the rule file (security/rules)
+    return incident

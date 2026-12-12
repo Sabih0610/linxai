@@ -54,6 +54,74 @@ still run.
 | 8 | `shell_network_connection` | network_connect | A shell or raw network tool (sh, bash, dash, zsh, ksh, fish, nc variants, socat, telnet) makes a non-UDP outbound connection. | warning | UDP connects do not fire. |
 | 9 | `unusual_connection_attempt` | network_connect | Any process connects to port 1337, 4444, 5554, 6666, 6667, 9999, 12345 or 31337. | warning | Other ports do not fire. |
 
+### Adapted public rules (13 Dec 2026)
+
+After the nine rules above, `detect()` tries rules adapted from the public Falco and Sigma rule sets.
+They are data in `security/rules/falco.json` and `security/rules/sigma.json` (a closed grammar over typed
+event fields; no expression language), each with its source project, original id and title, author,
+licence name, source address, a modified flag and the ATT&CK technique. An incident they raise carries a
+`rule_source` record, and `--explain` and the desktop incident detail print "Rule ... Based on ...".
+Rules that extend a built-in list (offensive tools, network tools) raise `attack_tool_execution`; the
+others have their own names (`web_account_command_execution`, `service_directory_execution`,
+`sudoers_write`, `insmod_execution`, `doas_execution`, `scheduled_job_at`, `malware_callback_port`,
+`ssh_unusual_port`, `bulk_data_removal_tool`). Information-only rules (`network_tool_observed`,
+`user_management_tool`) raise no incident: the match is noted on the stored event (`advisory`). Every
+adapted rule is advisory and selects no response. The list, attributions and licence status are in
+`docs/THIRD_PARTY_RULES.md`. The Sigma licence text has not been read yet. The owner settings are `web_uids` in
+`~/.linxai/monitor.json` (accounts a web server runs as; default `[33]`) and the command-line switch below.
+
+### Command-line capture (13 Dec 2026)
+
+Twelve more adapted rules (`download_exec_from_temp`, `credential_file_copy_from_temp`, `miner_command_line`,
+`history_file_deletion`, `log_clearing_command`, `ufw_disable`, `base64_pipe_to_shell`,
+`wget_download_to_temp`, `dd_process_memory_write`, `immutable_attribute_removed`,
+`setuid_capability_set`, `private_key_or_password_search`) read the command line of a program start. They
+are detection only: no response, no blocking. A rule that needs the command line does nothing for an
+event that has none, so with capture off or unavailable these twelve are silent and the other rules are unchanged.
+
+**How it is captured.** The current execve probe copies the first 6 arguments, 96 bytes each, beside the
+file name (unrolled, constant sizes, no loop; an argument that filled its slot, or an argument past the
+sixth, is marked truncated). The copy is off in the kernel until the loader sets `execve_args_on[0]`,
+which it does only while capture is allowed. If the verifier refuses the current probe, the loader falls
+back to the verified baseline probe, which copies no arguments; the sensor then supplements from
+`/proc/<pid>/cmdline` (root, at most 100 reads a second; accepted only when the process start time matches
+and argument 0 names the executed program), and marks such events `args_source: "proc"` because the process
+may have changed its own command line by then. The sensor report lists the hook `execve_args` when the
+kernel copy is active; `variants.execve` says which probe runs.
+
+**Masking (security/cmdline.py).** Applied in the sensor before a record exists outside the kernel ring and
+again when the monitor normalizes it (idempotent). Masked as `<masked>`: the value after `-p` (unless the
+program uses `-p` for something else, such as mkdir, ssh, cp, mysql's attached `-pVALUE` is masked),
+`--password`, `--passwd`, `--token`, `--secret`, `--key`, `--api-key` and similar flags, in both
+`--flag value` and `--flag=value` form; the password of `curl -u user:pass`; the value of a
+secret-looking `NAME=value` (also inside a longer string, as in `sh -c 'export TOKEN=...'`); the credentials
+in a URL (`https://user:pass@host`); `Authorization`/`Bearer`/`X-Api-Key` header values; and any string of at
+least 24 characters with high entropy that is not a path. Bounds: 8 arguments, 256 characters each, 1024 in
+all; control characters are written `\xNN`. Raw arguments are never written to the sensor log, the event
+store or the ledger. Command-line text is untrusted evidence: it is displayed escaped and no policy or
+response reads it.
+
+**What masking does not catch.** A short secret with no flag, name or URL around it (`tool hunter2`); a
+secret passed on stdin, in the environment or in a file; a secret split across arguments; a flag the list
+does not know (`--pw`); a high-entropy string under 24 characters or one that starts with `/`; any
+argument past the sixth or beyond its first 95 bytes (those bytes are never captured, so they cannot leak,
+but a rule cannot see them either). The command line of a program may itself reveal what a user typed; if that
+is not acceptable on a host, turn capture off.
+
+**Owner switches.** Both default to on; capture reads nothing while either is off.
+
+* Root sensor, `/etc/linxai/broker.json`: `"capture_command_lines": false` stops the kernel copy and the
+  `/proc` supplement. Any value other than a true boolean (a missing key means true) is treated as off.
+* Monitor, `~/.linxai/monitor.json` (an ordinary file you own, not writable by group or others, under 4 KiB):
+  `{"capture_command_lines": false}` removes the command line from every event before it is stored or judged.
+  Only an explicit `false` turns it off.
+
+Restart the sensor or the monitor after editing. The root-side value decides what the kernel copies; the
+monitor-side value only ever reduces what is kept. The change takes effect on the next start of each service.
+
+What masking does not catch is not a new route to anything privileged: an argument cannot select a response
+and `security/kernel.py`, the broker and the response policies are unchanged.
+
 Paths are canonicalized first, so `/tmp//x` or `/etc/./shadow` cannot step around
 a rule. An IPv4-mapped IPv6 destination (`::ffff:a.b.c.d`) is judged as its IPv4
 address. Before queuing, the sensor drops file opens that no rule can use and

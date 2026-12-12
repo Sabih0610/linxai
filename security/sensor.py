@@ -227,14 +227,14 @@ def serve(conn, uid, buffer, state):
     ipc.send(conn, result)
 
 
-def capture(buffer, stop):
+def capture(buffer, stop, capture_args=True):
     try:
-        _capture(buffer, stop)
+        _capture(buffer, stop, capture_args)
     except BaseException as exc:
         buffer.status.update(state="unavailable", error=type(exc).__name__)
 
 
-def _capture(buffer, stop):
+def _capture(buffer, stop, capture_args=True):
     # Reuse existing probes/callback decoding; bypass the legacy unbounded log writer.
     from ebpf.daemon import DRAIN_INTERVAL_S, drain, eBPFDaemon
     # The rings are drained every 50 ms, so one drain can deliver a burst; room for 8192 admitted events.
@@ -252,11 +252,13 @@ def _capture(buffer, stop):
         def _on_lost(self, lost):
             buffer.loss("kernel_lost", lost)
     collector = Collector("/var/lib/linxai-sensor/unused.jsonl", filter_noise=False)
+    collector.capture_args = capture_args is True        # set before any probe loads; anything but True reads nothing
     probes = []
     try:
         for loader in (collector._load_execve, collector._load_connect, collector._load_openat):
             probes.append(loader())
-        buffer.status.update(state="ready", hooks=["execve", "connect", "openat"], delivery="ringbuf-timed")
+        buffer.status.update(state="ready", hooks=["execve", "connect", "openat"] + (["execve_args"] if getattr(collector, "hooks", {}).get("execve_args") else []),
+                             delivery="ringbuf-timed")
         last_drops = 0.0
         while not stop.is_set():
             drain(probes)
@@ -295,8 +297,12 @@ def main():
     info = config_path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
         raise PermissionError("Unsafe owner configuration")
-    owner_uid = json.loads(config_path.read_text())["owner_uid"]
+    config = json.loads(config_path.read_text())
+    owner_uid = config["owner_uid"]
     if type(owner_uid) is not int or owner_uid <= 0: raise ValueError("Ordinary owner required")
+    # Root-side default for command-line capture (13 Dec 2026): on, unless the root-owned configuration says
+    # `"capture_command_lines": false`. Anything but a true boolean turns it off (fail closed).
+    capture_args = config.get("capture_command_lines", True) is True
     state = Store("/var/lib/linxai-sensor/events.sqlite", uid=0)
     host = hashlib.sha256(Path("/etc/machine-id").read_bytes()).hexdigest()
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -313,7 +319,7 @@ def main():
         info = path.lstat()
         if not stat.S_ISSOCK(info.st_mode) or info.st_uid != 0: raise PermissionError("Unknown sensor socket entry")
         path.unlink()
-    thread = threading.Thread(target=capture, args=(buffer, stop), daemon=True)
+    thread = threading.Thread(target=capture, args=(buffer, stop, capture_args), daemon=True)
     thread.start()
     clients = Connections(lambda conn, uid: serve(conn, uid, buffer, state), on_drop=lambda: buffer.count("clients_dropped"))
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
