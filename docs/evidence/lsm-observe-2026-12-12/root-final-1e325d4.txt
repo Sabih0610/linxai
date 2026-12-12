@@ -1,0 +1,127 @@
+=== 1 redeploy
+== bundle: 1e325d4 commit 1e325d4000c4 clean
+bundle files verified: 10
+trusted manifest verified: 83 files
+waiting for probe compilation/attachment...
+== kernel 6.8.0-155-generic; LSMs: lockdown,capability,landlock,yama,apparmor,bpf
+linxai-broker    active=active    enabled=disabled
+linxai-sensor    active=active    enabled=disabled
+linxai-policy    active=active    enabled=disabled
+linxai-face      active=inactive  enabled=not-found
+linxai-core      active=inactive  enabled=not-found
+linxai-ebpf      active=inactive  enabled=not-found
+socket: srw-rw-rw- 1 root root 0 Dec 12 01:22 /run/linxai/broker.sock
+socket: srw-rw-rw- 1 root root 0 Dec 12 01:22 /run/linxai-policy/control.sock
+socket: srw-rw-rw- 1 root root 0 Dec 12 01:22 /run/linxai-sensor/events.sock
+kprobe programs: 7
+lsm programs: 2
+  policy: qualified=True auto_enabled=False policies=4
+     expired 127.0.0.1 4444 82279323
+     expired 127.0.0.1 4444 023abc18
+     expired 127.0.0.1 4444 d3779f84
+     expired 127.0.0.1 4444 a622f9e8
+Dec 12 01:13:27 linxai python3[5644]: linxai-policy: kernel qualification passed: deny,deny-v4mapped,deny-mptcp,deny-fastopen,uid-near-match,port-near-match,address-near-match,v4mapped-address-near-match,udp-near-match,revoke,expiry
+DEPLOYED 1e325d4 for owner uid 1000. Not enabled at boot.
+exit=0
+=== 2 services
+active
+active
+active
+Dec 12 01:13:27 linxai python3[5644]: linxai-policy: kernel qualification passed: deny,deny-v4mapped,deny-mptcp,deny-fastopen,uid-near-match,port-near-match,address-near-match,v4mapped-address-near-ma
+=== 3 sensor journal
+Dec 12 01:22:30 linxai systemd[1]: Stopping linxai-sensor.service - LINxAI independent BCC kernel capture...
+Dec 12 01:22:31 linxai systemd[1]: linxai-sensor.service: Deactivated successfully.
+Dec 12 01:22:31 linxai systemd[1]: Stopped linxai-sensor.service - LINxAI independent BCC kernel capture.
+Dec 12 01:22:31 linxai systemd[1]: linxai-sensor.service: Consumed 44.580s CPU time.
+Dec 12 01:22:32 linxai systemd[1]: Started linxai-sensor.service - LINxAI independent BCC kernel capture.
+=== 4 probe compile check
+probes: /usr/lib/linxai-trusted/ebpf/probes; kernel 6.8.0-155-generic
+execve   current   OK
+execve   baseline  OK
+connect  current   OK
+connect  baseline  OK
+openat   current   OK
+openat   baseline  OK
+lsm      current   OK
+lsm      baseline  OK
+lsm_open current   OK
+lsm_open baseline  OK
+lsm_rename current   OK
+lsm_rename baseline  OK
+lsm_inode current   OK
+lsm_inode baseline  OK
+exit=0
+=== 5 lsm observe check
+probes: /usr/lib/linxai-trusted/ebpf/probes; kernel 6.8.0-155-generic; user linxai
+--- prerequisites
+PASS bpf is in /sys/kernel/security/lsm (lockdown,capability,landlock,yama,apparmor,bpf)
+PASS BTF present (/sys/kernel/btf/vmlinux)
+--- one program at a time: load + attach alone (current variant), then compile the baseline variant
+PASS load+attach lsm current
+PASS compile lsm baseline
+PASS load+attach lsm_open current
+PASS compile lsm_open baseline
+PASS load+attach lsm_rename current
+PASS compile lsm_rename baseline
+PASS load+attach lsm_inode current
+PASS compile lsm_inode baseline
+--- load and attach through the sensor's loader (this process only)
+PASS attach lsm (bprm_check_security)
+PASS attach lsm_open (file_open)
+PASS attach lsm_rename (path_rename)
+PASS attach lsm_inode (inode_permission)
+--- cases (ordinary user, harmless commands)
+PASS exec ./name after cd from a temporary directory - expect kernel path /tmp/lsm-check.RHNSOG/rt-x
+PASS exec through a symlink reports the real file - /usr/bin/true
+PASS a copy of bash named kw is marked as a shell by its size (exe_shell) - 2 host shell sizes known
+PASS exec through /proc/self/root - /usr/bin/true
+FAIL refused read of shadow after cd (inode_permission) - cat exit status 1
+PASS the observation did not change the outcome (cat is refused by file permissions, as without the probe)
+FAIL symlink to shadow reports /etc/shadow
+FAIL '..' traversal to shadow
+FAIL /proc/self/root path to shadow
+PASS write open of a start-up file (file_open, filtered in the kernel)
+PASS rename of a file onto a start-up file name (path_rename)
+PASS control: ordinary files are neither denied nor reported (kernel filter)
+PASS control: the system keeps working with the probes attached
+--- loader report
+{
+ "variants": {
+  "lsm": "current",
+  "lsm_open": "current",
+  "lsm_rename": "current",
+  "lsm_inode": "current"
+ },
+ "hooks": {
+  "lsm_exec": [
+   "bprm_check_security"
+  ],
+  "lsm_open": [
+   "file_open"
+  ],
+  "lsm_rename": [
+   "path_rename"
+  ],
+  "lsm_inode": [
+   "inode_permission"
+  ]
+ },
+ "notes": [],
+ "kernel_paths": true,
+ "superseded": 0
+}
+kernel records seen: 46 | superseded typed twins: 0
+ring drops lsm: 0
+ring drops lsm_open: 0
+ring drops lsm_rename: 0
+ring drops lsm_inode: 0
+RESULT: FAIL (4 failing check(s))
+--- done (exit 1); temporary directory removed, programs detached with the process
+exit=1
+=== 7 after
+active
+active
+active
+9
+ 01:24:26 up 19 min,  3 users,  load average: 5.11, 3.35, 2.10
+=== done
