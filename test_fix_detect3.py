@@ -53,7 +53,7 @@ def judged(kind, payload, uid=1000):
 
 class LsmSourceTests(unittest.TestCase):
     def test_hooks_are_present_and_observe_only(self):
-        for name in ("lsm.c", "lsm_rename.c", "lsm_inode.c"):
+        for name in ("lsm.c", "lsm_open.c", "lsm_rename.c", "lsm_inode.c"):
             text = source(name)
             code = code_of(text)
             self.assertIn("#ifndef LINXAI_BASELINE", text)
@@ -68,7 +68,8 @@ class LsmSourceTests(unittest.TestCase):
             for match in re.finditer(r"return\s+ret\s*;", code):
                 self.assertIn("if (ret)", code[max(0, match.start() - 20):match.start()])
         self.assertIn("LSM_PROBE(bprm_check_security", source("lsm.c"))
-        self.assertIn("LSM_PROBE(file_open", source("lsm.c"))
+        self.assertIn("LSM_PROBE(file_open", source("lsm_open.c"))
+        self.assertNotIn("file_open", code_of(source("lsm.c")))             # exec and open are separate programs
         self.assertIn("LSM_PROBE(path_rename", source("lsm_rename.c"))
         self.assertIn("LSM_PROBE(inode_permission", source("lsm_inode.c"))
 
@@ -80,23 +81,58 @@ class LsmSourceTests(unittest.TestCase):
         self.assertLess(body.index("watched_inodes.lookup"), body.index("bpf_get_current_comm"))
 
     def test_resolved_path_comes_from_the_kernel_object_through_a_per_cpu_buffer(self):
-        text = source("lsm.c")
-        self.assertIn("bpf_d_path(path, event->path", text)
-        self.assertIn("&bprm->file->f_path", text)
-        self.assertIn("&file->f_path", text)
-        self.assertIn("BPF_PERCPU_ARRAY(lsm_scratch", text)             # 512-byte stack limit
-        self.assertIn("bpf_get_current_task_btf()", text)               # d_path needs BTF pointers
-        self.assertIn("BPF_RB_NO_WAKEUP", text)
-        self.assertIn("lsm_dropped", text)                              # a full ring is loss, not silence
-        self.assertNotIn("bpf_probe_read_user", text)                   # nothing the process typed
+        for name, scratch, call in (("lsm.c", "BPF_PERCPU_ARRAY(lsm_scratch", "bpf_d_path(&bprm->file->f_path, event->path"),
+                                    ("lsm_open.c", "BPF_PERCPU_ARRAY(open_scratch", "bpf_d_path(&file->f_path, event->path")):
+            text = source(name)
+            self.assertIn(call, text)
+            self.assertIn(scratch, text)                                # 512-byte stack limit
+            self.assertIn("bpf_get_current_task_btf()", text)           # d_path needs BTF pointers
+            self.assertIn("BPF_RB_NO_WAKEUP", text)
+            self.assertNotIn("bpf_probe_read_user", text)               # nothing the process typed
+        self.assertIn("lsm_dropped", source("lsm.c"))                   # a full ring is loss, not silence
+        self.assertIn("open_dropped", source("lsm_open.c"))
+        self.assertIn("bprm->file->f_inode->i_size", source("lsm.c"))
+
+    def test_verifier_cost_is_bounded_no_byte_compare_loops(self):
+        """The first lsm.c (byte-wise name compares, ~30 chained unrolled loops) was rejected on the lab
+        kernel as too complex. Now: one 24-step hash per name, matched through a map."""
+        for name in ("lsm.c", "lsm_open.c", "lsm_rename.c", "lsm_inode.c"):
+            code = code_of(source(name))
+            loops = re.findall(r"\bfor\s*\(([^)]*)\)|\bwhile\s*\(", code)
+            self.assertLessEqual(len(loops), 1, name)
+            for loop in loops:
+                self.assertIn("NAME_BYTES", loop)                       # the one loop is the constant 24-step hash
+            self.assertNotIn("name_is", code)
+            self.assertLessEqual(code.count("||"), 1, f"{name}: no chains of comparisons (one is the d_path length check)")
+        for name in ("lsm_open.c", "lsm_rename.c"):
+            self.assertNotIn("starts_with", code_of(source(name)))
 
     def test_file_open_is_filtered_in_the_kernel(self):
-        text = source("lsm.c")
-        body = text[text.index("LSM_PROBE(file_open"):]
-        self.assertLess(body.index("if (!watched) return 0;"), body.index("lsm_begin(KIND_OPEN"))
+        body = source("lsm_open.c")
+        body = body[body.index("LSM_PROBE(file_open"):]
+        self.assertLess(body.index("if (!watched) return 0;"), body.index("open_scratch.lookup"))
+        self.assertLess(body.index("if (!watched) return 0;"), body.index("bpf_d_path"))
         for name in ("shadow", "gshadow", "sudoers", "sudoers.d", "authorized_keys", ".bashrc", "cron.d", "ld.so.preload"):
-            self.assertIn(f'"{name}"', body)
+            self.assertIn(name, daemon_module.WATCH_NAMES)              # the names live in the sensor's list, hashed
         self.assertIn("FMODE_WRITE_BIT", body)
+
+    def test_the_name_hash_matches_the_kernel_side_definition(self):
+        text = source("lsm_open.c")
+        self.assertIn("14695981039346656037ULL", text)
+        self.assertIn("1099511628211ULL", text)
+        self.assertEqual(daemon_module.NAME_BYTES, 24)
+        self.assertIn("#define NAME_BYTES 24", text)
+        for macro, value in (("F_ANY", daemon_module.F_ANY), ("F_WRITE", daemon_module.F_WRITE), ("F_DIR", daemon_module.F_DIR),
+                             ("F_DIRW", daemon_module.F_DIRW), ("F_UNIT", daemon_module.F_UNIT), ("F_GRAND", daemon_module.F_GRAND)):
+            for name in ("lsm_open.c", "lsm_rename.c"):
+                self.assertRegex(source(name), rf"#define {macro}\s+{value}\b")
+        # FNV-1a 64 of "" padded to 24 zero bytes, computed independently of daemon.name_hash
+        value = 14695981039346656037
+        for _ in range(24):
+            value = (value * 1099511628211) & (2**64 - 1)
+        self.assertEqual(daemon_module.name_hash(""), value)
+        self.assertEqual(daemon_module.name_hash("a" * 40), daemon_module.name_hash("a" * 23))       # the kernel copies 23 bytes and a NUL
+        self.assertEqual(len({daemon_module.name_hash(n) for n in daemon_module.WATCH_NAMES}), len(daemon_module.WATCH_NAMES))
 
     def test_the_other_probes_were_not_touched(self):
         # execve.c, connect.c and openat.c are the fallback; their baseline hashes are tested in test_fix_detect.
@@ -258,9 +294,18 @@ class FakeTable(dict):
         return [(Fake(ino=k[0], dev=k[1]), v) for k, v in super().items()]
 
 
+class FakeNames(dict):
+    Key = staticmethod(lambda value: value)
+    Leaf = staticmethod(lambda value: value)
+
+
 class FakeBpf:
     def __init__(self, events=None):
-        self.handlers, self.events, self.maps = {}, events or {}, {"watched_inodes": FakeTable()}
+        self.handlers, self.events, self.maps = {}, events or {}, {"watched_inodes": FakeTable(), "watched_names": FakeNames()}
+        self.cleaned = False
+
+    def cleanup(self):
+        self.cleaned = True
 
     def __getitem__(self, table):
         if table in self.maps:
@@ -274,7 +319,8 @@ class FakeBpf:
 
 
 def program_of(text):
-    for marker, name in (("LSM_PROBE(path_rename", "lsm_rename"), ("LSM_PROBE(inode_permission", "lsm_inode")):
+    for marker, name in (("LSM_PROBE(path_rename", "lsm_rename"), ("LSM_PROBE(inode_permission", "lsm_inode"),
+                         ("LSM_PROBE(file_open", "lsm_open")):
         if marker in text:
             return name
     return "lsm"
@@ -301,21 +347,64 @@ class DaemonLsmLoaderTests(unittest.TestCase):
     def test_the_three_programs_attach(self):
         made, _, fakes = self.load({})
         self.assertTrue(made._pairer.active)
-        self.assertEqual(made.hooks["lsm_kernel_paths"], ["bprm_check_security", "file_open"])
+        self.assertEqual(made.hooks["lsm_exec"], ["bprm_check_security"])
+        self.assertEqual(made.hooks["lsm_open"], ["file_open"])
         self.assertEqual(made.hooks["lsm_rename"], ["path_rename"])
         self.assertEqual(made.hooks["lsm_inode"], ["inode_permission"])
         self.assertTrue(made.report()["kernel_paths"])
-        self.assertEqual(set(fakes), {"lsm", "lsm_rename", "lsm_inode"})
+        self.assertEqual(set(fakes), {"lsm", "lsm_open", "lsm_rename", "lsm_inode"})
+        for name in ("lsm_open", "lsm_rename"):                                # the kernel filter's names are loaded by hash
+            table = fakes[name].maps["watched_names"]
+            self.assertEqual(set(table), {daemon_module.name_hash(n) for n in daemon_module.WATCH_NAMES})
+            self.assertEqual(table[daemon_module.name_hash("shadow")], daemon_module.F_ANY)
+        self.assertEqual(dict(fakes["lsm"].maps["watched_names"]), {})                # exec needs no names
         self.assertEqual(set(made._lsm), set(daemon_module.LSM_PROGRAMS))
 
     def test_a_program_that_does_not_load_costs_only_itself_and_says_so(self):
         with self.assertLogs(daemon_module.logger, logging.WARNING) as logged:
             made, _, fakes = self.load({"lsm": "verifier: R1 type=scalar expected=ptr_to_btf_id"})
         self.assertTrue(made._pairer.active)                         # the other two still report
-        self.assertNotIn("lsm_kernel_paths", made.hooks)
+        self.assertNotIn("lsm_exec", made.hooks)
         self.assertIn("lsm_inode", made.hooks)
         self.assertTrue(any(note.startswith("lsm: not loaded") and "ptr_to_btf_id" in note for note in made.notes))
         self.assertIn("error: boom", logged.output[0])
+
+    def test_a_rejected_program_never_removes_another(self):
+        """The first lsm.c held exec and open; its verifier rejection (E2BIG) cost both. Now each is alone."""
+        for rejected in daemon_module.LSM_PROGRAMS:
+            with self.assertLogs(daemon_module.logger, logging.WARNING):
+                made, _, fakes = self.load({rejected: "Argument list too long"})
+            self.assertEqual(set(made._lsm), set(daemon_module.LSM_PROGRAMS) - {rejected}, rejected)
+            self.assertTrue(any(note.startswith(rejected + ": not loaded") for note in made.notes))
+            self.assertTrue(made._pairer.active == bool(made._lsm))
+
+    def test_a_program_whose_names_cannot_be_loaded_counts_as_not_loaded_and_is_detached(self):
+        made, _ = made_daemon()
+        broken = FakeBpf()
+        broken.maps["watched_names"] = types.SimpleNamespace(Key=None, Leaf=None)
+        with patch.object(daemon_module, "_bpf_load_silent", lambda text, cflags=(): broken if "LSM_PROBE(file_open" in text else (_ for _ in ()).throw(RuntimeError("x"))), \
+                self.assertLogs(daemon_module.logger, logging.WARNING):
+            made._load_lsm()
+        self.assertNotIn("lsm_open", made._lsm)
+        self.assertTrue(broken.cleaned)
+        self.assertTrue(any(n.startswith("lsm_open: not loaded") for n in made.notes))
+
+    def test_the_verifiers_last_lines_are_kept_for_the_log(self):
+        import os
+        captured = []
+
+        class Failing:
+            def __init__(self, text=None, cflags=()):
+                os.write(2, b"0: (b7) r0 = 0\nprocessed 1000001 insns (limit 1000000)\nBPF program is too large\n")
+                raise RuntimeError("Failed to load BPF program b'lsm__file_open': Argument list too long")
+        with patch.object(daemon_module, "BPF", Failing):
+            try:
+                daemon_module._bpf_load_silent("x")
+            except RuntimeError as exc:
+                self.assertIn("processed 1000001 insns", exc.verifier_tail)
+                self.assertLessEqual(len(exc.verifier_tail), 700)
+            else:
+                self.fail("must raise")
 
     def test_no_program_loading_leaves_the_sensor_exactly_as_before(self):
         every = {name: "x" for name in daemon_module.LSM_PROGRAMS}

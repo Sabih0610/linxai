@@ -86,14 +86,37 @@ BASELINE_CFLAGS = ["-DLINXAI_BASELINE=1"]
 # Optional observation-only BPF LSM programs (12 Dec 2026), each its own source so a kernel that
 # lacks one hook loses only that one. `kind` selects how a record is decoded (_kernel_record).
 LSM_PROGRAMS = {
-    "lsm": {"table": "lsm_events", "drops": "lsm_dropped", "kind": "lsm", "hook": "lsm_kernel_paths",
-            "functions": ("bprm_check_security", "file_open"),
-            "lost": "kernel-resolved exec and open paths unavailable"},
+    "lsm": {"table": "lsm_events", "drops": "lsm_dropped", "kind": "lsm", "hook": "lsm_exec",
+            "functions": ("bprm_check_security",), "lost": "kernel-resolved exec paths unavailable"},
+    "lsm_open": {"table": "open_events", "drops": "open_dropped", "kind": "lsm", "hook": "lsm_open", "names": True,
+                 "functions": ("file_open",), "lost": "kernel-resolved paths of watched opens unavailable"},
     "lsm_rename": {"table": "rename_events", "drops": "rename_dropped", "kind": "rename", "hook": "lsm_rename",
-                   "functions": ("path_rename",), "lost": "renames into watched places are not seen"},
+                   "functions": ("path_rename",), "names": True, "lost": "renames into watched places are not seen"},
     "lsm_inode": {"table": "inode_events", "drops": "inode_dropped", "kind": "inode", "hook": "lsm_inode",
                   "functions": ("inode_permission",), "lost": "refused attempts on watched files are not seen by inode"},
 }
+# Names the kernel filter of lsm_open.c and lsm_rename.c lets through, as flags (the F_* values of
+# those sources). The kernel looks a name up by the FNV-1a hash of its first 24 bytes, so no string is
+# compared in the kernel (the first version, with byte compares, was rejected by the verifier).
+F_ANY, F_WRITE, F_DIR, F_DIRW, F_UNIT, F_GRAND = 1, 2, 4, 8, 32, 64
+WATCH_NAMES = {"shadow": F_ANY, "gshadow": F_ANY, "sudoers": F_ANY, "sudoers.d": F_DIR,
+               **dict.fromkeys(("authorized_keys", "authorized_keys2", ".bashrc", ".bash_profile", ".bash_login", ".profile",
+                                ".zshrc", ".zprofile", "ld.so.preload", "rc.local", "environment"), F_WRITE),
+               **dict.fromkeys(("cron.d", "cron.daily", "cron.hourly", "cron.weekly", "cron.monthly", "crontabs", "init.d",
+                                "profile.d", "update-motd.d", "autostart"), F_DIRW),
+               "system": F_UNIT, "user": F_UNIT, "systemd": F_GRAND}
+NAME_BYTES = 24
+
+
+def name_hash(name):
+    """The hash the kernel computes: FNV-1a over 24 bytes, the name cut to 23 bytes and zero padded."""
+    raw = name.encode("utf-8", "replace")[:NAME_BYTES - 1].ljust(NAME_BYTES, b"\0")
+    value = 14695981039346656037
+    for byte in raw:
+        value = ((value ^ byte) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return value
+
+
 # What lsm_inode.c reports, by id: the files whose inode the sensor keeps in its map.
 WATCHED_OBJECTS = {1: "/etc/shadow", 2: "/etc/gshadow", 3: "/etc/sudoers"}
 INODE_REFRESH_S = 10
@@ -302,6 +325,9 @@ def _bpf_load_silent(src: str, cflags=()):
         capture.seek(0)
         text = capture.read(MAX_COMPILER_TEXT * 4).decode("utf-8", "replace")
         exc.compiler_text = compiler_errors(text)
+        size = capture.seek(0, 2)                          # the verifier's log is long and its verdict is at the end
+        capture.seek(max(0, size - 4000))
+        exc.verifier_tail = " | ".join(ln.strip() for ln in capture.read().decode("utf-8", "replace").splitlines()[-8:] if ln.strip())[-700:]
         raise
     finally:
         os.dup2(old_stderr_fd, 2)
@@ -642,15 +668,24 @@ class eBPFDaemon:
         and independent: a failure to compile, pass the verifier or attach is recorded in `notes`
         and the sensor goes on with the kprobe paths exactly as before. Nothing here can deny."""
         for name, spec in LSM_PROGRAMS.items():
+            bpf = None
             try:
                 with open(os.path.join(PROBE_DIR, name + ".c"), "r") as f:
                     src = f.read()
                 bpf = _bpf_load_silent(src)               # the LSM programs attach when loaded
+                if spec.get("names"):
+                    self.fill_watch_names(bpf)
             except Exception as exc:
                 detail = getattr(exc, "compiler_text", "")
+                tail = getattr(exc, "verifier_tail", "")
                 self.notes.append(f"{name}: not loaded ({type(exc).__name__}: {str(exc)[:200]}); {spec['lost']}")
-                logger.warning("eBPF %s probe did not load (%s)%s; continuing without it", name, exc,
-                               f" compiler: {detail}" if detail else "")
+                logger.warning("eBPF %s probe did not load (%s)%s%s; continuing without it", name, exc,
+                               f" compiler: {detail}" if detail else "", f" verifier: {tail}" if tail else "")
+                if bpf is not None:
+                    try:
+                        bpf.cleanup()                   # detach whatever did attach; the other programs are separate objects
+                    except Exception:
+                        pass
                 continue
             self.hooks[spec["hook"]] = list(spec["functions"])
             self.variants[name] = "current"
@@ -670,6 +705,14 @@ class eBPFDaemon:
         self.refresh_shell_sizes()
         if not self._lsm:
             self.notes.append("lsm: kernel-resolved path observation is off; paths are reconstructed in user space")
+
+    @staticmethod
+    def fill_watch_names(bpf):
+        """Load the names the kernel filter lets through (hash -> flags). Without them a program
+        would pass nothing, so a failure here counts as the program not loading."""
+        table = bpf["watched_names"]
+        for name, flags in WATCH_NAMES.items():
+            table[table.Key(name_hash(name))] = table.Leaf(flags)
 
     def refresh_shell_sizes(self):
         """Sizes of the host's shells (stat follows links, so /bin/sh is dash's size)."""

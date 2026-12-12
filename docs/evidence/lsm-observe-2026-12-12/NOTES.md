@@ -58,3 +58,12 @@ is not by itself a loss; growth after the grace degrades for 15 min as before. `
 `read_monitor` records `loss_total`; `component_up` counts a fresh `degraded` monitor as up when the sensor is up and
 neither `gaps` nor `loss_total` grew since the previous cycle (rows without `loss_total` keep the old rule). The
 pass rule and everything else are unchanged.
+
+## Addendum 2: verifier rejection of lsm.c and lsm_rename.c (root run, bundle c2b855a)
+`file_open` and `path_rename` were rejected (E2BIG, ~1036 insns): about thirty byte-wise name compares, each an
+unrolled 24-step loop chained by `||`, exceeded the verifier's complexity budget. Changes: `bprm_check_security` is
+alone in `lsm.c`; `file_open` is in `lsm_open.c`; names are matched by one straight-line 24-step FNV-1a hash per
+name, looked up in a hash map (`watched_names`) the sensor fills from `WATCH_NAMES` (no loops over data, no
+branches in the hash). Each program loads, attaches and is cleaned up on its own; a failure logs the compiler text
+and the verifier's last lines (`exc.verifier_tail`). `lsm-observe-check.sh` loads each program alone first.
+Not verified: the verifier's verdict on the new sources (only the compile step is possible without root).

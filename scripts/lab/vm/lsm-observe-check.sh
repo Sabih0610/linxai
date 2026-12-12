@@ -3,8 +3,9 @@
 # Run ONCE by the owner, with sudo, from a user shell on the lab VM:
 #     sudo bash ~/linxai-lab/<label>/src/scripts/lab/vm/lsm-observe-check.sh [probe-dir]
 #
-# Hooks covered: bprm_check_security, file_open (lsm.c), path_rename (lsm_rename.c), inode_permission
-# (lsm_inode.c). What it does, in order:
+# Hooks covered: bprm_check_security, file_open (lsm_open.c), path_rename (lsm_rename.c), inode_permission
+# (lsm_inode.c); lsm_open.c holds file_open. Each program is loaded alone first, so one rejection is
+# reported by name with the verifier's last lines. What it does, in order:
 #   1. checks the kernel prerequisites (bpf in the LSM list, BTF);
 #   2. compiles every LSM probe in the current and the baseline variant (compiler error shown);
 #   3. loads and attaches the three programs through the sensor's own loader (ebpf/daemon.py
@@ -49,15 +50,23 @@ def verdict(ok, name, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (" - " + detail if detail else ""))
     if not ok: status["fail"] += 1
 
-print("--- compile (current and baseline variant)")
+print("--- one program at a time: load + attach alone (current variant), then compile the baseline variant")
 for name in daemon.LSM_PROGRAMS:
     text = open(os.path.join(probes, name + ".c")).read()
-    for label, flags in (("current", []), ("baseline", ["-DLINXAI_BASELINE=1"])):
-        try:
-            BPF(text=text, cflags=flags).cleanup()
-            verdict(True, f"compile {name} {label}")
-        except Exception as exc:
-            verdict(False, f"compile {name} {label}", f"{type(exc).__name__}: {str(exc)[:300]}")
+    try:
+        alone = daemon._bpf_load_silent(text)          # verifier runs here; LSM programs attach on load
+        verdict(True, f"load+attach {name} current")
+        alone.cleanup()
+    except Exception as exc:
+        verdict(False, f"load+attach {name} current", f"{type(exc).__name__}: {str(exc)[:200]}")
+        for label in ("compiler_text", "verifier_tail"):
+            if getattr(exc, label, ""):
+                print(f"     {label}: {getattr(exc, label)}")   # the verifier's last lines say why (complexity, BTF, helper not allowed)
+    try:
+        BPF(text=text, cflags=["-DLINXAI_BASELINE=1"]).cleanup()
+        verdict(True, f"compile {name} baseline")
+    except Exception as exc:
+        verdict(False, f"compile {name} baseline", f"{type(exc).__name__}: {str(exc)[:300]}")
 
 print("--- load and attach through the sensor's loader (this process only)")
 made = object.__new__(daemon.eBPFDaemon)
