@@ -215,6 +215,8 @@ def run(job, digest, *, call=agent_call, agent=None, ask=input, out=print, clock
             return 1
         return report(final, out)
     except Refused as error:
+        if "Preview expired, consumed or absent" in str(error):     # the agent's own refusal, in plain words (trial of 13 Dec 2026)
+            error = "This preview has expired or was already used (a preview lasts one minute). Ask again in the LINxAI window."
         out(f"{error} {NOT_APPROVED}" if not started else str(error))
         return 1
     except Exception as error:                              # never a traceback in front of the person

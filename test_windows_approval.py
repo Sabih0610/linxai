@@ -290,6 +290,21 @@ class HelperTests(unittest.TestCase):
         self.assertIn("did not issue this job", " ".join(said))
         self.assertNotIn("confirm", agent.methods())
 
+    def test_agent_side_expiry_at_confirm_is_said_in_plain_words(self):
+        # Trial of 13 Dec 2026, case (d): the person waited at the prompt, typed yes, and read "ValueError: Preview expired, consumed or absent".
+        agent, said = FakeAgent(), []
+        def late(method, **fields):
+            if method == "confirm":
+                raise helper.Refused("ValueError: Preview expired, consumed or absent")
+            return agent(method, **fields)
+        with patch.object(helper, "process_start", lambda pid: 1):
+            code = helper.run(JOB, DIGEST, call=late, agent=FakeTextAgent(), ask=lambda p: "yes", out=said.append, clock=lambda: 1010.0, sleep=lambda s: None)
+        text = " ".join(said)
+        self.assertEqual(code, 1)
+        self.assertIn("This preview has expired or was already used", text)
+        self.assertIn("Not approved. Nothing was changed.", text)
+        self.assertNotIn("ValueError", text)
+
     def test_malformed_arguments_never_reach_the_agent(self):
         for job, digest in (("; rm -rf ~", DIGEST), (JOB, "abc"), ("AAAAAAAA-2222-4333-8444-555555555555", DIGEST), (JOB, DIGEST.upper()), ("", ""), (None, None),
                             (JOB + " --x", DIGEST), (JOB, DIGEST + "\n")):
