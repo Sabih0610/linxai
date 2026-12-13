@@ -45,8 +45,10 @@ executor = ["__init__.py", "command_builder.py", "face_auth.py"]
 vps = ["__init__.py", "server_types.py"]
 
 [tool.setuptools.package-data]
+ai = ["phrases.json"]
 ebpf = ["probes/*.c"]
-security = ["*.c"]
+security = ["*.c", "rules/*.json"]
+voice = ["vocabulary.json"]
 
 [tool.uv]
 required-version = "==0.13.3"
