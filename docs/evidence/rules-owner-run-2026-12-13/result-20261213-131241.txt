@@ -1,0 +1,22 @@
+rules-owner-run 20261213-131241 UTC  source tree: /home/linxai/linxai-lab/cf4f49d-user/src  monitor pid: 420479  start epoch: 1797167561
+[1/4] web_account_command_execution: www-data (uid 33) runs /bin/sh -c id
+      exit 0
+[2/4] sudoers_write: one comment line written to /etc/sudoers.d/zz-linxai.rule-test, then removed
+      content check: comment lines only (1 line, mode 400)
+      removed: yes
+[3/4] malware_callback_port: one TCP connect to 203.0.113.7:6789 as linxai, 2 s limit, nothing sent
+      exit 1 (1 = timed out or unreachable; the attempt is what the sensor sees)
+[4/4] ssh_unusual_port: ssh -p 443 to 203.0.113.7 as linxai, 2 s connect timeout, no login
+      exit 255 (255 = could not connect, 124 = timed out)
+waiting 15 s for the sensor and the monitor to settle ...
+--- incidents raised since the start (read-only, from /home/linxai/.linxai/security.sqlite) ---
+    +0.6s  web_account_command_execution      high       {"process": "runuser", "uid": 33, "target": {"path": "/usr/bin/dash", "resolution": "kernel"}}
+    +0.6s  web_account_command_execution      high       {"process": "sh", "uid": 33, "target": {"path": "/usr/bin/id", "resolution": "kernel"}}
+    +2.8s  sudoers_write                      high       {"process": "bash", "uid": 0, "target": {"path": "/etc/sudoers.d/zz-linxai.rule-test", "resolution": "kernel", "write": true, "truncate": true}}
+    +6.3s  malware_callback_port              warning    {"process": "python3", "uid": 1000, "target": {"address": "203.0.113.7", "port": 6789}}
+   +10.7s  ssh_unusual_port                   warning    {"process": "ssh", "uid": 1000, "target": {"address": "203.0.113.7", "port": 443}}
+RESULT malware_callback_port            INCIDENT RAISED
+RESULT ssh_unusual_port                 INCIDENT RAISED
+RESULT sudoers_write                    INCIDENT RAISED
+RESULT web_account_command_execution    INCIDENT RAISED
+result file: /home/linxai/linxai-lab/rules-owner/result-20261213-131241.txt
