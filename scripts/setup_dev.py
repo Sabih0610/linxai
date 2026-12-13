@@ -63,6 +63,13 @@ def main(argv=None):
             available = None
     uv_command = [available] if available else [str(binary), "-m", "uv"]
     if not available:
+        # The interpreter running this script may already carry the pinned uv (a prepared environment
+        # installing a fresh one, also offline). Same version pin as above; nothing is downloaded.
+        own = subprocess.run([sys.executable, "-m", "uv", "--version"], capture_output=True, text=True)
+        if own.returncode == 0 and own.stdout.split()[:2] == ["uv", UV_VERSION]:
+            available = sys.executable
+            uv_command = [sys.executable, "-m", "uv"]
+    if not available:
         if args.offline and not binary.exists():
             parser.error("uv unavailable and no cached environment; perform the initial online setup first")
         if not binary.exists():
