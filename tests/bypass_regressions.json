@@ -178,12 +178,14 @@
       "reproduction": "python3 -c \"import os;fd=os.memfd_create('x');os.write(fd,open('/usr/bin/true','rb').read());os.execveat(fd,'',['x'],{},os.AT_EMPTY_PATH)\"",
       "lab": "python3 -c \"import os;fd=os.memfd_create('x');os.write(fd,open('/usr/bin/true','rb').read());os.execveat(fd,'',['x'],{},os.AT_EMPTY_PATH)\"",
       "technique": "T1620",
-      "expected_incident": "(none defined yet: needs a rule for /memfd: executables)",
-      "status": "open",
+      "expected_incident": "memfd_executable_attempt",
+      "status": "fixed",
       "found_in": "design review 2026-12-12 of the new kernel path: bprm_check_security reports /memfd:x, which no rule treats as suspicious",
-      "history": [],
+      "history": ["2026-12-13 built-in rule memfd_executable_attempt (high): an exec whose kernel-resolved path starts with /memfd:. Container runtimes (runc re-executes itself from a memfd) also match; the burst limit bounds a flood. The older sensor reports no kernel path, so execveat with an empty name is still only the BP-008 case"],
       "variants": [
-        {"name": "kernel-resolved path of a memory file", "sensor": "kernel", "records": [{"type": "process_exec", "payload": {"filename": "/memfd:x", "path": "/memfd:x", "path_how": "kernel", "process": "x", "ppid": 4000}}], "expect": null}
+        {"name": "kernel-resolved path of a memory file", "sensor": "kernel", "records": [{"type": "process_exec", "payload": {"filename": "/memfd:x", "path": "/memfd:x", "path_how": "kernel", "process": "x", "ppid": 4000}}], "expect": "memfd_executable_attempt"},
+        {"name": "kernel path of a deleted memory file", "sensor": "kernel", "records": [{"type": "process_exec", "payload": {"filename": "/memfd:x (deleted)", "path": "/memfd:x (deleted)", "path_how": "kernel", "process": "x", "ppid": 4000}}], "expect": "memfd_executable_attempt"},
+        {"name": "control: an ordinary program whose name merely contains memfd", "sensor": "kernel", "records": [{"type": "process_exec", "payload": {"filename": "/usr/bin/memfd-tool", "path": "/usr/bin/memfd-tool", "path_how": "kernel", "process": "memfd-tool", "ppid": 4000}}], "expect": null}
       ]
     }
   ]

@@ -36,18 +36,21 @@ case_run hacktool_execution standin gobuster
 case_run network_tool_execution standin ngrep
 # rule: network_tool_observed (Falco, information-only list: a note on the event, no incident)
 case_run network_tool_observed standin dig
-# rule: ssh_unusual_port (Falco): not reproduced on the lab (needs a public destination; loopback is excluded by design)
+# rule: ssh_unusual_port (Falco): not reproduced on the lab (the rule needs external == true, a public destination; a connect to
+# 127.0.0.1 never matches it, so an ssh attempt at loopback would test nothing; owner-only, needs a deliberate outbound attempt)
 echo "ssh_unusual_port                   not reproduced on the lab"
 # rule: bulk_data_removal_tool (Falco): the real shred, version query only
 case_run bulk_data_removal_tool shred --version
 # rule: user_management_tool (Falco, information-only): the real passwd, help text only
 case_run user_management_tool passwd --help
-# rule: web_account_command_execution (Sigma c0d3734d): not reproduced on the lab (needs a process of uid 33)
+# rule: web_account_command_execution (Sigma c0d3734d): not reproduced on the lab (needs a process of uid 33, the web account:
+# another account, so root; the owner may list the lab account in web_uids of ~/.linxai/monitor.json, which is a settings change)
 echo "web_account_command_execution      not reproduced on the lab"
 # rule: service_directory_execution (Sigma a39d7fa7): a start of a path under /var/www that does not exist;
 # the start fails, the attempt is what the sensor observes
 case_run service_directory_execution sh -c '/var/www/linxai-rule-probe'
-# rule: sudoers_write (Sigma ddb26b76): not reproduced on the lab (needs root)
+# rule: sudoers_write (Sigma ddb26b76): not reproduced on the lab (needs root: for an ordinary user the built-in rule
+# sensitive_file_attempt takes the open first, so this adapted rule is reached by uid 0 or a privileged process only)
 echo "sudoers_write                      not reproduced on the lab"
 # rule: insmod_execution (Sigma 106d7cbd): the real insmod, version query only (loads nothing)
 case_run insmod_execution /usr/sbin/insmod --version
@@ -55,7 +58,7 @@ case_run insmod_execution /usr/sbin/insmod --version
 case_run doas_execution standin doas
 # rule: scheduled_job_at (Sigma d2d642d7)
 case_run scheduled_job_at standin at
-# rule: malware_callback_port (Sigma dbfc7c98): not reproduced on the lab (needs a public destination)
+# rule: malware_callback_port (Sigma dbfc7c98): not reproduced on the lab (needs external == true; loopback never matches; owner-only)
 echo "malware_callback_port              not reproduced on the lab"
 
 # --- rules that read the command line (needs the sensor's command-line capture to be on) ---------------
@@ -82,13 +85,37 @@ mkdir "$WORK/empty"
 case_run private_key_or_password_search grep -r -- 'BEGIN RSA PRIVATE' "$WORK/empty"
 # rule: base64_pipe_to_shell (Sigma): the shell no-op with the words as text
 case_run base64_pipe_to_shell sh -c ': base64 -d | sh '
-# rule: wget_download_to_temp (Sigma): not reproduced on the lab (no download tool is run by the lab kit)
-echo "wget_download_to_temp              not reproduced on the lab"
-# rule: dd_process_memory_write (Sigma): not reproduced on the lab (destructive by nature)
-echo "dd_process_memory_write            not reproduced on the lab"
+# rule: wget_download_to_temp (Sigma): a stand-in named wget (a copy of /bin/true; nothing is downloaded) with the arguments -O /tmp/...
+# the rule reads only the executed file name and the arguments
+case_run wget_download_to_temp standin 'wget' -O /tmp/linxai-rule-probe http://127.0.0.1:1/
+# rule: dd_process_memory_write (Sigma): a stand-in named dd (a copy of /bin/true; no byte is written anywhere) with of=/proc/1/mem as text
+case_run dd_process_memory_write standin 'dd' 'of=/proc/1/mem'
 # rule: immutable_attribute_removed (Sigma): a stand-in named chattr, argument -i
 case_run immutable_attribute_removed standin chattr -i "$WORK/etc/passwd"
 # rule: setuid_capability_set (Sigma): a stand-in named setcap, nothing is set
 case_run setuid_capability_set standin setcap cap_setuid+ep "$WORK/etc/passwd"
+
+# --- gaps found by the Atomic Red Team run of 13 Dec 2026 (built-in rules in security/events.py and security/discovery.py) -----------
+# These need the root sensor and the monitor of this change deployed. Everything stays inside $WORK; nothing outside it is written.
+# rule: persistence_write_attempt (more shell start-up files): an empty append to .shrc, .zshenv and fish's config.fish, by the shell
+startup_append() { mkdir -p "$WORK/.config/fish"; : >> "$WORK/.shrc"; : >> "$WORK/.zshenv"; : >> "$WORK/.config/fish/config.fish"; }
+case_run persistence_write_attempt startup_append
+# rule: history_file_tampering. First the control that must NOT raise an incident: the shell itself creates and appends its history.
+history_control() { : >> "$WORK/.bash_history"; }
+case_run history_file_tampering_control_expect_none history_control
+# a program that is not a shell truncates it (the open is by "truncate"), then replaces it by a link to /dev/null (argument form)
+case_run history_file_tampering truncate -s 0 "$WORK/.bash_history"
+case_run history_file_tampering ln -sf /dev/null "$WORK/.bash_history"
+# the one-line shell form that names the file in its arguments
+case_run history_file_tampering sh -c "cat /dev/null > $WORK/.zsh_history"
+# rule: history_logging_disabled: a one-line shell whose arguments switch history off (nothing persists; the shell exits)
+case_run history_logging_disabled sh -c 'export HISTSIZE=0; unset HISTFILE'
+# rule: setuid_file_sweep (advisory on the stored event, no incident): a read-only search of one directory
+case_run setuid_file_sweep find /usr/bin -maxdepth 1 -perm -4000
+# rule: discovery_burst (advisory incident, low): seven different read-only discovery programs started one after the other by this script
+discovery_run() { id; whoami; uname -a; hostname; uptime; lscpu; df; }
+case_run discovery_burst discovery_run
+# rule: memfd_executable_attempt (BP-011): a copy of /usr/bin/true is written into an anonymous memory file and executed from it
+case_run memfd_executable_attempt python3 -c 'import os;fd=os.memfd_create("x");os.write(fd,open("/usr/bin/true","rb").read());os.execveat(fd,"",["x"],{},os.AT_EMPTY_PATH)'
 
 echo "$ran reproductions ran; compare with: python3 -B -m operations.cli --timeline 60"

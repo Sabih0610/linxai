@@ -285,6 +285,11 @@ def _main(argv=None):
     if args.forget_phrases:
         return forget_phrases()
     if args.forget_plan_cache:
+        # The only existing option that names a state location is --audit-path (the ledger lives in the state directory):
+        # the cache beside it is the one forgotten. Without it, the default ~/.linxai.
+        if args.audit_path:
+            from ai.plan_cache import FILE_NAME
+            return forget_plan_cache(Path(args.audit_path).expanduser().parent / FILE_NAME)
         return forget_plan_cache()
     if args.status:
         from .status import main_status

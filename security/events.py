@@ -94,13 +94,18 @@ def temp_executable(path, resolution=None):
 # Persistence (13 Nov 2026): places an attacker writes to survive a logout or reboot. Only
 # opens with write intent count, so a shell reading ~/.bashrc at start-up is not an incident.
 PERSISTENCE_SUFFIXES = ("/.ssh/authorized_keys", "/.ssh/authorized_keys2", "/.bashrc", "/.bash_profile", "/.bash_login",
-                        "/.profile", "/.zshrc", "/.zprofile")
+                        "/.profile", "/.zshrc", "/.zprofile",
+                        # 13 Dec 2026 (Atomic Red Team T1546.004-3: an append to ~/.shrc was not seen): the other
+                        # start-up and logout files of the common login shells.
+                        "/.shrc", "/.zshenv", "/.zlogin", "/.zlogout", "/.kshrc", "/.cshrc", "/.tcshrc", "/.login",
+                        "/.bash_logout", "/.config/fish/config.fish")
 PERSISTENCE_PREFIXES = ("/etc/cron", "/var/spool/cron/", "/etc/systemd/system/", "/etc/profile.d/", "/etc/init.d/",
                         "/etc/rc.local", "/etc/ld.so.preload", "/etc/environment", "/etc/update-motd.d/")
 PERSISTENCE_PARTS = ("/.config/systemd/user/", "/.config/autostart/", "/.local/share/systemd/user/")
 # Root legitimately writes most system locations (package upgrades); for root only these count.
 ROOT_PERSISTENCE = ("/etc/ld.so.preload", "/.ssh/authorized_keys", "/.ssh/authorized_keys2")
 WRITE_FLAGS = 0o1 | 0o2 | 0o100 | 0o1000 | 0o2000      # O_WRONLY O_RDWR O_CREAT O_TRUNC O_APPEND
+O_TRUNC, O_APPEND = 0o1000, 0o2000
 
 
 def writes(flags):
@@ -142,6 +147,132 @@ def persistence_target(path, uid=None, resolution=None, typed=None):
     return resolution == "parent_cwd" and _persistence_tail(typed, uid)
 
 
+# Shell history files (13 Dec 2026, Atomic Red Team T1070.003): an open with write intent by a program that is not
+# a shell, or a command whose arguments name the file. A shell saving its own history is the normal writer and is
+# never judged here: bash writes ~/.bash_history with O_APPEND (histappend) or with O_TRUNC at exit, zsh and fish
+# rewrite theirs. The consequence, stated in docs/MONITORING.md: `: > ~/.bash_history`, `echo > ~/.bash_history` and
+# `cat /dev/null > ~/.bash_history` typed into a shell are opened by that shell and cannot be told from it saving
+# its history; only a one-line `sh -c` form that is visible in the arguments is judged.
+HISTORY_SUFFIXES = ("/.bash_history", "/.zsh_history", "/.sh_history", "/.ksh_history", "/.zhistory", "/.history",
+                    "/.local/share/fish/fish_history")
+SHELL_NAMES = frozenset({"sh", "bash", "dash", "zsh", "ksh", "fish", "ash", "csh", "tcsh", "mksh", "busybox"})
+
+
+def history_target(path, resolution=None, typed=None):
+    if not isinstance(path, str) or not path:
+        return False
+    if not path.startswith("/"):
+        tail = _tail(path) or ("/" + path)
+        return tail.endswith(HISTORY_SUFFIXES)               # unresolved: judged by its tail
+    if canonical(path).endswith(HISTORY_SUFFIXES):
+        return True
+    return resolution == "parent_cwd" and history_target(typed)
+
+
+def history_overwrite(target, process, path, how, typed):
+    """True for a write open of a history file by a program that is not a shell and does not only append."""
+    if not target.get("write") or process in SHELL_NAMES or not history_target(path, how, typed):
+        return False
+    return not (target.get("append") and not target.get("truncate"))
+
+
+_HISTORY_NAMES = frozenset(item[1:] for item in HISTORY_SUFFIXES if item.count("/") == 1)
+
+
+def _history_arg(arg):
+    """An argument that names a shell history file: a path ending in one of the suffixes, or the bare file name."""
+    arg = arg.strip("\"'") if isinstance(arg, str) else arg
+    return isinstance(arg, str) and bool(arg) and (arg.endswith(HISTORY_SUFFIXES) or arg in _HISTORY_NAMES)
+
+
+def _redirects_to_history(words):
+    """A shell word list in which `>` or `>|` (not `>>`, not `2>`) is directly followed by a history file name."""
+    for i, word in enumerate(words):
+        bare = word.lstrip(">|&")
+        lead = word[:len(word) - len(bare)]
+        if lead not in (">", ">|", "&>"):
+            continue
+        if _history_arg(bare) or (not bare and i + 1 < len(words) and _history_arg(words[i + 1])):
+            return True
+    return False
+
+
+def _words(args):
+    return " ".join(args).replace(";", " ; ").replace("&&", " && ").split()
+
+
+def history_command(basename, args):
+    """True when the captured arguments of an executed program overwrite, link away or replace a shell history file.
+    Judged on the masked argument vector only (at most six arguments are captured); never interpreted further."""
+    if not isinstance(args, list) or len(args) < 2:
+        return False
+    rest = args[1:]
+    named = [a for a in rest if _history_arg(a)]
+    if basename == "truncate":
+        return bool(named)
+    if basename == "dd":
+        return any(a.startswith("of=") and _history_arg(a[3:]) for a in rest)
+    if basename == "tee":
+        return bool(named) and not any(a in {"-a", "--append"} for a in rest)
+    if basename == "ln":
+        return bool(named) and "/dev/null" in rest
+    if basename == "cp":
+        return _history_arg(rest[-1]) and "/dev/null" in rest
+    if basename in {"mv", "install"}:
+        return _history_arg(rest[-1])                     # something now replaces the file
+    if basename in SHELL_NAMES and "-c" in rest:
+        words = _words(rest)
+        if _redirects_to_history(words):
+            return True
+        has = any(_history_arg(w) for w in words)
+        return has and ("truncate" in words or ("/dev/null" in words and ("ln" in words or "cp" in words)))
+    return False
+
+
+# Shell built-ins that stop a shell from recording its commands (T1690). They have no exec of their own: only a
+# command line that carries them (env VAR=... program, sh -c 'unset HISTFILE; ...') is visible to the sensor.
+_HIST_ASSIGN_OFF = {"HISTFILE": ("", "/dev/null"), "HISTSIZE": ("0",), "HISTFILESIZE": ("0",),
+                    "HISTCONTROL": ("ignorespace", "ignoreboth"), "HISTIGNORE": ("*",)}
+
+
+def history_logging_off(basename, args):
+    """True when the captured arguments of a shell -c, env or export command turn shell history logging off."""
+    if not args or not isinstance(args, list) or basename not in SHELL_NAMES | {"env"}:
+        return False
+    if basename != "env" and "-c" not in args[1:]:
+        return False
+    words = _words(args[1:])
+    for i, word in enumerate(words):
+        clean = word.strip("\"'")
+        name, eq, value = clean.partition("=")
+        if eq and name in _HIST_ASSIGN_OFF and value.strip("\"'") in _HIST_ASSIGN_OFF[name]:
+            return True
+        if clean == "unset" and any(w.strip("\"'") in _HIST_ASSIGN_OFF for w in words[i + 1:i + 4]):
+            return True
+        if clean == "set" and words[i + 1:i + 3] == ["+o", "history"]:
+            return True
+        if clean == "history" and words[i + 1:i + 2] == ["-c"]:
+            return True
+    return False
+
+
+# Discovery advisories (information only, no incident). A sweep for set-uid or set-gid files is the textbook
+# step before a privilege-escalation attempt, and ordinary users rarely run it.
+SWEEP_MODES = frozenset({"4000", "2000", "6000", "u=s", "g=s", "u=s,g=s", "g=s,u=s", "u+s", "g+s", "ug+s"})
+
+
+def setuid_sweep(basename, args):
+    """find ... -perm -4000 (or /4000, -2000, -u=s ...): the search for set-uid and set-gid programs."""
+    if basename != "find" or not isinstance(args, list):
+        return False
+    return any(arg == "-perm" and nxt.lstrip("-/+") in SWEEP_MODES for arg, nxt in zip(args, args[1:]))
+
+
+def memfd_target(path):
+    """An executable that exists only as an anonymous memory file (memfd_create then execveat): no path to judge."""
+    return isinstance(path, str) and path.startswith("/memfd:")
+
+
 AF_INET, AF_INET6 = 2, 10
 # Requirement 39: a shell or raw network tool making an outbound TCP connection is the
 # kernel-visible shape of a reverse shell (e.g. bash /dev/tcp, nc -e, socat exec).
@@ -173,7 +304,8 @@ def admit(record):
         except ValueError:
             return True
         path, how, typed = target["path"], resolution_of(target), target.get("typed", target["path"])
-        return watched(path, how, typed) or (writes(payload.get("flags")) and persistence_target(path, payload.get("uid"), how, typed))
+        return watched(path, how, typed) or (writes(payload.get("flags")) and (persistence_target(path, payload.get("uid"), how, typed)
+                                                                               or history_target(path, how, typed)))
     if kind == "network_connect":
         family = payload.get("family")
         return family in (None, AF_INET, AF_INET6) and payload.get("dest_port") not in (0, None)
@@ -267,6 +399,8 @@ def normalize(record, host, boot, *, source):
         target = file_target(payload)
         if record["event_type"] == "file_open" and type(payload.get("flags")) is int:
             target["write"] = writes(payload["flags"])
+            if payload["flags"] & O_TRUNC: target["truncate"] = True      # history_overwrite tells a rewrite from an append
+            if payload["flags"] & O_APPEND: target["append"] = True
     subject = hashlib.sha256(f"{host}:{boot}:{uid}:{pid}:{start}".encode()).hexdigest() if start else None
     event = {"schema": 1, "id": str(uuid4()), "host": text(host, 128), "boot": text(boot, 128),
             "kind": record["event_type"], "protocol": {6:"tcp",17:"udp"}.get(payload.get("protocol"),"unknown"), "uid": uid, "pid": pid, "ppid": integer(payload.get("ppid", 0)),
@@ -375,6 +509,8 @@ def detect(event):
         if how == "unresolved" and event["kind"] == "process_exec" and isinstance(placed, str) and placed.startswith("/"):
             path, how = placed, "cwd"                      # the monitor placed it for a sensor that did not
         if path.startswith("/"): path = canonical(path)
+    line = event.get("cmdline") if event["kind"] == "process_exec" else None
+    argv = line.get("args") if isinstance(line, dict) and isinstance(line.get("args"), list) else None
     twin = redundant_connect(event)        # the transport record of the same connection carries the rules
     # Real-kernel connects are TCP when the transport hook says so; other sources may not say.
     tcp = event.get("protocol") == "tcp" or (event.get("source") != "kernel" and event.get("protocol") != "udp")
@@ -385,8 +521,12 @@ def detect(event):
         severity = "high"
     elif event["kind"] == "file_open" and target.get("write") and persistence_target(path, event["uid"], how, typed):
         rule = "persistence_write_attempt"
+    elif event["kind"] == "file_open" and history_overwrite(target, event.get("process", ""), path, how, typed):
+        rule = "history_file_tampering"                     # a program that is not a shell rewrote a shell history file
     elif event["kind"] == "file_open" and event["uid"] != 0 and not facts.get("privileged") and watched(path, how, typed):
         rule = "sensitive_file_attempt"
+    elif event["kind"] == "process_exec" and memfd_target(path):
+        rule, severity = "memfd_executable_attempt", "high"  # BP-011: fileless execution, memfd_create then execveat
     elif event["kind"] == "process_exec" and temp_executable(path, how):
         rule = "temporary_executable_attempt"
     elif event["kind"] == "process_exec" and path.rsplit("/", 1)[-1] in ATTACK_TOOLS:
@@ -395,10 +535,20 @@ def detect(event):
         rule = "shell_network_connection"                  # shell_exe: a shell by its executable, whatever its task name
     elif event["kind"] == "network_connect" and not twin and target["port"] in UNUSUAL_PORTS:
         rule = "unusual_connection_attempt"
+    elif event["kind"] == "process_exec" and not twin and history_command(path.rsplit("/", 1)[-1], argv):
+        rule = "history_file_tampering"                     # truncate, link to /dev/null, overwrite: named in the arguments
+    elif event["kind"] == "process_exec" and not twin and history_logging_off(path.rsplit("/", 1)[-1], argv):
+        rule = "history_logging_disabled"                   # sh -c / env that switches shell history off (T1690)
     adapted = None
     if rule is None and not twin:
         adapted = adapted_rule(event, path, how, typed, tcp)
-        if adapted is None: return None
+        if adapted is None:
+            if event["kind"] == "process_exec" and setuid_sweep(path.rsplit("/", 1)[-1], argv):
+                # Information only: noted on the event, never an incident. Many tools run this search; it matters
+                # in a burst (security.discovery) or beside other evidence.
+                event["advisory"] = {"rule": "setuid_file_sweep", "severity": "info",
+                                     "rule_source": {"project": "LINxAI", "note": "original rule, T1548.001 reconnaissance"}}
+            return None
         if not adapted["incident"]:
             # An information-only or shadow rule: noted on the event (stored with it), no incident.
             event["advisory"] = {"rule": adapted["rule"], "severity": adapted["severity"], "rule_source": adapted["source"]}
