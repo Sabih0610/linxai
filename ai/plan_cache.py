@@ -46,6 +46,17 @@ def _scalar(value):
     return type(value) in (str, int, bool) and (not isinstance(value, str) or (len(value) <= MAX_VALUE_CHARS and "\x00" not in value))
 
 
+def _optional(action):
+    """Names of the parameters of `action` whose declared default is None (the registry's own dataclass), so a None
+    value for one of them means "not given". Nothing else may be None: a required parameter left empty is not stored."""
+    import dataclasses
+    from operations.registry import ACTIONS
+    kind = getattr(ACTIONS[action], "parameter_type", None)
+    if not dataclasses.is_dataclass(kind):
+        return frozenset()
+    return frozenset(f.name for f in dataclasses.fields(kind) if f.default is None)
+
+
 def clean_plan(plan, actions=None, intents=None):
     """{"action", "parameters", "intent"} when `plan` is a cacheable typed plan, else None."""
     from operations.registry import ACTIONS
@@ -60,10 +71,16 @@ def clean_plan(plan, actions=None, intents=None):
         return None
     if not isinstance(parameters, dict) or len(parameters) > MAX_PARAMETERS:
         return None
+    optional, kept = _optional(action), {}
     for key, value in parameters.items():
-        if not isinstance(key, str) or key.lower() in _FORBIDDEN_KEYS or not _scalar(value):
+        if not isinstance(key, str) or key.lower() in _FORBIDDEN_KEYS:
             return None
-    return {"action": action, "parameters": dict(parameters), "intent": intent}
+        if value is None and key in optional:
+            continue                         # legitimately empty (a service plan's port checks): stored as absent
+        if not _scalar(value):
+            return None
+        kept[key] = value
+    return {"action": action, "parameters": kept, "intent": intent}
 
 
 class PlanCache:

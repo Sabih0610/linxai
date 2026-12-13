@@ -70,6 +70,32 @@ adapted rule is advisory and selects no response. The list, attributions and lic
 `docs/THIRD_PARTY_RULES.md`. The Sigma licence text has not been read yet. The owner settings are `web_uids` in
 `~/.linxai/monitor.json` (accounts a web server runs as; default `[33]`) and the command-line switch below.
 
+### Detection gaps closed after the Atomic Red Team run (13 Dec 2026)
+
+The ordinary-user run (`docs/evidence/atomic-red-team-2026-12-13/`) left these gaps. **These are built-in rules in
+`security/events.py`, `security/monitor.py` and `security/discovery.py` (trusted, root-side code under `security/`): they take effect
+only after the owner redeploys the monitor and sensor** (the monitor and `events.py` run as the ordinary user but are part of the
+deployed package; `admit()` also runs in the root sensor). Nothing was run on a VM for this change: the evidence is offline tests
+(`test_fix_detect6.py`) on synthetic records. Auto-response stays off; all of these are detection only.
+
+| Rule | Severity | Fires when | Does NOT cover |
+|---|---|---|---|
+| `history_file_tampering` | warning | (a) a write open of a shell history file (`.bash_history`, `.zsh_history`, `.sh_history`, `.ksh_history`, `.zhistory`, `.history`, fish's `fish_history`) by a program that is not a shell and does not only append (`truncate`, `cat`, `tee`, `python`, an editor); the sensor now lets these write opens through `admit()`. (b) a command whose captured arguments overwrite or link away the file: `truncate`, `ln ... /dev/null`, `cp /dev/null`, `tee` (without `-a`), `dd of=`, `mv`/`install` onto it, or a one-line `sh -c` whose text redirects (`>`, `>\|`, not `>>`, not `2>`) into it. | A shell's own writes are never judged: bash saves history with `O_APPEND` (histappend) or `O_TRUNC` at exit, zsh and fish rewrite theirs, so an open by a shell is the normal case. Therefore `: > ~/.bash_history`, `echo > ~/.bash_history` and `cat /dev/null > ~/.bash_history` typed into a shell (the shell opens the file, comm `bash`/`sh`) are **not** detected; only the visible `sh -c` one-liner form is. Atomic T1070.003 "echo" and "cat dev/null" are therefore expected to stay undetected when run from a shell script; "truncate" and "ln dev/null" should now be seen. Opens whose path the sensor could not place are judged by their file-name tail. `rm`/`unlink`/`shred` stay with `history_file_deletion`. |
+| `history_logging_disabled` | warning | The captured arguments of `sh/bash/dash/zsh/... -c` or `env` set `HISTFILE=/dev/null` (or empty), `HISTSIZE=0`, `HISTFILESIZE=0`, `HISTCONTROL=ignorespace/ignoreboth`, `HISTIGNORE=*`, or run `unset HISTFILE`, `set +o history`, `history -c`. | **Not observable:** these are shell built-ins; typed into an interactive shell, set in a script file, in `~/.bashrc` (the write is seen by `persistence_write_attempt`, the content is not) or as a `HISTFILE=/dev/null bash` prefix assignment (the environment is not in the captured arguments) they produce no exec and no event. Only six arguments of 96 bytes are captured, so a long command may be cut. A legitimate `HISTCONTROL=ignorespace` in a one-line `sh -c` fires. |
+| `memfd_executable_attempt` | high | A program is executed whose kernel-resolved path starts with `/memfd:` (memfd_create then execveat; BP-011). | Container runtimes (runc re-executes itself from a memfd) match too; the 30-per-minute incident budget bounds a flood. Needs the kernel path (LSM exec record); the older tracepoint record has no path to judge (BP-008). |
+| `setuid_file_sweep` | info (advisory on the stored event, **no incident**) | `find ... -perm -4000 / /4000 / -2000 / -u=s` and similar set-uid/set-gid searches. | Reads and `ls -l` pipelines are not seen. |
+| `discovery_burst` | low (advisory incident, response `advisory`) | Six different discovery programs (whoami, id, uname, ps, ss, lsmod, hostname, uptime, ip, getent, env, `find -perm -4000`, `sudo -l`, `docker ps` and others, see `security/discovery.py`) are started by the same non-root parent process within 60 seconds. One advisory per parent per window; memory is bounded (512 parents, 16 tool names each). | Shell built-ins and `cat /etc/passwd` are not exec events, so a discovery done that way does not count. Root is never counted. A login script or an installer that runs six of these raises it too (it is a hint, not an intrusion). Tools spread over several parents or over more than a minute do not count. A single discovery command is never reported, by design: about 40 of the 56 undetected atomics are plain discovery and a rule per command would bury real incidents. |
+
+Rule 4 (`persistence_write_attempt`) now also covers `~/.shrc`, `.zshenv`, `.zlogin`, `.zlogout`, `.kshrc`, `.cshrc`, `.tcshrc`, `.login`,
+`.bash_logout` and `~/.config/fish/config.fish` (it already covered `.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, `.zshrc`,
+`.zprofile`). The kernel LSM hook's own name list (`ebpf/daemon.py WATCH_NAMES`) was **not** changed: the open tracepoint path, which
+`admit()` filters, delivers these opens, and the LSM path stays an additional source for the older names.
+
+**BP-007 cross-batch ordering (monitor).** A connect of a copied shell whose exec record (the one carrying the kernel's `exe_shell: size`
+mark) is read in a later batch used to be judged with no mark and never again. The monitor now keeps connects that raised no incident for
+10 seconds (at most 256, oldest dropped, TCP kernel connects of non-shell names only) and judges them again when the mark of their
+process arrives; such an incident carries `late_mark: true`. A mark that arrives after 10 seconds is not applied.
+
 ### Command-line capture (13 Dec 2026)
 
 Twelve more adapted rules (`download_exec_from_temp`, `credential_file_copy_from_temp`, `miner_command_line`,

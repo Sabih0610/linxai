@@ -9,7 +9,8 @@ import time
 
 from operations.store import Store
 from operations.supervised import SupervisedLinuxAdapter
-from .events import detect, validate, watched
+from .events import SHELL_TOOLS, detect, validate, watched
+from .discovery import DiscoveryBurst
 from .exfil import Correlator
 from .sensor import SensorClient
 
@@ -31,6 +32,9 @@ STARTUP_GRACE_S = 30.0
 # stored per INCIDENT_WINDOW_S; the rest are counted in status["suppressed"] and their events
 # are kept and labelled, so a loop of cheap detections cannot push other incidents out.
 INCIDENT_BURST, INCIDENT_WINDOW_S, BURST_KEYS = 30, 60.0, 512
+# BP-007 (cross-batch): a connect whose exec record (the one that marks a copied shell) arrives in a LATER batch is
+# remembered for PENDING_S seconds (at most PENDING_LIMIT, oldest dropped) and judged again when the mark arrives.
+PENDING_S, PENDING_LIMIT = 10.0, 256
 _NOT_RUNNING = frozenset({"FileNotFoundError", "ConnectionRefusedError", "ConnectionResetError", "BrokenPipeError"})
 
 
@@ -105,6 +109,8 @@ class Monitor:
         self.baseline = baseline
         self.exfil = Correlator()                            # requirement 38, advisory only
         self.bursts = {}                                     # (rule, uid) -> [window start, stored]
+        self.discovery = DiscoveryBurst()                    # advisory pattern of several discovery programs, bounded
+        self.pending = {}                                    # event id -> (connect event, monotonic time): no incident yet, shell mark may follow
         self.shell_images = {}                               # subject -> "size": kernel exec records that marked a copied shell
 
     def _within_budget(self, bursts, incident):
@@ -165,7 +171,7 @@ class Monitor:
 
     def tick(self):
         self.last_batch = 0
-        mark, stage = self.exfil.snapshot(), "sensor"
+        mark, found_mark, stage = self.exfil.snapshot(), self.discovery.snapshot(), "sensor"
         try:
             batch = self.source.poll(self.status["cursor"], self.status["epoch"])
             if batch.get("schema") != 1 or not isinstance(batch.get("events"), list) or len(batch["events"]) > BATCH:
@@ -187,6 +193,7 @@ class Monitor:
             # The kernel's exec record marks a process whose executable has a host shell's size under another
             # name (exe_shell). The connect of that process may be read before its exec record (separate probes),
             # so the marking is collected from the whole batch first and remembered across batches.
+            marked = set()
             if self.source.trusted:
                 for event in batch["events"]:
                     if (isinstance(event, dict) and event.get("kind") == "process_exec" and event.get("source") == "kernel"
@@ -194,6 +201,32 @@ class Monitor:
                         if len(self.shell_images) >= 4096 and event["subject"] not in self.shell_images:
                             self.shell_images.pop(next(iter(self.shell_images)))
                         self.shell_images[event["subject"]] = "size"
+                        marked.add(event["subject"])
+            # BP-007: connects of an earlier batch that had no incident, whose process is now known to run a copy of a shell.
+            now_m = self.monotonic()
+            resolved = {}
+            for key, (old, seen_at) in list(self.pending.items()):
+                if now_m - seen_at > PENDING_S:
+                    resolved[key] = None                          # too old: forgotten
+                elif old.get("subject") in marked:
+                    resolved[key] = None
+                    late = dict(old, exe_shell="size")
+                    try:
+                        incident = detect(late)
+                        if incident and self.lineage:
+                            try:
+                                incident["lineage"] = self.lineage(late)
+                            except Exception:
+                                incident["lineage"] = {"identity": "unavailable", "chain": []}
+                        if incident and self._within_budget(bursts, incident):
+                            incident["late_mark"] = True           # judged again when the shell mark arrived in a later batch
+                            incidents.append(incident)
+                        elif incident:
+                            dropped += 1
+                            suppressed_rules[incident["rule"]] = _count(suppressed_rules.get(incident["rule"])) + 1
+                    except Exception:
+                        pass
+            remember = {}
             for event in batch["events"]:
                 try:
                     validate(event)
@@ -225,6 +258,15 @@ class Monitor:
                         except Exception:
                             incident["lineage"] = {"identity": "unavailable", "chain": []}
                     found = [incident] if incident else []
+                    if (not incident and self.source.trusted and event["kind"] == "network_connect" and event.get("source") == "kernel"
+                            and event.get("protocol") == "tcp" and event.get("exe_shell") != "size" and isinstance(event.get("subject"), str)
+                            and event.get("process") not in SHELL_TOOLS):
+                        remember[event["id"]] = (event, now_m)
+                    try:
+                        burst = self.discovery.observe(event)
+                        if burst: found.append(burst)
+                    except Exception:
+                        pass                              # advisory pattern; the rules above stand
                     try:
                         related = self.exfil.observe(event, incident, lineage=self.lineage)
                         if related: found.append(related)
@@ -266,9 +308,13 @@ class Monitor:
             # cursor commit together, so a failure retries the whole batch.
             self.store.write_batch(records, prune=prune)
             self.status, self.bursts = pending, bursts
+            for key in resolved: self.pending.pop(key, None)
+            self.pending.update(remember)
+            while len(self.pending) > PENDING_LIMIT: self.pending.pop(next(iter(self.pending)))
             self.last_batch = len(batch["events"])
         except Exception as exc:
             self.exfil.restore(mark)                      # the batch is retried: correlate it once
+            self.discovery.restore(found_mark)
             self.status.update(state="unavailable", error=type(exc).__name__, error_stage=stage, updated=self.clock())
             self.status["reason"] = describe(self.status)
             try:

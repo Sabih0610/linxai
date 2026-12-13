@@ -521,3 +521,12 @@ Not in the batch although tempting: `Read sensitive file trusted after startup` 
 * A "portable" verdict says the fields exist. It does not say the rule is quiet, correct or fast: all exec events already pass through `detect()`, and adding rules adds cost per event on a 2-vCPU lab VM where capture loss has already been observed.
 * Counts are of rule files, not of distinct detections: several rules overlap (for example four Sigma rules for `/tmp` execution and shell spawning).
 * Licence text for DRL 1.1 was not read (section 5.2). Nothing here is legal advice.
+
+## 8. Rules added on 13 Dec 2026 (original LINxAI logic, not adapted from Falco or Sigma)
+
+`history_file_tampering`, `history_logging_disabled`, `memfd_executable_attempt`, `setuid_file_sweep` and `discovery_burst` were written
+from the Atomic Red Team results (`docs/evidence/atomic-red-team-2026-12-13/`), not from an upstream rule, so they carry no upstream
+attribution and are not listed in `docs/THIRD_PARTY_RULES.md` or in `detection_rule_sources.json` (that file is the research inventory of
+12 Dec and is unchanged). Related upstream Sigma rules for history clearing exist; none was read or copied for this change, and no id or
+author is claimed. Their behaviour and honest limits are in `docs/MONITORING.md` ("Detection gaps closed after the Atomic Red Team run").
+
