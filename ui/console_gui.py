@@ -96,8 +96,8 @@ def _build_dialog(console, parent):
             super().__init__(parent)
             self.setWindowTitle("Servers")
             self.resize(640, 460)
-            self.done = Done()
-            self.done.finished.connect(self.report)
+            self.outcome = Done()
+            self.outcome.finished.connect(self.report)
             outer = QVBoxLayout(self)
             outer.addWidget(self.note("Servers you can manage from this PC. LINxAI signs in with an SSH key only: "
                                       "it never asks for or stores a password."))
@@ -205,14 +205,14 @@ def _build_dialog(console, parent):
                     if client.connect():
                         try:
                             client.call("status")
-                            self.done.finished.emit("ok", "Connected, and the LINxAI agent on the server answered.")
+                            self.outcome.finished.emit("ok", "Connected, and the LINxAI agent on the server answered.")
                         except Exception as exc:
-                            self.done.finished.emit("bad", "Connected to the server, but the LINxAI agent did not answer: "
+                            self.outcome.finished.emit("bad", "Connected to the server, but the LINxAI agent did not answer: "
                                                     + str(exc)[:200] + " Start linxai-agent on the server.")
                     elif client.reason == remote.HOST_KEY_UNKNOWN:
-                        self.done.finished.emit("bad", client.problem + " Press Connect to see its fingerprint and decide.")
+                        self.outcome.finished.emit("bad", client.problem + " Press Connect to see its fingerprint and decide.")
                     else:
-                        self.done.finished.emit("bad", client.problem)
+                        self.outcome.finished.emit("bad", client.problem)
                 finally:
                     client.close()
             threading.Thread(target=work, daemon=True).start()
@@ -230,9 +230,9 @@ def _build_dialog(console, parent):
                 state = console.activate(server)
                 client = console.client
                 if state == remote.CONNECTED:
-                    self.done.finished.emit("ok", f"Connected to {server['name']}.")
+                    self.outcome.finished.emit("ok", f"Connected to {server['name']}.")
                 else:
-                    self.done.finished.emit("bad", client.problem if client else "Not connected.")
+                    self.outcome.finished.emit("bad", client.problem if client else "Not connected.")
             threading.Thread(target=work, daemon=True).start()
 
     return Dialog()

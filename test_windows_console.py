@@ -526,6 +526,26 @@ class ConsoleWindowTests(unittest.TestCase):
         window.timer.stop(); window.clock.stop()
         window.pool.waitForDone(3000); self.app.processEvents(); window.close()
 
+    def test_servers_dialog_closes_and_keeps_qdialog_methods(self):
+        # 13 Dec 2026: an attribute named `done` hid QDialog.done, so Close (and every accept/reject) raised TypeError.
+        from PySide6.QtWidgets import QApplication, QDialog
+        from types import SimpleNamespace
+        from ui import console_gui
+        self.app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "servers.json"
+            console = SimpleNamespace(servers=[], problems=[], client=None, known_hosts=Path(folder) / "known_hosts")
+            try:
+                dialog = console_gui.ServersDialog(console)
+            except AttributeError as exc:
+                self.skipTest(f"the dialog needs more of the console than this stand-in has ({exc})")
+            for name in ("done", "accept", "reject", "close", "open", "exec", "show", "result"):
+                self.assertNotIn(name, vars(dialog), name)             # no instance attribute may hide a QDialog member
+            dialog.show(); self.app.processEvents()
+            dialog.accept(); self.app.processEvents()
+            self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+            self.assertFalse(dialog.isVisible())
+
     def pump(self, predicate=lambda: False, seconds=3):
         end = time.monotonic() + seconds
         while not predicate() and time.monotonic() < end:
