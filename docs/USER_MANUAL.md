@@ -425,8 +425,10 @@ What happens when you confirm one:
    Linux password. Your account must be allowed to authenticate as an administrator
    (on Ubuntu: a member of the `sudo` group).
 4. If face authorization is installed, enrolled, qualified and switched on as primary,
-   the broker tries the camera first. The Settings tab shows the challenge, for example
-   "turn your head left, then right". Any face failure falls back to the password.
+   the broker tries the camera first. A face window opens and tells you which way to lean
+   your head, in your own left and right ("Now lean your head to the left", with a large
+   arrow); Settings repeats the two directions. Any face failure falls back to the password,
+   and the window says why.
    Face as primary is **off by default**.
 5. The broker runs the action and verifies it. The grant is bound to that one operation
    and expires after 30 seconds.
@@ -785,8 +787,29 @@ the primary method by default** and the OS password always remains the fallback.
 
 - Install the face component (INSTALL_MANUAL.md, step 9).
 - Enroll from the Settings tab: **Set up face sign-in…**, then press **Confirm** on the
-  card. Enrollment and revocation always ask for your OS password.
+  card. Enrollment and revocation always ask for your OS password. Once a face is recorded
+  the buttons become **Record again…** and **Delete my face…** (the same Confirm and password
+  steps).
+- While the camera is in use a **face window** opens on your desktop: the camera picture
+  (mirrored like a mirror, so moving your head to your left moves the picture to the left),
+  a box around your face, one instruction ("Move closer", "Only one face may be in the
+  picture", "Hold still and look at the camera", "Now lean your head to the left"), large
+  arrows for the two directions of a check, and "Good frames: n of 20". It ends with
+  "Face recorded." and, in words, why the face is not used yet (face approval is switched off,
+  or it has not passed the administrator's camera test), or with the reason a check failed:
+  the camera could not be opened; too few frames with exactly one face (n of 30); the check
+  ran out of time; the head movement did not match the directions; the face looked flat (photo
+  or screen); the face did not match the recorded face; or the recording is from an older
+  version and must be made again. Only you, at the computer's own screen, can see this
+  window; it is not available from the Windows console or over SSH, and the Windows console
+  has no face buttons at all.
+- The picture is shown live and is not stored: the camera is opened only by LINxAI's root
+  camera worker, the picture is small, held in memory only for the length of the capture and
+  never written to disk or to the audit record. The window only displays; nothing it does
+  can approve or change a check.
 - Templates are stored by root, per account, mode 0600.
+- Because the capture program changed, a face recorded before this window existed must be
+  recorded again (and any qualification repeated).
 
 The liveness check (head-turn challenge) has **no demonstrated spoof resistance**. No
 real camera or spoof test has been completed. Keep `primary_enabled` false in
@@ -852,7 +875,8 @@ real camera or spoof test has been completed. Keep `primary_enabled` false in
   previewed (13 December 2026, `docs/evidence/voice-2026-12-13/`); that is not a person at a
   microphone, a real speaker or noise.
 - Face: no real camera enrollment, spoof or account-isolation test. Voice and face sign-in
-  were not tested on real hardware.
+  were not tested on real hardware. The face window (live picture, instructions, plain failure
+  reasons) has unit tests and an offscreen Qt test only; it has not run with a camera.
 - Windows console: "Approve on the server…" had its first real trial on 13 December 2026. Five
   cases passed on the lab VM (confirm without the window refused, wrong password refused,
   correct password approved, `no` cancelled, expired preview refused) and three console defects

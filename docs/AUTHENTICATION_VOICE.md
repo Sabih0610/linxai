@@ -25,6 +25,46 @@ Attempts are throttled, nonce admission is durable and bounded. Re-enrollment or
 revocation invalidates qualification. Wrong account/match/liveness/challenge,
 stale proof or missing camera never grants permission.
 
+### Guided face window (display only)
+
+Status: unit tests and an offscreen Qt test; **not yet run on hardware**.
+
+While a capture runs, the desktop shows a Face-ID-style window: the camera picture
+(mirrored like a mirror), the detected face outlined, "Good frames n of 20", one plain
+instruction and, for a check, large arrows for the two directions. Enrollment gets a short
+get-ready period (at most 4 s, nothing in it is kept or counted) before the 30 counted reads;
+the check's 2.5 s wait is now spent reading and showing the camera instead of sleeping.
+
+Channel (`security/face_preview.py`): the root capture worker sends non-blocking, size-bounded
+datagrams (grayscale JPEG up to 320x240 and 32 KiB, about 14 a second) to a root-only socket
+`/run/linxai-face/preview.sock` (mode 0600, sender uid checked with SCM_CREDENTIALS). The face
+service keeps only the latest frame in one memory slot, only while a capture is running (30 s
+cap). The owner's window asks the service's existing socket for method `frame`; the service
+answers only the configured `owner_uid` (SO_PEERCRED) and only from an active, local login
+session (`local_active_session`, so an SSH login of the owner is refused). Frames are never
+written to disk, logged or audited; the audit lines are unchanged. The worker never waits for
+the reader: a slow, absent or hostile reader changes nothing, and with no service socket the
+capture is the same. The reply has no score, threshold or template; guidance keys are chosen by
+root code from the face count, face size and frame number, and the service attaches the text.
+Thresholds, frame counts (30 reads, 20 needed), the 0.04 movement rule, parallax and the deadline
+are unchanged. The Windows console gets no preview and no face buttons; the agent API has no
+face-preview method.
+
+Which way is "left": `face_capture.py` measures the face centre in the raw camera image, where
+a "right" challenge means the centre's x grows. The camera faces the person, so that is the
+person's own left. The preview is mirrored, and the instruction and arrow use the person's own
+side (`person_side`, pinned by a unit test). The older Settings text printed the raw words and
+was reversed for the person.
+
+Failure reasons shown to the owner only: camera could not be opened; too few frames with exactly
+one face (n of 30); ran out of time; movement did not match the directions; face looked flat;
+face did not match; no natural movement seen; recorded with an older version (record again);
+camera in use; check could not run. No numeric score or threshold is shown.
+
+**The provider hash changed** (face_capture.py is hashed), so every earlier enrollment and
+qualification stops matching and must be redone. Settings now offers Set up / **Record again**
+and **Delete my face** (`auth.face.revoke`); every preview, Confirm and OS-password step is kept.
+
 Primary face authentication defaults **off** in `deployment/face.example.json`.
 It additionally requires protected real-camera qualification, expiring after
 24 hours and bound to the template, OpenCV version and capture/recognizer source.

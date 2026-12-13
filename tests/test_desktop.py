@@ -513,6 +513,116 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(agent.sent("confirm"), [])
 
 
+@unittest.skipUnless(DESKTOP, "opt in for installed Qt desktop tests")
+class FaceWindowTests(unittest.TestCase):
+    """The Face-ID-style window, driven by a scripted preview source. No camera and no face service."""
+    JPEG = None
+
+    def frame(self):
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtGui import QColor, QImage
+        image = QImage(320, 240, QImage.Format.Format_Grayscale8); image.fill(QColor(90, 90, 90))
+        data, buffer = QByteArray(), QBuffer()
+        buffer.setBuffer(data); buffer.open(QIODevice.OpenModeFlag.WriteOnly); image.save(buffer, "JPEG")
+        import base64
+        return base64.b64encode(bytes(data)).decode()
+
+    def live(self, **changes):
+        reply = {"session": 1, "active": True, "mode": "authenticate", "seq": 1, "need": 20, "steps": 30, "phase": "capture", "good": 7, "step": 12,
+                 "faces": 1, "text": "Now lean your head to the left", "hint": "turn", "arrow": "left", "box": [100, 60, 80, 80], "width": 320,
+                 "height": 240, "label": "service.restart", "frame": self.frame(), "outcome": None,
+                 "enrolled": True, "qualified": True, "primary_enabled": True}
+        reply.update(changes)
+        return reply
+
+    def open(self, source, chrome=None):
+        from PySide6.QtWidgets import QApplication
+        from ui.desktop import build_window
+        self.app = QApplication.instance() or QApplication([])
+        agent = Agent()
+        if chrome is not None: agent.chrome = chrome
+        window = build_window(agent, None, readiness=lambda: READY, face_source=source)
+        self.addCleanup(self.close, window)
+        return window
+
+    def close(self, window):
+        if window.face_timer is not None: window.face_timer.stop()
+        window.timer.stop(); window.clock.stop()
+        window.pool.waitForDone(3000); self.app.processEvents()
+        if window.face_window is not None: window.face_window.close()
+        window.close()
+
+    def pump(self, predicate, seconds=3):
+        deadline = time.monotonic() + seconds
+        while not predicate() and time.monotonic() < deadline:
+            self.app.processEvents(); time.sleep(0.01)
+        return predicate()
+
+    def test_window_opens_while_the_camera_is_in_use_and_shows_one_instruction_then_the_result(self):
+        replies = [{"session": 0, "active": False, "seq": 0, "outcome": None}, self.live(), self.live(seq=2, text="Now lean your head to the right", arrow="right"),
+                   {"session": 1, "active": False, "seq": 2, "need": 20, "steps": 30, "enrolled": True, "qualified": False, "primary_enabled": False,
+                    "outcome": {"kind": "enrolled", "reason": None, "text": "Face recorded."}}]
+        asked = []
+        def source(after):
+            asked.append(after)
+            return replies[min(len(asked) - 1, len(replies) - 1)]
+        window = self.open(source)
+        window.face_timer.setInterval(20)
+        self.assertTrue(self.pump(lambda: window.face_window is not None and window.face_window.isVisible() and "right" in window.face_window.instruction.text()))
+        shown = window.face_window
+        self.assertEqual(shown.bar.maximum(), 20)
+        self.assertTrue(self.pump(lambda: shown.heading.text() == "Face recorded"))
+        self.assertEqual(shown.instruction.text(), "Face recorded.")
+        self.assertIn("It is not used yet", shown.detail.text())
+        self.assertFalse(shown.bar.isVisible())
+        self.assertGreater(max(asked), 0)                                    # it asks only "anything newer than this?"
+
+    def test_a_result_from_before_the_window_opened_is_not_popped_up_and_a_failure_is_explained(self):
+        stale = {"session": 4, "active": False, "seq": 9, "outcome": {"kind": "approved", "text": "Face accepted."}}
+        failed = {"session": 5, "active": False, "seq": 9, "outcome": {"kind": "failed", "reason": "too_few", "good": 7, "total": 30,
+                                                                       "text": "Too few frames had exactly one face (7 of 30)."}}
+        script = [stale, stale, failed]
+        calls = []
+        def source(after):
+            calls.append(1)
+            return script[min(len(calls) - 1, len(script) - 1)]
+        window = self.open(source)
+        window.face_timer.setInterval(20)
+        self.assertTrue(self.pump(lambda: window.face_window is not None and window.face_window.isVisible()))
+        self.assertIn("(7 of 30)", window.face_window.detail.text())
+        self.assertEqual(window.face_window.heading.text(), "Face check did not succeed")
+
+    def test_an_unreachable_service_is_quiet_and_retried_slowly(self):
+        def source(after):
+            raise PermissionError("no preview for you")
+        window = self.open(source)
+        window.face_timer.setInterval(20)
+        self.assertTrue(self.pump(lambda: window.face_hold > time.monotonic()))
+        self.assertIsNone(window.face_window)
+
+    def test_settings_buttons_follow_the_recorded_state(self):
+        window = self.open(lambda after: {"session": 0, "active": False, "seq": 0, "outcome": None})
+        self.assertEqual(sorted(window.face_buttons), ["again", "delete", "setup"])
+        self.assertEqual([window.face_buttons[k].text() for k in ("setup", "again", "delete")],
+                         ["Set up face sign-in…", "Record again…", "Delete my face…"])
+        self.assertFalse(window.face_buttons["again"].isVisibleTo(window)); self.assertFalse(window.face_buttons["delete"].isVisibleTo(window))
+        window.face_buttons["again"].click()
+        self.assertTrue(self.pump(lambda: window.active is not None and window.active.row["request"]["action"] == "auth.face.enroll"))
+        self.assertEqual(window.active.row["request"]["parameters"], {})
+        self.assertIsNotNone(window.active.confirm)                          # the preview-then-Confirm step is still there
+
+    def test_remote_console_has_no_face_buttons_and_no_preview_poll(self):
+        import types
+        chrome = types.SimpleNamespace(label=lambda: "server", state=lambda: "connected", problem=lambda: "", admin_note="at the server",
+                                       reconnect=lambda: None, open_servers=lambda parent: None)
+        calls = []
+        window = self.open(lambda after: calls.append(after), chrome=chrome)
+        self.assertEqual(window.face_buttons, {})
+        self.assertIsNone(window.face_timer)
+        self.pump(lambda: False, seconds=0.3)
+        self.assertEqual(calls, [])
+
+
 class FailureTextTests(unittest.TestCase):
     def test_failures_are_sentences_and_the_agent_hint_only_when_the_agent_is_unreachable(self):
         from ui.desktop import describe_failure

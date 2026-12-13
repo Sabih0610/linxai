@@ -7,6 +7,51 @@ import stat
 import sys
 import time
 
+# What a capture needs. These decide the result, so they live in this file, which the provider hash covers;
+# security/face_preview.py only reads them to draw the progress bar.
+FRAMES = 30               # camera reads per capture
+GOOD_NEEDED = 20          # reads with exactly one face needed
+ENROLL_WARMUP_S = 4.0     # enrollment only: at most this long to get into position; nothing in it is kept or counted
+AUTH_WAIT_S = 2.5         # the check waits this long (it used to sleep) so the owner can read the directions
+HOLD_FRAMES = 5           # enrollment starts counting after this many frames in a row with one face
+FRAME_PAUSE_S = 0.08
+
+
+def collect(read, gray_of, locate, count, observe, sleep=time.sleep, clock=time.monotonic, enroll=False):
+    """Read the camera: a short get-ready period that keeps nothing, then FRAMES counted reads.
+
+    observe(phase, step, good, count, box, gray) only feeds the display preview. It cannot change a
+    result: every exception it raises is swallowed, nothing it returns is used, and it is called
+    after the frame was judged. Returns (frames, faces, centres, boxes) exactly as the capture
+    always produced them."""
+    frames, faces, centres, boxes = [], [], [], []
+    def show(*args):
+        try:
+            observe(*args)
+        except Exception:
+            pass
+    warm_end, steady = clock() + (ENROLL_WARMUP_S if enroll else AUTH_WAIT_S), 0
+    while clock() < warm_end:
+        ok, frame = read()
+        if ok:
+            gray = gray_of(frame)
+            face, centre, box = locate(gray)
+            show("warmup", 0, 0, count(), box, gray)
+            steady = steady + 1 if face is not None else 0
+            if enroll and steady >= HOLD_FRAMES:
+                break
+        sleep(FRAME_PAUSE_S)
+    for step in range(FRAMES):
+        ok, frame = read()
+        if not ok:break
+        gray = gray_of(frame)
+        face, centre, box = locate(gray)
+        if face is not None:faces.append(face);centres.append(centre);frames.append(gray);boxes.append(box)
+        show("capture", step, len(faces), count(), box, gray)
+        sleep(FRAME_PAUSE_S)
+    show("analyse", FRAMES, len(faces), 0, None, None)
+    return frames, faces, centres, boxes
+
 
 def main():
     if os.getuid()!=0 or os.geteuid()!=0:raise PermissionError('Protected root camera worker required')
@@ -15,6 +60,7 @@ def main():
     request=json.loads(raw)
     if set(request)!={'mode','uid','camera','nonce','sequence'} or type(request['uid']) is not int or request['uid']<=0 or type(request['camera']) is not int or not 0<=request['camera']<=15:raise ValueError('Invalid bounded capture request')
     from operations import ipc
+    from security import face_preview
     ipc.request_id(request['nonce'])
     if request['mode'] not in {'enroll','authenticate','revoke'} or not isinstance(request['sequence'],list) or (request['mode']=='authenticate' and (len(request['sequence'])!=2 or any(turn not in {'left','right'} for turn in request['sequence']))) or (request['mode']!='authenticate' and request['sequence']!=[]):raise ValueError('Invalid camera mode/challenge')
     from operations.supervised import SupervisedLinuxAdapter
@@ -36,32 +82,40 @@ def main():
         def _load_template(self):pass  # Never consult the historical per-home template.
         def locate(self,gray):
             found=self.cascade.detectMultiScale(gray,1.1,5,minSize=(60,60))
+            self.seen=len(found)            # display only: the preview says "only one face" from this
             if len(found)!=1:return None,None,None
             x,y,w,h=found[0]
             return cv2.resize(gray[y:y+h,x:x+w],(100,100)),float(x+w/2)/gray.shape[1],(int(x),int(y),int(w),int(h))
-    auth=Bound();enroll=request['mode']=='enroll'
+    auth=Bound();auth.seen=0;enroll=request['mode']=='enroll'
     digest=None if enroll else safe_template()
     if not enroll:auth.recognizer.read(str(template))
     camera=cv2.VideoCapture(request['camera']);camera.set(cv2.CAP_PROP_FRAME_WIDTH,640);camera.set(cv2.CAP_PROP_FRAME_HEIGHT,480)
-    if not camera.isOpened():raise RuntimeError('Camera unavailable; password fallback required')
-    frames,faces,centres,boxes=[],[],[],[]
+    if not camera.isOpened():raise RuntimeError(face_preview.CAMERA_MARKER)
+    sender=face_preview.Sender();sender.open()    # best effort; with no reader the capture below is the same
+    def observe(phase,step,good,count,box,gray):
+        if gray is None:
+            sender.send({'k':'checking','phase':phase,'g':good,'i':step,'f':0,'t':-1},force=True);return
+        key,turn=face_preview.hint_for(request['mode'],phase,step,count,box,gray.shape[1])
+        header={'k':key,'phase':phase,'g':good,'i':step,'f':min(count,9),'t':-1 if turn is None else turn}
+        if sender.sock is None or time.monotonic()-sender.last<face_preview.SEND_INTERVAL:return
+        small=cv2.flip(cv2.resize(gray,(face_preview.MAX_WIDTH,face_preview.MAX_HEIGHT),interpolation=cv2.INTER_AREA),1)
+        done,jpeg=cv2.imencode('.jpg',small,[cv2.IMWRITE_JPEG_QUALITY,45])
+        if not done:return
+        if box is not None:header['box']=list(face_preview.preview_box(box,gray.shape[1],gray.shape[0])[0])
+        header['w'],header['h']=face_preview.MAX_WIDTH,face_preview.MAX_HEIGHT
+        sender.send(header,jpeg.tobytes())
     try:
         # The desktop shows the root-authored challenge on its 1.5 s refresh after two socket
         # calls; 1 s let the first third of frames be captured before the user saw which way
         # to turn. 2.5 s still fits inside the 15 s capture deadline (analysis 6 Dec 2026).
-        if not enroll:time.sleep(2.5)
-        for _ in range(30):
-            ok,frame=camera.read()
-            if not ok:break
-            gray=cv2.cvtColor(cv2.resize(frame,(640,480)),cv2.COLOR_BGR2GRAY)
-            face,centre,box=auth.locate(gray)
-            if face is not None:faces.append(face);centres.append(centre);frames.append(gray);boxes.append(box)
-            time.sleep(0.08)
-    finally:camera.release()
+        # The wait is now spent reading and showing the camera (collect), for the same 2.5 s.
+        frames,faces,centres,boxes=collect(lambda:camera.read(),lambda frame:cv2.cvtColor(cv2.resize(frame,(640,480)),cv2.COLOR_BGR2GRAY),
+                                           auth.locate,lambda:auth.seen,observe,enroll=enroll)
+    finally:camera.release();sender.close()
     from security import face_liveness
     # The provider hash covers every liveness source, so changed code needs a new enrollment and qualification.
     provider='opencv-lbph-flow-direction-face-parallax-v3:'+cv2.__version__+':'+hashlib.sha256(Path(__file__).read_bytes()+Path(sys.modules['executor.face_auth'].__file__).read_bytes()+Path(face_liveness.__file__).read_bytes()).hexdigest()
-    if len(faces)<20:raise RuntimeError('Insufficient single-face samples')
+    if len(faces)<GOOD_NEEDED:raise RuntimeError(face_preview.TOO_FEW_FORMAT.format(good=len(faces),total=FRAMES))
     if enroll:
         auth.recognizer.train(faces,np.array([0]*len(faces)))
         temporary=parent/(str(request['uid'])+'.pending.yml')

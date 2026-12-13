@@ -325,7 +325,12 @@ Face as the primary method stays **off**. The OS password is always the fallback
    ```
 
 3. Enroll from the desktop Settings tab: **Set up face sign-in…**, press Confirm on the
-   card, then type your password.
+   card, then type your password. A **face window** opens on the desktop and shows the
+   camera picture (like a mirror) with your face outlined, one instruction at a time and a
+   progress bar; it ends with "Face recorded." or a plain reason. If you had a face
+   recorded before the 14 December 2026 face-window change, record it again: the capture
+   code changed, so the old recording and its qualification no longer match.
+   *[face window: unit tests and an offscreen Qt test only; not yet run on hardware]*
 
 Do not set `primary_enabled` to true in `/etc/linxai/face.json`. The liveness check has
 no demonstrated spoof resistance.
