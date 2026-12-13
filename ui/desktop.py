@@ -18,7 +18,7 @@ import time
 
 from ui.plain import (ADVANCED_ACTIONS, ADVANCED_EXAMPLES, FINAL_STATES, HELP_LINES, SUGGESTIONS, default_voice_model,
                       fill_tokens, job_result, job_rows, local_answer, plain_failure, point_value_candidates, preview_card,
-                      protection, readiness_lines, remote_not_approved, status_strip, threat_summary, voice_hint)
+                      local_only, protection, readiness_lines, remote_not_approved, status_strip, threat_summary, voice_hint)
 from ui.render import (clean, format_detail, format_explanation, format_health, format_inspection, format_log_records,
                        format_priority, format_status, format_timeline, health_rows, parse_settings)
 
@@ -616,6 +616,9 @@ def build_window(client, voice_model=None, readiness=None):
             """Turn one agent reply into a card. Only this card can be confirmed, and only by a click."""
             self.retire("Replaced by a newer request; this one can no longer be confirmed.")
             view = preview_card(row)
+            refusal = local_only(row) if chrome is not None and view["kind"] == "preview" else None
+            if refusal:                                # remote console: face sign-in cannot be approved from here
+                view = {**view, "blocked": refusal, "confirmable": False}
             if view["kind"] == "answer":
                 card = Card("answer", "LINxAI")
                 card.add(view["title"], "title")
@@ -632,8 +635,9 @@ def build_window(client, voice_model=None, readiness=None):
             card.add(view["title"] + ".", "title")
             card.add("Where: " + view["where"])
             card.add("Risk: " + view["risk"], tone={"none": "ok", "low": "ok", "medium": "warn", "high": "bad"}[view["risk_level"]])
-            card.add("Password needed: " + (chrome.admin_note if chrome is not None and view["admin"] else view["password"]),
-                     tone="warn" if chrome is not None and view["admin"] else None)
+            if not refusal:
+                card.add("Password needed: " + (chrome.admin_note if chrome is not None and view["admin"] else view["password"]),
+                         tone="warn" if chrome is not None and view["admin"] else None)
             for line in view["warnings"]:
                 card.add("Recent security warning: " + line, tone="warn")
             if view["warnings"]:
@@ -648,7 +652,7 @@ def build_window(client, voice_model=None, readiness=None):
             card.dismiss = push("Cancel", lambda: self.cancel_preview(card))
             buttons.addWidget(card.confirm); buttons.addWidget(card.dismiss)
             card.approve = None
-            if chrome is not None and view["admin"] and callable(getattr(chrome, "can_approve", None)) and chrome.can_approve():      # Windows console, remote approval enabled
+            if chrome is not None and view["admin"] and view["confirmable"] and callable(getattr(chrome, "can_approve", None)) and chrome.can_approve():      # Windows console, remote approval enabled
                 card.approve = push("Approve on the server…", lambda: self.approve_remote(card))
                 card.approve.setEnabled(False)
                 buttons.addWidget(card.approve)
