@@ -1,0 +1,180 @@
+root-final cf4f49d 2026-12-13T12:01:20Z
+=== 0 pre-check: compile and verify the new probes before deploying anything
+bundle copy verified against BUNDLE.json
+probes: /run/linxai-rootfinal.wCGzWj/tree/usr/lib/linxai-trusted/ebpf/probes; kernel 6.8.0-155-generic
+execve   current   OK
+execve   trace_execve   verifier OK (loaded, not attached)
+execve   trace_execveat verifier OK (loaded, not attached)
+execve   baseline  OK
+connect  current   OK
+connect  baseline  OK
+openat   current   OK
+openat   baseline  OK
+lsm      current   OK
+lsm      baseline  OK
+lsm_open current   OK
+lsm_open baseline  OK
+lsm_rename current   OK
+lsm_rename baseline  OK
+lsm_inode current   OK
+lsm_inode baseline  OK
+inode_attempt current   OK
+inode_attempt baseline  OK
+PRE-CHECK PASSED: every probe compiles (current and baseline) and the execve programs pass the verifier.
+=== 1 redeploy
+== bundle: cf4f49d commit cf4f49d8794e clean
+bundle files verified: 15
+trusted manifest verified: 88 files
+waiting for probe compilation/attachment...
+== kernel 6.8.0-155-generic; LSMs: lockdown,capability,landlock,yama,apparmor,bpf
+linxai-broker    active=active    enabled=enabled
+linxai-sensor    active=active    enabled=enabled
+linxai-policy    active=active    enabled=enabled
+linxai-face      active=inactive  enabled=not-found
+linxai-core      active=inactive  enabled=not-found
+linxai-ebpf      active=inactive  enabled=not-found
+socket: srw-rw-rw- 1 root root 0 Dec 13 12:02 /run/linxai/broker.sock
+socket: srw-rw-rw- 1 root root 0 Dec 13 12:02 /run/linxai-policy/control.sock
+socket: srw-rw-rw- 1 root root 0 Dec 13 12:02 /run/linxai-sensor/events.sock
+kprobe programs: 7
+lsm programs: 3
+  policy: qualified=True auto_enabled=False policies=4
+     expired 127.0.0.1 4444 82279323
+     expired 127.0.0.1 4444 023abc18
+     expired 127.0.0.1 4444 d3779f84
+     expired 127.0.0.1 4444 a622f9e8
+Dec 13 03:01:23 linxai python3[785]: linxai-policy: kernel qualification passed: deny,deny-v4mapped,deny-mptcp,deny-fastopen,uid-near-match,port-near-match,address-near-match,v4mapped-address-near-match,udp-near-match,revoke,expiry
+DEPLOYED cf4f49d for owner uid 1000. Not enabled at boot.
+deploy exit=0
+waiting 20 s
+=== 2 services
+linxai-broker active
+linxai-sensor active
+linxai-policy active
+Dec 13 03:01:23 linxai python3[785]: linxai-policy: kernel qualification passed: deny,deny-v4mapped,deny-mptcp,deny-fastopen,uid-near-match,port-near-match,address-near-match,v4mapped-address-near-match,udp-near-match,revoke,expiry
+-- sensor journal
+Dec 12 16:10:08 linxai systemd[1]: Stopped linxai-sensor.service - LINxAI independent BCC kernel capture.
+Dec 12 16:10:08 linxai systemd[1]: linxai-sensor.service: Consumed 1min 47.029s CPU time.
+Dec 12 16:10:10 linxai systemd[1]: Started linxai-sensor.service - LINxAI independent BCC kernel capture.
+-- Boot 98a89e1d1e6547b58d35cba81a1ceb42 --
+Dec 12 23:08:39 linxai systemd[1]: Started linxai-sensor.service - LINxAI independent BCC kernel capture.
+Dec 13 02:01:26 linxai systemd[1]: Stopping linxai-sensor.service - LINxAI independent BCC kernel capture...
+Dec 13 02:01:27 linxai systemd[1]: linxai-sensor.service: Deactivated successfully.
+Dec 13 02:01:27 linxai systemd[1]: Stopped linxai-sensor.service - LINxAI independent BCC kernel capture.
+Dec 13 02:01:27 linxai systemd[1]: linxai-sensor.service: Consumed 4min 26.446s CPU time, 234.5M memory peak, 0B memory swap peak.
+Dec 13 02:01:27 linxai systemd[1]: Started linxai-sensor.service - LINxAI independent BCC kernel capture.
+-- Boot a6f72affa9d041c68234408b1fe9d37b --
+Dec 13 03:00:26 linxai systemd[1]: Started linxai-sensor.service - LINxAI independent BCC kernel capture.
+Dec 13 12:02:14 linxai systemd[1]: Stopping linxai-sensor.service - LINxAI independent BCC kernel capture...
+Dec 13 12:02:16 linxai systemd[1]: linxai-sensor.service: Deactivated successfully.
+Dec 13 12:02:16 linxai systemd[1]: Stopped linxai-sensor.service - LINxAI independent BCC kernel capture.
+Dec 13 12:02:16 linxai systemd[1]: linxai-sensor.service: Consumed 19min 21.605s CPU time, 240.2M memory peak, 0B memory swap peak.
+Dec 13 12:02:17 linxai systemd[1]: Started linxai-sensor.service - LINxAI independent BCC kernel capture.
+=== 3 probe compile check (installed tree)
+probes: /usr/lib/linxai-trusted/ebpf/probes; kernel 6.8.0-155-generic
+execve   current   OK
+execve   baseline  OK
+connect  current   OK
+connect  baseline  OK
+openat   current   OK
+openat   baseline  OK
+lsm      current   OK
+lsm      baseline  OK
+lsm_open current   OK
+lsm_open baseline  OK
+lsm_rename current   OK
+lsm_rename baseline  OK
+lsm_inode current   OK
+lsm_inode baseline  OK
+inode_attempt current   OK
+inode_attempt baseline  OK
+exit=0
+=== 4 LSM observe check
+probes: /usr/lib/linxai-trusted/ebpf/probes; kernel 6.8.0-155-generic; user linxai
+--- prerequisites
+PASS bpf is in /sys/kernel/security/lsm (lockdown,capability,landlock,yama,apparmor,bpf)
+PASS BTF present (/sys/kernel/btf/vmlinux)
+--- one program at a time: load + attach alone (current variant), then compile the baseline variant
+PASS load+attach lsm current
+PASS compile lsm baseline
+PASS load+attach lsm_open current
+PASS compile lsm_open baseline
+PASS load+attach lsm_rename current
+PASS compile lsm_rename baseline
+PASS load+attach lsm_inode current
+PASS compile lsm_inode baseline
+PASS load+attach inode_attempt current - kprobe on inode_permission
+PASS compile inode_attempt baseline
+--- load and attach through the sensor's loader (this process only)
+PASS attach lsm (bprm_check_security)
+PASS attach lsm_open (file_open)
+PASS attach lsm_rename (path_rename)
+PASS attach lsm_inode (inode_permission)
+PASS attach inode_attempt (inode_permission, generic_permission)
+--- watched inode map (what the kernel filters compare with)
+watched_inodes in lsm_inode: [(1311461, 264241152, 3), (1312486, 264241152, 2), (1312712, 264241152, 1)]
+watched_inodes in inode_attempt: [(1311461, 264241152, 3), (1312486, 264241152, 2), (1312712, 264241152, 1)]
+stat /etc/shadow: ino 1312712 dev 264241152
+stat /etc/gshadow: ino 1312486 dev 264241152
+stat /etc/sudoers: ino 1311461 dev 264241152
+--- cases (ordinary user, harmless commands)
+PASS exec ./name after cd from a temporary directory - expect kernel path /tmp/lsm-check.MIi4b3/rt-x
+PASS exec through a symlink reports the real file - /usr/bin/true
+PASS a copy of bash named kw is marked as a shell by its size (exe_shell) - 2 host shell sizes known
+PASS exec through /proc/self/root - /usr/bin/true
+PASS refused read of shadow after cd (inode_permission) - cat exit status 1
+PASS the refused attempt is observed by the kprobe program, not an LSM hook (inode_attempt loaded) - inode_permission
+PASS the observation did not change the outcome (cat is refused by file permissions, as without the probe)
+PASS symlink to shadow reports /etc/shadow
+PASS '..' traversal to shadow
+PASS /proc/self/root path to shadow
+PASS write open of a start-up file (file_open, filtered in the kernel)
+PASS rename of a file onto a start-up file name (path_rename)
+PASS control: ordinary files are neither denied nor reported (kernel filter)
+PASS control: the system keeps working with the probes attached
+--- loader report
+{
+ "variants": {
+  "lsm": "current",
+  "lsm_open": "current",
+  "lsm_rename": "current",
+  "lsm_inode": "current",
+  "inode_attempt": "current"
+ },
+ "hooks": {
+  "lsm_exec": [
+   "bprm_check_security"
+  ],
+  "lsm_open": [
+   "file_open"
+  ],
+  "lsm_rename": [
+   "path_rename"
+  ],
+  "lsm_inode": [
+   "inode_permission"
+  ],
+  "inode_attempt": [
+   "inode_permission"
+  ]
+ },
+ "notes": [],
+ "kernel_paths": true,
+ "superseded": 0
+}
+kernel records seen: 246 | superseded typed twins: 0
+ring drops lsm: 0
+ring drops lsm_open: 0
+ring drops lsm_rename: 0
+ring drops lsm_inode: 0
+ring drops inode_attempt: 0
+kernel rate-limited reports (inode_attempt): 0
+RESULT: PASS (0 failing check(s))
+--- done (exit 0); temporary directory removed, programs detached with the process
+exit=0
+=== 5 enable at boot
+=== 6 final
+linxai-broker active=active enabled=enabled
+linxai-sensor active=active enabled=enabled
+linxai-policy active=active enabled=enabled
+ROOT-FINAL DONE 2026-12-13T12:04:29Z; log /home/linxai/linxai-lab/cf4f49d/runs/root-final.log
