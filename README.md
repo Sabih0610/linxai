@@ -30,7 +30,7 @@ Unknown source requirements remain unknown. No measured detection/overhead,
 biometric assurance or universal threat-prevention claim is made.
 
 Status on 13 December 2026 (each figure is from the evidence folder named): the offline suite
-ran 1263 tests with 0 failures and 0 errors on Windows (51 skipped, final commit 8a6c70b), and 1255
+ran 1263 tests with 0 failures and 0 errors on Windows (49 skipped in the main checkout, 51 in a fresh worktree; commit 8a6c70b, output in docs/evidence/offline-suite-2026-12-13/), and 1255
 tests with 0 failures on the lab VM (21 skipped, commit 0a0b459 after two test-only fixes,
 `docs/evidence/vm-verify-2026-12-13b/`); the Linux suite was not repeated at the final commit. The
 longest integrated soak ran 13.05 hours, not 24 (`docs/evidence/soak-2026-12-12/`; the script's

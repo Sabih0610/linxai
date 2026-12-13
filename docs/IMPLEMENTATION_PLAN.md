@@ -29,7 +29,7 @@ Keep the full original 1–72 inventory and expanded desktop/network/adaptive sc
 ## Current evidence and next milestone (13 December 2026)
 
 Totals and limits are in the last section of [VERIFICATION.md](VERIFICATION.md); each figure there
-names its evidence file. In short: Windows offline suite 1263 run, 51 skipped, 0 failures (commit
+names its evidence file. In short: Windows offline suite 1263 run, 49 skipped (51 in a fresh worktree), 0 failures (commit
 8a6c70b); Linux lab VM 1255 run, 21 skipped, 0 failures (commit 0a0b459, not repeated at the final
 commit); kernel bypass list BP-001 to BP-011 detected; Atomic Red Team 21 of 67 ordinary-user tests
 detected after new rules (11, then 13, then 21); the first real trial of the Windows "Approve on the
