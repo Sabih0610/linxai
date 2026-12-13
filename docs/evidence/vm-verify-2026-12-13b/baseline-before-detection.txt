@@ -1,0 +1,26 @@
+state ready age 0.1 events 1589364 incidents 892 anoms 27838 lag? 12366.365756585
+loss {'sensor_restarts': 9, 'last': 1797127324.852816, 'total': 52659, 'recent': False, 'last_events': 1797127324.852816, 'last_restart': 1797127288.3525393, 'epoch_started': 1797127288.3525393, 'last_startup': 1797117789.7858331, 'startup_lost': 6026} health {'kernel_lost': 20159, 'queue_dropped': 0, 'buffer_evicted': 279542, 'store_errors': 0, 'clients_dropped': 0}
+18 attack_tool_execution
+4 base64_pipe_to_shell
+3 bulk_data_removal_tool
+1 credential_file_copy_from_temp
+3 doas_execution
+2 download_exec_from_temp
+4 history_file_deletion
+2 immutable_attribute_removed
+1 insmod_execution
+2 log_clearing_command
+4 masqueraded_tool_connection
+4 masqueraded_tool_execution
+2 miner_command_line
+180 persistence_write_attempt
+2 private_key_or_password_search
+14 remote_shell_socket_stdio
+3 scheduled_job_at
+171 sensitive_file_attempt
+3 service_directory_execution
+2 setuid_capability_set
+76 shell_network_connection
+161 temporary_executable_attempt
+2 ufw_disable
+228 unusual_connection_attempt

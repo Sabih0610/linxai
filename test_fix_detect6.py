@@ -139,6 +139,16 @@ class HistoryLoggingTests(unittest.TestCase):
         self.assertEqual(self.rule("/usr/bin/env", "HISTFILE=/dev/null", "bash"), "history_logging_disabled")
         self.assertEqual(self.rule("/usr/bin/env", "HISTSIZE=0", "bash"), "history_logging_disabled")
 
+    def test_multi_line_script_as_the_sensor_captures_it(self):
+        # The captured vector writes a newline as the four characters \x0a, and the kernel copy stops at 96 bytes (13 Dec 2026, VM).
+        bad = "echo $HISTSIZE\\x0aexport HISTSIZE=0\\x0aecho \"runnning some commands to populate the history\"\\x0awhoami\\x0ag"
+        self.assertEqual(self.rule("/bin/sh", "-c", bad), "history_logging_disabled")
+        self.assertEqual(self.rule("/bin/sh", "-c", "export HISTCONTROL=ignoreboth\\x0a#x"), "history_logging_disabled")
+        self.assertEqual(self.rule("/bin/sh", "-c", "echo $HISTSIZE\\x0aexport HISTSIZE=10\\x0awhoami"), None)
+        self.assertEqual(self.rule("/bin/sh", "-c", 'echo "" > /tmp/h/.bash_history\\x0a'), "history_file_tampering")
+        self.assertEqual(self.rule("/bin/sh", "-c", "cat /dev/null > /tmp/h/.bash_history\\x0a"), "history_file_tampering")
+        self.assertIsNone(self.rule("/bin/sh", "-c", "echo ok > /tmp/h/notes.txt\\x0a"))
+
     def test_ordinary_use_and_unobservable_forms_stay_quiet(self):
         for text in ("export HISTSIZE=10000", "HISTFILE=~/.my_history", "echo HISTFILE", "HISTCONTROL=ignoredups"):
             self.assertIsNone(self.rule("/bin/bash", "-c", text), text)

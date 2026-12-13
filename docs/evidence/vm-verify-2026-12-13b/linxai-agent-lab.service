@@ -1,0 +1,13 @@
+[Unit]
+Description=LINxAI lab operations agent (user level)
+After=default.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/linxai-lab/0a0b459-user/src
+ExecStart=%h/linxai-lab/0a0b459-user/src/.venv/bin/python -B -m operations.agent --workspace %h/linxai-ws
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

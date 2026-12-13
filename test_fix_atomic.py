@@ -235,14 +235,22 @@ class ScriptTests(unittest.TestCase):
         for word in ("sudo", "pkexec", "curl", "wget", "pkill", "apt"):
             self.assertNotIn(word, code)
 
-    def test_resume_script_refuses_without_sensor_and_starts_the_two_user_units_exactly(self):
+    def test_resume_script_refuses_without_sensor_and_starts_the_two_persistent_user_units(self):
         text = self.read("resume-after-root.sh")
         self.assertIn("systemctl is-active --quiet linxai-sensor", text)
-        self.assertIn("systemd-run --user --quiet --unit=linxai-monitor-lab --working-directory=$HOME/linxai-lab/b1a8a39-user/src "
-                      "$HOME/linxai-lab/b1a8a39-user/src/.venv/bin/python -B -m security.monitor", text)
-        self.assertIn("systemd-run --user --quiet --unit=linxai-agent-lab --working-directory=$HOME/linxai-lab/b1a8a39-user/src "
-                      "$HOME/linxai-lab/b1a8a39-user/src/.venv/bin/python -B -m operations.agent --workspace $HOME/linxai-ws", text)
-        self.assertLess(text.index("linxai-sensor"), text.index("systemd-run"))
+        self.assertNotIn("systemd-run", "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#")))
+        self.assertIn('systemctl --user start "$u"', text)
+        for unit in ("linxai-monitor-lab", "linxai-agent-lab"):
+            self.assertIn(unit, text)
+            body = (ROOT / "scripts" / "lab" / "vm" / "units" / f"{unit}.service").read_text(encoding="utf-8")
+            self.assertIn("WorkingDirectory=%h/linxai-lab/0a0b459-user/src", body)
+            self.assertIn("Restart=on-failure", body)
+            self.assertIn("WantedBy=default.target", body)
+        monitor = (ROOT / "scripts" / "lab" / "vm" / "units" / "linxai-monitor-lab.service").read_text(encoding="utf-8")
+        agent = (ROOT / "scripts" / "lab" / "vm" / "units" / "linxai-agent-lab.service").read_text(encoding="utf-8")
+        self.assertIn("ExecStart=%h/linxai-lab/0a0b459-user/src/.venv/bin/python -B -m security.monitor\n", monitor)
+        self.assertIn("ExecStart=%h/linxai-lab/0a0b459-user/src/.venv/bin/python -B -m operations.agent --workspace %h/linxai-ws\n", agent)
+        self.assertLess(text.index("linxai-sensor"), text.index("systemctl --user start"))
         code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
         for word in ("sudo", "pkexec", "pkill", "kill "):
             self.assertNotIn(word, code)

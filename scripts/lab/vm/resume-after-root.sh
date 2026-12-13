@@ -1,24 +1,25 @@
 #!/bin/bash
-# After the root services are running: start the monitor and agent (transient USER units) from the b1a8a39 tree, wait for
-# the monitor to be ready, then run the bypass list, the rule reproductions and the Atomic Red Team allow-list.
-#     bash ~/linxai-lab/b1a8a39-user/src/scripts/lab/vm/resume-after-root.sh
-# User level only: no sudo, no password. Refuses to start when linxai-sensor is not active. Results go to
-# ~/linxai-lab/b1a8a39-user/runs/. The user units stop when the last login of this account ends (no lingering): keep the
-# console (tty1) session logged in, see docs/VM_LAB.md.
+# After the root services are running: make sure the monitor and agent (persistent USER units, enabled at login/boot through
+# lingering) are running from the 0a0b459 tree, wait for the monitor to be ready, then run the bypass list, the rule
+# reproductions and the Atomic Red Team allow-list.
+#     bash ~/linxai-lab/0a0b459-user/src/scripts/lab/vm/resume-after-root.sh
+# User level only: no sudo, no password. Refuses to start when linxai-sensor is not active. The two unit files live in
+# ~/.config/systemd/user (copies: scripts/lab/vm/units/); the script does not create them, an owner or the verify
+# step installs them once (cp, daemon-reload, enable --now). Results go to ~/linxai-lab/0a0b459-user/runs/.
 set -uo pipefail
 [ "$(id -u)" != 0 ] || { echo "run as the ordinary user, not root"; exit 1; }
-BASE="$HOME/linxai-lab/b1a8a39-user"
+BASE="$HOME/linxai-lab/0a0b459-user"
 SRC="$BASE/src"
 RUNS="$BASE/runs"
 mkdir -p "$RUNS" "$HOME/linxai-ws"
 systemctl is-active --quiet linxai-sensor || { echo "linxai-sensor is not active: nothing was started (a root step starts it)"; exit 1; }
 for u in linxai-monitor-lab linxai-agent-lab; do
-    if systemctl --user is-active --quiet "$u"; then echo "$u already active"; else systemctl --user reset-failed "$u" 2>/dev/null || true; fi
+    f="$HOME/.config/systemd/user/$u.service"
+    [ -f "$f" ] || { echo "$f is missing: install the unit files from $SRC/scripts/lab/vm/units/ first"; exit 1; }
+    grep -q "$SRC/.venv/bin/python" "$f" 2>/dev/null || grep -q "%h/linxai-lab/0a0b459-user/src/.venv/bin/python" "$f" || { echo "$f does not point at $SRC"; exit 1; }
+    systemctl --user reset-failed "$u" 2>/dev/null || true
+    if systemctl --user is-active --quiet "$u"; then echo "$u already active"; else systemctl --user start "$u" || exit 1; fi
 done
-systemctl --user is-active --quiet linxai-monitor-lab || \
-systemd-run --user --quiet --unit=linxai-monitor-lab --working-directory=$HOME/linxai-lab/b1a8a39-user/src $HOME/linxai-lab/b1a8a39-user/src/.venv/bin/python -B -m security.monitor || exit 1
-systemctl --user is-active --quiet linxai-agent-lab || \
-systemd-run --user --quiet --unit=linxai-agent-lab --working-directory=$HOME/linxai-lab/b1a8a39-user/src $HOME/linxai-lab/b1a8a39-user/src/.venv/bin/python -B -m operations.agent --workspace $HOME/linxai-ws || exit 1
 # wait (up to 120 s) until the monitor status is ready and fresh
 ready=0
 for _ in $(seq 1 60); do

@@ -2,6 +2,7 @@
 import hashlib
 import ipaddress
 import json
+import re
 import time
 from uuid import UUID, uuid4
 
@@ -197,8 +198,15 @@ def _redirects_to_history(words):
     return False
 
 
+_ESCAPED_BREAK = re.compile(r"\\x(?:0a|0d|09)")
+
+
 def _words(args):
-    return " ".join(args).replace(";", " ; ").replace("&&", " && ").split()
+    # The captured argument vector writes control characters as \xNN (security/cmdline.py), so a multi-line `sh -c` script
+    # reaches the rules with the literal text \x0a between its lines. Without this a word such as HISTSIZE=0\x0aecho or
+    # .bash_history\x0a never matches (found 13 Dec 2026 on the Atomic Red Team T1690 and T1070.003 tests).
+    text = _ESCAPED_BREAK.sub(" ", " ".join(args))
+    return text.replace(";", " ; ").replace("&&", " && ").split()
 
 
 def history_command(basename, args):

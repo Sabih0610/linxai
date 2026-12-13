@@ -380,7 +380,10 @@ class TextAgentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             def tool(name, body):
                 path = Path(folder) / name
-                path.write_text("#!/bin/sh\n" + body)
+                # bash, not sh: dash cannot close a descriptor numbered 10 or more ("exec 12>&-" fails), and the pipe's
+                # write end gets such a number when earlier tests of the full offline run have leaked descriptors
+                # (found on the VM, 13 Dec 2026: passes alone, failed in both full runs).
+                path.write_text("#!/bin/bash\n" + body)
                 path.chmod(0o755)
                 return str(path)
             good = tool("good", 'while [ "$1" != "--notify-fd" ]; do shift; done; fd=$2\neval "exec $fd>&-"\nsleep 30\n')
