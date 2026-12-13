@@ -1,0 +1,280 @@
+{
+ "meta": {
+  "atomics_commit": "a0e3f9bc69fed2fd711bd1f1aa87a40c33482fe6",
+  "started": 1797169912.9410467,
+  "started_iso": "2026-12-13 13:51:52",
+  "kernel": "6.8.0-155-generic",
+  "settle_s": 6.0,
+  "state_dir": "/home/linxai/.linxai",
+  "monitor_before": {
+   "state": "ready",
+   "age_s": 0.8,
+   "events": 2201489,
+   "incidents": 1208,
+   "invalid": 0,
+   "gaps": 32500,
+   "suppressed": null,
+   "loss": {
+    "total": 61721,
+    "kernel_lost": null,
+    "queue_dropped": null,
+    "buffer_evicted": null
+   },
+   "health": "ready"
+  },
+  "health_before": {
+   "sensor": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "policy": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:20 UTC"
+   },
+   "broker": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "monitor_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 13:51:05 UTC"
+   },
+   "agent_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 13:51:05 UTC"
+   }
+  },
+  "dropped": [],
+  "unreadable_atomics_files": [],
+  "monitor_after": {
+   "state": "ready",
+   "age_s": 0.6,
+   "events": 2201798,
+   "incidents": 1217,
+   "invalid": 0,
+   "gaps": 32500,
+   "suppressed": null,
+   "loss": {
+    "total": 61721,
+    "kernel_lost": null,
+    "queue_dropped": null,
+    "buffer_evicted": null
+   },
+   "health": "ready"
+  },
+  "health_after": {
+   "sensor": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "policy": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:20 UTC"
+   },
+   "broker": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "monitor_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 13:51:05 UTC"
+   },
+   "agent_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 13:51:05 UTC"
+   }
+  },
+  "finished": 1797169967.7057095
+ },
+ "results": [
+  {
+   "id": "T1518.001-4",
+   "technique": "T1518.001",
+   "name": "Security Software Discovery - ps (Linux)",
+   "guid": "23b91cd2-c99c-4002-9e41-317c63e024a2",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797169913.05,
+   "run_seconds": 0.04,
+   "detected": true,
+   "rules": [
+    "security_software_discovery"
+   ],
+   "incident_ids": [
+    "0815a3e8-6af5-4c2b-a5ae-79de76f83ed2",
+    "8b5e5e08-024f-4772-9a06-f6544d5a303c"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1552.001-17",
+   "technique": "T1552.001",
+   "name": "Find OCI credentials",
+   "guid": "9d9c22c9-fa97-4008-a204-478cf68c40af",
+   "executed": true,
+   "exit_code": 1,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797169919.19,
+   "run_seconds": 0.01,
+   "detected": true,
+   "rules": [
+    "credential_store_search"
+   ],
+   "incident_ids": [
+    "1d30b465-49ee-439f-b6a8-a546168c1e8f"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1552.003-4",
+   "technique": "T1552.003",
+   "name": "Search Through SQL History",
+   "guid": "ce64e135-f186-4c4a-85da-75f6ef71e46f",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": 0,
+   "cleanup_exit": 0,
+   "started": 1797169925.22,
+   "run_seconds": 0.03,
+   "detected": true,
+   "rules": [
+    "database_history_read"
+   ],
+   "incident_ids": [
+    "21cb7ba8-19a2-4204-bbf6-4f0f8633acc3"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1555.005-5",
+   "technique": "T1555.005",
+   "name": "KeePass Database Discovery on Linux",
+   "guid": "13084353-4ffc-4655-a790-07fddd2ae720",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797169931.26,
+   "run_seconds": 0.15,
+   "detected": true,
+   "rules": [
+    "credential_store_search"
+   ],
+   "incident_ids": [
+    "999875b9-0736-4516-92d4-133bd15e02ab"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1036.008-1",
+   "technique": "T1036.008",
+   "name": "Linux File Type Masquerading via Extension Change",
+   "guid": "1214f818-673b-4494-9fbd-99af0e185866",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797169937.45,
+   "run_seconds": 0.02,
+   "detected": true,
+   "rules": [
+    "script_with_media_name"
+   ],
+   "incident_ids": [
+    "13ec2fbd-3296-4663-9401-2e0375f036e7"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1059.004-14",
+   "technique": "T1059.004",
+   "name": "Shell Creation using awk command",
+   "guid": "ee72b37d-b8f5-46a5-a9e7-0ff50035ffd5",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797169943.49,
+   "run_seconds": 0.02,
+   "detected": true,
+   "rules": [
+    "shell_spawn_escape"
+   ],
+   "incident_ids": [
+    "b2280884-6779-449c-b956-cec2344b1654"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1070.006-4",
+   "technique": "T1070.006",
+   "name": "Modify file timestamps using reference file",
+   "guid": "631ea661-d661-44b0-abdb-7a7f3fc08e50",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797169949.53,
+   "run_seconds": 0.03,
+   "detected": true,
+   "rules": [
+    "timestamp_copied_from_system_file"
+   ],
+   "incident_ids": [
+    "0d264129-43fc-492a-84e6-3ab22e057f7b"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1546.005-5",
+   "technique": "T1546.005",
+   "name": "Trap DEBUG - Log All Shell Commands",
+   "guid": "14bd90b1-c3f3-4115-9861-cf0519a59654",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797169955.58,
+   "run_seconds": 0.05,
+   "detected": true,
+   "rules": [
+    "shell_command_logging_trap"
+   ],
+   "incident_ids": [
+    "ebc14da8-1b7c-4444-87a5-f93e5eaccd49"
+   ],
+   "unattributed_in_window": []
+  }
+ ],
+ "summary": {
+  "allowlist": 8,
+  "planned": 8,
+  "executed": 8,
+  "not_executed": 0,
+  "detected": 8,
+  "not_detected": 0,
+  "unattributed_incidents": 0,
+  "unattributed_rules": []
+ }
+}

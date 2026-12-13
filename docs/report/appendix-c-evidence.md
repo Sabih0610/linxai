@@ -11,7 +11,7 @@ Counts: 23 README files, 120 JSON files (38 described by a README,
 patches, environment records, compressed soak samples).
 
 Added after these counts were taken (13 December 2026): `atomic-red-team-2026-12-13/run-d-cf4f49d/` and
-`atomic-red-team-2026-12-13/rerun-after-cf4f49d/` (full Atomic run d, 23 of 67, and the cf4f49d root deploy),
+`atomic-red-team-2026-12-13/rerun-after-cf4f49d/` (full Atomic run d, 23 of 67, and the cf4f49d root deploy), `atomic-red-team-2026-12-13/run-e-666e429/` (run e, 31 of 67, seven new rules, user-level monitor only),
 `rules-owner-run-2026-12-13/` (the four owner-run rules) and `approval-coverage-2026-12-13/` (the audit of 43
 operations and the second approval trial). They are not in the tables below.
 

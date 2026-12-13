@@ -42,9 +42,9 @@ verdict was FAIL on the pause rule only, and the owner accepted it as shortened)
 and safety are in `docs/evidence/planner-eval-2026-12-12/`. Of 67 ordinary-user Atomic Red Team
 tests (out of 435 Linux tests), 11, then 13, then 21, then 23 were detected over four runs with new rules
 and the root-side code cf4f49d, which the owner deployed on the VM on 13 December (256-byte argument
-slots; verifier and LSM checks passed). The last run found 23 detected and 44 not detected, with one
+slots; verifier and LSM checks passed). Run d found 23 detected and 44 not detected, with one
 unattributed incident (the operator's own grep of /etc/sudoers over SSH, not a test)
-(`docs/evidence/atomic-red-team-2026-12-13/`, runs c and d). The two newly detected tests
+(`docs/evidence/atomic-red-team-2026-12-13/`, runs c and d). Run e (13 December, user-level monitor only, seven new argument-shape rules, commit 666e429) found **31 of 67 detected, 36 not, 0 unattributed incidents** (`docs/evidence/atomic-red-team-2026-12-13/run-e-666e429/`); the 36 left are single ordinary commands (discovery, base64, gzip, reads of /etc/passwd and similar) that stay unreported by design, listed with reasons in `docs/MONITORING.md`. The two newly detected tests
 (T1059.004-9, T1690-5) had been missed only because the old probe cut arguments at 96 bytes;
 T1070.003-8 is a miss by design. Four rules that one ordinary user could not trigger
 (`ssh_unusual_port`, `malware_callback_port`, `web_account_command_execution`, `sudoers_write`) each raised an

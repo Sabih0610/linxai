@@ -276,6 +276,195 @@ def setuid_sweep(basename, args):
     return any(arg == "-perm" and nxt.lstrip("-/+") in SWEEP_MODES for arg, nxt in zip(args, args[1:]))
 
 
+# Argument-shape rules (13 Dec 2026, second pass over the Atomic Red Team misses, docs/MONITORING.md). Each one judges the
+# program that was started and its captured arguments (at most six, 256 bytes each) by structure: a program name AND a
+# specific argument shape, never a bare word. They raise `low` advisory incidents (response "advisory") unless the shape is
+# an unambiguous escape (`warning`). The text is untrusted evidence: it is matched, never interpreted or stored as a policy.
+# Plain discovery commands (whoami, ps, hostname, locale, date, systemctl list-units ...) are deliberately NOT here: one of
+# them is ordinary, and a burst of them is the job of security.discovery.
+_QUOTES = "\"'"
+
+
+def _bare(arg):
+    return arg.strip(_QUOTES) if isinstance(arg, str) else ""
+
+
+# T1552.001 / T1555.005: a search of the file system for credential stores.
+CRED_SEARCHERS = frozenset({"find", "locate", "plocate", "mlocate", "slocate", "fd", "fdfind"})
+CRED_SEARCH_DIRS = ((".oci",), (".aws",), (".azure",), (".config", "gcloud"))
+# id_rsa, id_dsa, id_ecdsa and id_ed25519 are left to the adapted rule private_key_or_password_search (security/rules/falco.json).
+CRED_SEARCH_NAMES = frozenset({".kdbx", ".kdb", ".ppk", ".git-credentials", ".netrc", "_netrc", ".pgpass", ".s3cfg"})
+_FIND_PATTERN_FLAGS = frozenset({"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename"})
+
+
+def _credential_candidate(value):
+    parts = [p for p in _bare(value).replace("\\.", ".").split("/") if p]
+    for i, part in enumerate(parts):
+        for directory in CRED_SEARCH_DIRS:
+            if tuple(parts[i:i + len(directory)]) == directory and not any("cache" in q.lower() for q in parts[i + len(directory):]):
+                return True                                   # a cloud-CLI credential directory (a cache sweep is housekeeping)
+    return bool(parts) and parts[-1].lower().strip("*^$") in CRED_SEARCH_NAMES
+
+
+def credential_store_search(basename, args):
+    """find/locate/fd whose start path is a cloud credential directory (.oci, .aws, .azure, .config/gcloud) or whose name pattern is a
+    password-store or credential file (*.kdbx, *.kdb, *.ppk, .git-credentials, .netrc, .pgpass, .s3cfg)."""
+    if basename not in CRED_SEARCHERS or not isinstance(args, list) or len(args) < 2:
+        return False
+    rest, candidates = args[1:], []
+    if basename == "find":
+        for arg in rest:
+            if arg in {"-H", "-L", "-P"}:
+                continue
+            if arg.startswith(("-", "(", "!")):
+                break
+            candidates.append(arg)                            # start paths come before the first expression
+        candidates += [nxt for arg, nxt in zip(rest, rest[1:]) if arg in _FIND_PATTERN_FLAGS]
+    else:
+        candidates = [arg for arg in rest if not arg.startswith("-")]
+    return any(_credential_candidate(c) for c in candidates)
+
+
+# T1552.003: reading a database client's command history (it holds queries with passwords and data).
+DB_HISTORY_NAMES = frozenset({".mysql_history", ".mariadb_history", ".psql_history", ".sqlite_history", ".rediscli_history", ".dbshell",
+                              ".mongosh_repl_history", "mongosh_repl_history", "cql_history"})
+HISTORY_READERS = frozenset({"cat", "less", "more", "head", "tail", "tac", "grep", "egrep", "fgrep", "zgrep", "rg", "strings", "cp", "scp",
+                             "base64", "xxd", "od", "nl", "bat", "batcat"})
+
+
+def database_history_read(basename, args):
+    return (basename in HISTORY_READERS and isinstance(args, list)
+            and any(_bare(a).rsplit("/", 1)[-1] in DB_HISTORY_NAMES for a in args[1:]))
+
+
+# T1059.004 / GTFOBins: an interpreter or utility asked to start a bare shell, nothing else (`system("/bin/sh")`).
+_SHELL_WORD = r"(?:/(?:usr/)?(?:s?bin)/)?(?:ba|da|a|z|k|c|tc|mk)?sh"
+_BARE_SHELL = _SHELL_WORD + r"(?:\s+-(?:i|p|l|ip|pi|li|il))*\s*&?\s*"
+_AWK_ESCAPE = re.compile(r"\bsystem\s*\(\s*([\"'])" + _BARE_SHELL + r"\1\s*\)")
+_PYTHON_ESCAPE = re.compile(r"\b(?:pty\.spawn|os\.(?:system|popen|execv|execvp|execl|execlp)|subprocess\.(?:call|run|Popen|check_call))"
+                            r"\s*\(\s*[\[(]?\s*([\"'])" + _BARE_SHELL + r"\1")
+_SCRIPT_ESCAPE = re.compile(r"(?:\bexec|\bsystem|\bpopen|os\.execute|\bspawn(?:Sync)?|\bexecSync)\s*\(?\s*[\[(]?\s*([\"'])" + _BARE_SHELL + r"\1")
+AWK_NAMES = frozenset({"awk", "gawk", "mawk", "nawk", "original-awk"})
+_SHELL_ONLY = re.compile(_SHELL_WORD + r"$")
+
+
+def shell_spawn_escape(basename, args):
+    if not isinstance(args, list) or len(args) < 2:
+        return False
+    rest = args[1:]
+    text_ = " ".join(rest)
+    if basename in AWK_NAMES:
+        return bool(_AWK_ESCAPE.search(text_))
+    if basename.startswith("python"):
+        return bool(_PYTHON_ESCAPE.search(text_))
+    if basename.startswith(("perl", "ruby", "lua", "php", "node")):
+        return bool(_SCRIPT_ESCAPE.search(text_))
+    if basename == "find":                                    # find . -exec /bin/sh -p \;  (a bare shell, no file argument)
+        for i, arg in enumerate(rest):
+            if arg in {"-exec", "-execdir"} and i + 1 < len(rest) and _SHELL_ONLY.match(_bare(rest[i + 1])):
+                after = [a for a in rest[i + 2:] if a not in {"-p", "-i", "-l"}]
+                return bool(after) and after[0] in {";", "\\;", "+"}
+    return False
+
+
+# T1546.005: a DEBUG trap that records $BASH_COMMAND (every command typed or run is logged). `trap ... ERR` and EXIT use
+# BASH_COMMAND or traps for housekeeping all the time and are not matched; neither is a DEBUG trap that does not use it.
+_TRAP_DEBUG = re.compile(r"\btrap\s+(?:--\s+)?([\"'])(?=(?:(?!\1).)*BASH_COMMAND)(?:(?!\1).)*\1\s+DEBUG\b")
+
+
+def command_logging_trap(basename, args):
+    return (basename in SHELL_NAMES and isinstance(args, list) and "-c" in args[1:]
+            and bool(_TRAP_DEBUG.search(" ".join(args[1:]))))
+
+
+# T1070.006: timestamps copied from a system program (touch -r /bin/sh file). A local reference file is ordinary build tooling.
+SYSTEM_BIN_DIRS = ("/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/", "/usr/local/bin/", "/usr/local/sbin/")
+
+
+def timestamp_from_system_file(basename, args):
+    if basename != "touch" or not isinstance(args, list):
+        return False
+    rest = args[1:]
+    for i, arg in enumerate(rest):
+        ref = None
+        if arg == "--reference":
+            ref = rest[i + 1] if i + 1 < len(rest) else None
+        elif arg.startswith("--reference="):
+            ref = arg[12:]
+        elif arg.startswith("-") and not arg.startswith("--") and len(arg) > 1:
+            for j, ch in enumerate(arg[1:], 1):
+                if ch == "r":
+                    ref = arg[j + 1:] or (rest[i + 1] if i + 1 < len(rest) else None)
+                    break
+                if ch not in "acfhm":
+                    break                                      # -d and -t take a time, not a file
+        ref = _bare(ref)
+        if ref.startswith("/") and canonical(ref).startswith(SYSTEM_BIN_DIRS):
+            return True
+    return False
+
+
+# T1518.001: a search of the process list for several security products from several vendors (grep falcond|nessusd|cbagentd ...).
+SECURITY_AGENTS = {"falcond": "crowdstrike", "falcon-sensor": "crowdstrike", "csfalconservice": "crowdstrike", "cbagentd": "carbonblack",
+                   "cbdaemon": "carbonblack", "cbsensor": "carbonblack", "nessusd": "tenable", "nessus-agent": "tenable", "osqueryd": "osquery",
+                   "filebeat": "elastic", "packetbeat": "elastic", "auditbeat": "elastic", "elastic-agent": "elastic", "elastic-endpoint": "elastic",
+                   "wazuh-agent": "wazuh", "ossec": "wazuh", "ossec-agentd": "wazuh", "clamd": "clamav", "freshclam": "clamav", "mdatp": "microsoft",
+                   "wdavdaemon": "microsoft", "sentineld": "sentinelone", "sentinelone": "sentinelone", "ds_agent": "trendmicro",
+                   "savd": "sophos", "sophos": "sophos", "falco": "falco", "sysmon": "sysmon", "suricata": "suricata", "snort": "snort",
+                   "ir_agent": "rapid7", "tripwire": "tripwire", "rkhunter": "rkhunter", "chkrootkit": "chkrootkit"}
+_NAME_SPLIT = re.compile(r"[|,\s\\()^$]+")
+
+
+def security_software_discovery(basename, args):
+    if basename not in {"grep", "egrep", "fgrep", "pgrep", "pidof", "rg"} or not isinstance(args, list):
+        return False
+    names = {t for a in args[1:] for t in _NAME_SPLIT.split(_bare(a).lower()) if t in SECURITY_AGENTS}
+    return len(names) >= 3 and len({SECURITY_AGENTS[n] for n in names}) >= 2
+
+
+# T1036.008: a shell or script interpreter asked to run a file whose name says it is an image, document or media file.
+MEDIA_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".webp", ".tif", ".tiff", ".pdf", ".mp3", ".mp4", ".wav", ".avi", ".mov",
+                  ".mkv", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx")
+_CODE_FLAGS = {"python": {"-c", "-m"}, "perl": {"-e", "-E"}, "ruby": {"-e"}}
+
+
+def script_with_media_name(basename, args):
+    if not isinstance(args, list) or len(args) < 2:
+        return False
+    kind = "shell" if basename in SHELL_NAMES and basename != "busybox" else next((k for k in _CODE_FLAGS if basename.startswith(k)), None)
+    if kind is None:
+        return False
+    for arg in args[1:]:
+        if kind == "shell" and arg.startswith("-") and not arg.startswith("--") and "c" in arg[1:]:
+            return False                                       # -c: the next word is a command, not a file
+        if kind != "shell" and arg in _CODE_FLAGS[kind]:
+            return False
+        if arg.startswith("-"):
+            continue
+        return _bare(arg).lower().endswith(MEDIA_SUFFIXES)
+    return False
+
+
+ARGV_SHAPES = (("shell_spawn_escape", "warning", shell_spawn_escape),
+               ("shell_command_logging_trap", "warning", command_logging_trap),
+               ("timestamp_copied_from_system_file", "low", timestamp_from_system_file),
+               ("credential_store_search", "low", credential_store_search),
+               ("database_history_read", "low", database_history_read),
+               ("security_software_discovery", "low", security_software_discovery),
+               ("script_with_media_name", "low", script_with_media_name))
+
+
+def argv_shape(basename, args):
+    """(rule, severity) of the first argument-shape rule the executed program and its captured arguments match, or None."""
+    for rule, severity, test in ARGV_SHAPES:
+        try:
+            if test(basename, args):
+                return rule, severity
+        except Exception:
+            continue                                           # untrusted text must never stop the other rules
+    return None
+
+
 def memfd_target(path):
     """An executable that exists only as an anonymous memory file (memfd_create then execveat): no path to judge."""
     return isinstance(path, str) and path.startswith("/memfd:")
@@ -547,6 +736,8 @@ def detect(event):
         rule = "history_file_tampering"                     # truncate, link to /dev/null, overwrite: named in the arguments
     elif event["kind"] == "process_exec" and not twin and history_logging_off(path.rsplit("/", 1)[-1], argv):
         rule = "history_logging_disabled"                   # sh -c / env that switches shell history off (T1690)
+    elif event["kind"] == "process_exec" and not twin and (shape := argv_shape(path.rsplit("/", 1)[-1], argv)):
+        rule, severity = shape                              # argument-shape rules, second pass over the Atomic misses
     adapted = None
     if rule is None and not twin:
         adapted = adapted_rule(event, path, how, typed, tcp)
@@ -572,6 +763,8 @@ def detect(event):
                 "rule": rule, "severity": severity, "evidence": event,
                 "interpretation": "Deterministic suspicion; entry observation does not prove malicious intent or prevention",
                 "response": "none", "created": time.time()}
+    if severity == "low":
+        incident["response"] = "advisory"                  # an advisory pattern: the automatic response worker never acts on it
     if adapted:
         incident["rule_source"] = adapted["source"]       # fixed attribution from the rule file (security/rules)
     return incident
