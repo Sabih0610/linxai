@@ -34,6 +34,7 @@ def incidents_since(db, since):
 
 def main():
     label, n, spacing, out = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), sys.argv[4]
+    wait_s = float(sys.argv[5]) if len(sys.argv) > 5 else WAIT_S
     db = Path.home() / ".linxai" / "security.sqlite"
     work = tempfile.mkdtemp(prefix="linxai-prio.", dir="/tmp")
     offset = time.time() - time.monotonic()

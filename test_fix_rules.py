@@ -608,6 +608,25 @@ class SensorDecodingTests(Base):
         event = run("/bin/sh", args=payload["args"])
         self.assertEqual(detect(event)["rule"], "base64_pipe_to_shell")
 
+    ATOMIC_T1059_004_9 = (
+        '[ "$(uname)" = \'FreeBSD\' ] && encodecmd="b64encode -r -" && decodecmd="b64decode -r" || encodecmd="base64 -w 0" && decodecmd="base64 -d"\n'
+        'ART=$(echo -n "id" | $encodecmd)\n'
+        'echo "\\$ART=$ART"\n'
+        'echo -n "$ART" | $decodecmd |/bin/bash\n'
+        'unset ART\n')
+
+    def test_the_real_atomic_script_fits_the_slot_and_matches_the_rule(self):
+        script = self.ATOMIC_T1059_004_9
+        self.assertEqual(len(script.encode()), 237)                                                         # measured on the VM run
+        self.assertLess(len(script.encode()), daemon_module.ARG_BYTES)                                      # NUL included, not cut
+        payload = make_daemon()._exec_payload(kernel_exec("/bin/sh", "sh", "-c", script))
+        self.assertFalse(payload["args_truncated"])
+        self.assertIn("decodecmd |/bin/bash", payload["args"][2].replace("\\x0a", "\n"))
+        self.assertEqual(detect(run("/bin/sh", args=payload["args"]))["rule"], "base64_pipe_to_shell")
+        # and in the form the sensor hands over (each newline as the four characters \x0a)
+        escaped = script.replace("\n", "\\x0a")
+        self.assertEqual(detect(run("/bin/sh", args=["/bin/sh", "-c", escaped]))["rule"], "base64_pipe_to_shell")
+
     def test_the_old_96_byte_cut_would_have_lost_the_pipe(self):
         cut = self.ONE_LINER[:95]                                   # what a 96-byte slot kept
         payload = make_daemon()._exec_payload(kernel_exec("/bin/sh", "sh", "-c", cut, cut=0b100))

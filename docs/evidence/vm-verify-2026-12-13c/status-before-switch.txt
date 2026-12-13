@@ -1,0 +1,7 @@
+state "degraded"
+reason "57055 events have been lost before being checked (all-time total; latest loss in the last 15 minutes); the kernel sensor restarted 10 times, and events from just before a restart may be missing"
+capture_stale null
+health {"state": "ready", "kernel_lost": 24555, "queue_dropped": 0, "buffer_evicted": 279542, "invalid": 0, "filtered": 68321, "store_errors": 0, "clients_dropped": 0, "hooks": ["execve", "connect", "openat", "execve_args", "lsm_exec", "lsm_open", "lsm_rename", "lsm_inode", "inode_attempt"], "source": "kernel", "last_poll": 525.354086121, "delivery": "ringbuf-timed", "capture_stale": false, "recent_loss": false}
+loss {"sensor_restarts": 10, "last": 1797130952.2671416, "total": 57055, "recent": true, "last_events": 1797130952.2671416, "last_restart": 1797130857.0574477, "epoch_started": 1797130857.0574477, "last_startup": 1797117789.7858331, "startup_lost": 6026}
+age_s 0.3
+keys ['age_s', 'anomalies', 'carry', 'cursor', 'epoch', 'events', 'gaps', 'health', 'incidents', 'invalid', 'loss', 'reason', 'state', 'trusted_source', 'updated']
