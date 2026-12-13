@@ -847,7 +847,10 @@ real camera or spoof test has been completed. Keep `primary_enabled` false in
 
 ## 16. What is not proven
 
-- Voice: no microphone or word-error-rate measurement.
+- Voice: no microphone or word-error-rate measurement. On the lab VM the voice packages and one small
+  English model are installed and three synthesized clips read from files were recognised and
+  previewed (13 December 2026, `docs/evidence/voice-2026-12-13/`); that is not a person at a
+  microphone, a real speaker or noise.
 - Face: no real camera enrollment, spoof or account-isolation test. Voice and face sign-in
   were not tested on real hardware.
 - Windows console: "Approve on the server…" had its first real trial on 13 December 2026. Five

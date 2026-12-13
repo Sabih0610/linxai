@@ -15,7 +15,9 @@ ai = ["requests==2.32.5"]
 desktop = ["PySide6==6.10.0"]
 remote = ["paramiko==4.0.0"]
 hardware = ["numpy==2.2.6", "opencv-contrib-python==4.12.0.88"]
-voice = ["faster-whisper==1.2.1", "webrtcvad-wheels==2.0.14", "sounddevice==0.5.3"]
+# av is pinned below 17: faster-whisper 1.2.1 declares only av>=11 and calls av.open(..., metadata_errors=...),
+# which av 19.0.2 (the version the lock picked on Python 3.12) rejects, so every transcription failed with a TypeError.
+voice = ["faster-whisper==1.2.1", "av==16.1.0", "webrtcvad-wheels==2.0.14", "sounddevice==0.5.3"]
 # BCC is deliberately supplied by the sensor OS/interpreter, never PyPI's 'bcc'.
 sensor = []
 

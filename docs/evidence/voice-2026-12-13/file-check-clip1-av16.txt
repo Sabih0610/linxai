@@ -1,0 +1,2 @@
+{"event": "model_loaded", "seconds": 1.45, "load1": 1.43603515625}
+{"clip": "clip1-show-memory-usage.wav", "load1_before": 1.44, "audio_seconds": 2.06, "vad_seconds": 0.0, "speech_seconds": 1.89, "transcript": "Show memory usage.", "transcribe_seconds": 1.13, "reference": "show memory usage", "wer": {"errors": 0, "reference_words": 3, "wer": 0.0}, "load1_after": 1.44}

@@ -262,7 +262,8 @@ Pending lab session (weeks 1-5, run together; app Terminal tab, owner types pass
    `firewall.inspect` (ran once on 13 Dec through the Windows approval path); `linxai --status` and `--logs`; priority policy under load (two attempts on 13 Dec stalled the VM, nothing measured).
 3. VM: agentless and Windows reruns; integrated acceptance.
 4. WSL: `srl-netconf.sh` as root, then the NETCONF regression; live MERN against MongoDB.
-5. Hardware: voice corpus WER run; face enrollment and owner/other/photo/video trials (parallax
+5. Hardware: voice corpus WER run (packages, the tiny.en model and file-based recognition of three synthesized
+   clips are in place on the VM, `docs/evidence/voice-2026-12-13/`; the microphone needs the owner's `audio` group step); face enrollment and owner/other/photo/video trials (parallax
    threshold calibration).
 6. Demo rehearsal from `DEMO.md`, recording each step as the backup video; check the week-4 fixes
    there (owner-confirmed incident block asks for the password; `install_system.py status`).
