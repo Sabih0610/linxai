@@ -358,6 +358,31 @@ class HostKeyTests(unittest.TestCase):
         self.assertTrue(keys[0][1].startswith("SHA256:"))
         self.assertFalse(self.hosts.exists())
 
+    def test_scan_falls_back_to_ssh_when_keyscan_offers_nothing_and_offers_no_credential(self):
+        # Windows OpenSSH 9.5: ssh-keyscan stops with "choose_kex: unsupported KEX method" and prints no key.
+        seen = {}
+        def run(argv, **kwargs):
+            if "ssh-keyscan" in argv[0]:
+                return subprocess.CompletedProcess(argv, 0, b"# 127.0.0.1:2222 SSH-2.0-OpenSSH\n", b"choose_kex: unsupported KEX method\n")
+            if "ssh-keygen" in argv[0]:
+                return subprocess.CompletedProcess(argv, 0, b"256 SHA256:abcED no comment (ED25519)\n", b"")
+            seen["argv"] = argv
+            target = next(a for a in argv if a.startswith("UserKnownHostsFile=")).split("=", 1)[1]
+            Path(target).write_text("[127.0.0.1]:2222 ssh-ed25519 AAAAed\n")
+            return subprocess.CompletedProcess(argv, 255, b"", b"Permission denied\n")
+        find = remote.find_tool
+        remote.find_tool = lambda name: name
+        self.addCleanup(setattr, remote, "find_tool", find)
+        keys = remote.scan_host_key(dict(GOOD), keyscan="ssh-keyscan", keygen="ssh-keygen", run=run, scratch=self.dir.name)
+        self.assertEqual(keys, [("ssh-ed25519", "SHA256:abcED", "[127.0.0.1]:2222 ssh-ed25519 AAAAed")])
+        argv = seen["argv"]
+        for option in ("PreferredAuthentications=none", "PubkeyAuthentication=no", "PasswordAuthentication=no", "IdentityAgent=none", "BatchMode=yes"):
+            self.assertIn(option, argv)
+        self.assertNotIn("-i", argv)                                   # the owner's key is never offered to an untrusted server
+        self.assertNotIn(GOOD["user"], argv)                           # nor the account name
+        self.assertFalse(self.hosts.exists())                          # nothing is trusted by scanning
+        self.assertEqual([p.name for p in Path(self.dir.name).iterdir() if p.name.startswith("hostkey")], [])   # throwaway file removed
+
     def test_trusting_writes_only_a_well_formed_line_once(self):
         line = "[127.0.0.1]:2222 ssh-ed25519 AAAAC3Nza+/="
         remote.trust_host_key(line, self.hosts); remote.trust_host_key(line, self.hosts)

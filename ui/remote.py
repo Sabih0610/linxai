@@ -566,6 +566,38 @@ def host_pattern(server):
     return server["host"] if server["port"] == 22 else f"[{server['host']}]:{server['port']}"
 
 
+def _probe_host_key(server, run, scratch_dir, flags):
+    """Fallback for ssh-keyscan builds that cannot negotiate with the server (Windows OpenSSH 9.5 stops with
+    "choose_kex: unsupported KEX method"). ssh itself is asked to connect as nobody, offering NO key, agent or
+    password, and to write the offered host key into a throwaway file. Nothing is trusted here: the lines are
+    returned for the owner to compare, exactly like ssh-keyscan output, and the throwaway file is removed."""
+    client = find_tool("ssh")
+    if not client:
+        return []
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    probe = scratch_dir / "hostkey-scan.tmp"
+    try:
+        probe.unlink()
+    except OSError:
+        pass
+    try:
+        run([client, "-T", "-F", "none", "-p", str(server["port"]), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+             "-o", "UserKnownHostsFile=" + str(probe), "-o", "GlobalKnownHostsFile=" + os.devnull, "-o", "HashKnownHosts=no",
+             "-o", "PreferredAuthentications=none", "-o", "PubkeyAuthentication=no", "-o", "PasswordAuthentication=no",
+             "-o", "KbdInteractiveAuthentication=no", "-o", "IdentityAgent=none", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
+             "-o", "ConnectTimeout=10", "-o", "HostKeyAlgorithms=ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512",
+             "-l", "linxai-hostkey-probe", "--", server["host"], "true"],
+            capture_output=True, timeout=30, creationflags=flags)
+        return probe.read_text(encoding="ascii", errors="replace").splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return []
+    finally:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+
+
 def scan_host_key(server, keyscan=None, keygen=None, run=subprocess.run, scratch=None):
     """Ask the server which host keys it offers, WITHOUT trusting any: a list of
     (key_type, fingerprint, known_hosts_line), best type first, or raise ConnectionError. The owner
@@ -578,11 +610,14 @@ def scan_host_key(server, keyscan=None, keygen=None, run=subprocess.run, scratch
     done = run([keyscan, "-T", "10", "-p", str(server["port"]), "-t", "ed25519,ecdsa,rsa", "--", server["host"]],
                capture_output=True, timeout=30, creationflags=flags)
     found = []
-    for line in done.stdout.decode("utf-8", "replace").splitlines():
+    lines = done.stdout.decode("utf-8", "replace").splitlines()
+    scratch_dir = Path(scratch or store.data_dir())
+    if not any(len(l.split()) == 3 and l.split()[1] in KEY_TYPES for l in lines if not l.startswith("#")):
+        lines = _probe_host_key(server, run, scratch_dir, flags)
+    for line in lines:
         parts = line.split()
         if line.startswith("#") or len(parts) != 3 or parts[1] not in KEY_TYPES or not re.fullmatch(r"[A-Za-z0-9+/=]+", parts[2]):
             continue
-        scratch_dir = Path(scratch or store.data_dir())
         scratch_dir.mkdir(parents=True, exist_ok=True)
         probe = scratch_dir / "hostkey-probe.tmp"
         line = f"{host_pattern(server)} {parts[1]} {parts[2]}"
