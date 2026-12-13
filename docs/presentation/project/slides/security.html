@@ -7,6 +7,6 @@
 <div class="card"><p class="tag">Learn carefully</p><h3>Validated policy reuse</h3><p>A response becomes a reusable policy only after its outcome is verified. Policies are scoped, versioned and expire. Automatic response is off by design.</p></div>
 </div>
 <div class="spacer"></div>
-<p class="lead" style="font-size:32px">On the VM: 11 of 11 kernel bypass cases detected; 23 of 67 Atomic Red Team tests, because many are discovery commands with no rule.</p>
+<p class="lead" style="font-size:32px">On the VM: 11 of 11 kernel bypass cases detected; 31 of 67 Atomic Red Team tests; the rest are mostly single discovery commands, left unreported on purpose.</p>
 <aside>Stress "observation is not prevention": the block is real kernel enforcement, not an alert. Raw shell commands and PIDs are never stored as reusable policy. Numbers: vm-verify-2026-12-13b (BP-001 to BP-011 detected; BP-011 after its reproduction was fixed) and atomic-red-team-2026-12-13 with vm-verify-2026-12-13b and c (67 run of 435 Linux tests: 11, then 13, then 21, then 23 detected; one unattributed incident in the last run, the operator's own grep). New rules cover history tampering, memory-file execution and discovery bursts; shell built-ins typed in a shell are not observable. The November red-team block run (8 of 8 steps) used the November program; kernel qualification of the current program passed on 12 December.</aside>
 </section>
