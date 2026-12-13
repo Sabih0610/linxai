@@ -293,7 +293,9 @@ with "Caller, action or service not in root-owned allowlist".
 
 A port is required. Firewall rules are root-only, so the broker reads them and asks for
 your password. There is no action that changes the firewall. "Open port 443" is refused.
-This action has not yet run through the broker on the lab VM.
+On 13 December 2026 this action ran once through the broker on the lab VM, approved from the
+Windows console (executed and verified; `docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`).
+It has not been approved from a graphical desktop prompt.
 
 ### 6.4 Files and projects (inside your workspace)
 
@@ -436,8 +438,9 @@ The command line cannot run admin actions directly: `linxai service.restart ...`
 refused. Use the desktop or `linxai --ask` and `--confirm` (section 8).
 
 The password dialog from the desktop has not been recorded as tested. The lab runs used
-a text polkit agent (`pkttyagent`) at the VM console. The cases "wrong password" and
-"cancel" on a local desktop polkit agent have not been run.
+a text polkit agent (`pkttyagent`) at the VM console and, on 13 December, through the Windows
+console's approval window; "wrong password" and "no" were tried there. The cases "wrong
+password" and "cancel" on a local desktop polkit agent have not been run.
 
 ## 8. Command line
 
@@ -715,7 +718,8 @@ you have accepted the scope.
 connection before it accepts any block, once for each boot. On the lab VM (kernel
 6.8.0-155) this check passed after the 12 December redeploy
 (`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`, ends "RESULT: PASS (0 failing
-check(s))"). Automatic reuse was off during that run. On your own kernel the check may
+check(s))"); the root side was redeployed as ccf475a on 13 December and passed again
+(`docs/evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`). Automatic reuse was off during those runs. On your own kernel the check may
 fail; then every block is refused and the Protection tab says blocking is not available.
 
 ## 11. Automatic priority policy (opt-in)
@@ -821,7 +825,7 @@ real camera or spoof test has been completed. Keep `primary_enabled` false in
 | Admin job: "Trusted privilege broker is unavailable" or "Trusted broker unavailable or response unconfirmed" | The root broker is not installed or not running. Check `linxai --status` and `sudo systemctl status linxai-broker`. Do not retry an unconfirmed job; inspect it first. |
 | "Caller, action or service not in root-owned allowlist" | The service is not in `/etc/linxai/broker.json`, or you are not its owner. An administrator edits the file, then runs `sudo systemctl restart linxai-broker`. |
 | `authentication_authorization_required` with no prompt shown | No polkit agent for your session (SSH, or the agent was started outside the desktop session). Start the agent from a terminal in the local desktop session. |
-| "Preview expired, consumed or absent" | More than 60 seconds passed, or it was already confirmed. Preview again. |
+| "Preview expired, consumed or absent" | More than 60 seconds passed, or it was already confirmed. Preview again. In the Windows approval window the same case reads "This preview has expired or was already used (a preview lasts one minute). Ask again in the LINxAI window." |
 | "Preview action/parameters/target changed; preview again" | Something in the target changed after the preview. Preview again. |
 | "Preview analysis found a certain failure" | Read the conflict findings and alternatives in the preview. |
 | "Answer (information only; nothing to confirm)" / "Answered from the device profile; nothing to confirm." | The request was a question. There is no action. |
@@ -845,19 +849,33 @@ real camera or spoof test has been completed. Keep `primary_enabled` false in
 - Voice: no microphone or word-error-rate measurement.
 - Face: no real camera enrollment, spoof or account-isolation test. Voice and face sign-in
   were not tested on real hardware.
-- Windows console: "Approve on the server…" is built and unit-tested, but its first real
-  trial has not been run (`docs/evidence/windows-approval-trial-2026-12-12/PROCEDURE.md`).
+- Windows console: "Approve on the server…" had its first real trial on 13 December 2026. Five
+  cases passed on the lab VM (confirm without the window refused, wrong password refused,
+  correct password approved, `no` cancelled, expired preview refused) and three console defects
+  were found and fixed. Only the read-only firewall action was approved this way: no
+  state-changing action, no graphical polkit prompt, and the trial was not repeated end to end
+  after the last fix (`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`).
 - Kernel enforcement: qualification passed on the lab kernel 6.8.0-155 on 12 December (see
-  section 10.5). Red-team blocks with the new bypass modes, policy-daemon restart and
-  reboot checks have not been rerun since the probe fix.
+  section 10.5), and the root side was redeployed as ccf475a on 13 December with all probe
+  checks passing. Red-team blocks with the new bypass modes and the policy-daemon restart
+  check have not been rerun since the probe fix.
 - Automatic response is off by design. LINxAI detects, proposes a bounded action and waits
   for your approval. Detection is not prevention.
 - Detection coverage is limited. In the Atomic Red Team run, 67 ordinary-user Linux tests
-  were run out of 435 Linux tests; 11 were detected and 56 were not, mostly discovery
-  commands that have no rule (`docs/evidence/atomic-red-team-2026-12-13/README.md`).
-- `firewall.inspect` was previewed on the VM but never approved; the priority policy under
-  load was inconclusive (`docs/evidence/vm-verify-2026-12-12/README.md`). The MERN native
-  tests have not run on the VM.
+  were run out of 435 Linux tests. After new rules, 11, then 13, then 21 were detected, with no
+  unattributed incidents (`docs/evidence/atomic-red-team-2026-12-13/`,
+  `docs/evidence/vm-verify-2026-12-13c/atomic-before-after.md`). Most of the rest are single
+  discovery commands that have no rule by design. One known miss, T1059.004-9, is cut by the
+  96-byte argument slot of the deployed probe; the 256-byte fix is in the code and staged on the
+  VM but not deployed or verified on a kernel. All eleven kernel bypass cases (BP-001 to
+  BP-011) were detected on the VM. Four rules cannot be reproduced by an ordinary user on one
+  machine: `ssh_unusual_port` and `malware_callback_port` need an external address,
+  `web_account_command_execution` needs the web account, `sudoers_write` needs root. Shell
+  built-ins typed into an interactive shell are not observable (`docs/MONITORING.md`).
+- The priority policy under load was not measured: two attempts on 13 December ended in a stall of
+  the 2-vCPU lab VM (`docs/evidence/priority-load-2026-12-13/README.md`); only idle detection
+  latency was measured. The MERN native tests have not run on the VM.
+- The 24-hour soak was not run (the longest run is 13.05 hours).
 - The desktop password dialog for admin actions is not recorded as tested.
 - No 24-hour load test. The longest integrated soak ran 13.05 hours (1,555 cycles, 99.33 %
   of wall time available, two pauses longer than 90 s). The script's own verdict was FAIL on
@@ -877,11 +895,14 @@ server and no new port is opened. Start it with `python -m ui.console` (or the p
    **Port**, **User** and **Private key file**. The key must have no passphrase.
 2. Press **Save**, then **Test connection**, then **Connect**.
 3. On the first connection the console shows the server's host-key fingerprint. Compare it
-   with the server's own and choose **Trust this server** only if they match.
+   with the server's own and choose **Trust this server** only if they match. This works on a
+   stock Windows PC: if `ssh-keyscan` cannot read the key, the console asks `ssh` itself and
+   shows the key the server offers. The **Servers** window closes with **Close**.
 4. The window has the same seven tabs as in section 4. The top strip shows the server name,
    **Reconnect** and **Servers…**.
 
 Requests and previews work as on the server. The "Approve on the server…" button for
-administrator actions needs one extra polkit rule on the server. It is implemented and
-unit-tested, but its first real trial has **not** been run, so do not rely on it yet. The
+administrator actions needs one extra polkit rule on the server. Its first real trial, on 13
+December 2026, passed five cases with a read-only action; a state-changing action has not been
+approved this way yet, so check the result in the Jobs tab. The
 legacy terminal entry point (`main.py`) remains only for compatibility.

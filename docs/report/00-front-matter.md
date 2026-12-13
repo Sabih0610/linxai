@@ -61,9 +61,13 @@ NETCONF, agentless Linux, Windows and IoT acceptance runs passed 11 of 11, 9 of 
 planned 83.3 % exactly, and a safety stage with the real model proposed no unsafe action in 68
 injection and guard cases. A 13.05-hour integrated run kept 99.33 % of wall time available and caught
 all 13 detection probes, but it is a shortened run (the 24-hour requirement was not met). A bypass
-list of 10 kernel cases was detected, while an ordinary-user Atomic Red Team run detected 11 of 67
-tests. Automatic response is off by design. Face and voice, and the first real trial of approving
-an action from the Windows console, have no hardware or real-server evidence.
+list of 11 kernel cases (BP-001 to BP-011) was detected, while an ordinary-user Atomic Red Team
+run detected 21 of 67 tests over three runs (11, then 13, then 21), with no
+unattributed incidents. The first real trial of approving an action from the Windows console
+passed five cases on the lab VM and found three console defects, all fixed; it covered only a
+read-only firewall action. Automatic response is off by design. Face and voice on real hardware,
+the 24-hour run, and the priority policy under load remain unproven: both load attempts stalled
+the 2-vCPU VM.
 
 Sources of the figures (all in chapter 6; remove this list from the submitted abstract if the
 department requires): integrated run, section 6.3.3 (`integrated-acceptance.json`); broker,
@@ -74,7 +78,8 @@ red team, section 6.3.4 (`qa-redteam-detect-widened.json`); kernel block, sectio
 `iot-lab-2026-12-07/iot-acceptance.json`); intent accuracy, Table 6.8
 (`labels-qwen2.5-1.5b-after-fix.json`); soak, section 6.3.8
 (`soak-integrated-8.9h.summary.json`); December results, section 6.3.9 (`soak-2026-12-12`,
-`planner-eval-2026-12-12`, `vm-verify-2026-12-13`, `atomic-red-team-2026-12-13`).
+`planner-eval-2026-12-12`, `vm-verify-2026-12-13`, `vm-verify-2026-12-13b`, `vm-verify-2026-12-13c`,
+`atomic-red-team-2026-12-13`, `windows-approval-trial-2026-12-12`, `priority-load-2026-12-13`).
 
 TODO: update the abstract at code freeze.
 

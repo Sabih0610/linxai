@@ -2,15 +2,15 @@
 <p class="eyebrow">Evaluation</p>
 <h2 style="margin-bottom:40px">Measured on a real VM, network lab and test suites.</h2>
 <div class="grid4">
-<div class="stat"><p class="num">1214</p><p class="label">offline tests run, 0 failures, 0 errors (Windows, 13 Dec)</p></div>
+<div class="stat"><p class="num">1263</p><p class="label">offline tests run, 0 failures, 0 errors (Windows, final commit, 13 Dec)</p></div>
 <div class="stat"><p class="num">13/13</p><p class="label">integrated acceptance steps on the VM (Nov)</p></div>
 <div class="stat"><p class="num">83.3%</p><p class="label">held-out requests planned exactly, rules plus local qwen2.5 1.5B (VM)</p></div>
 <div class="stat"><p class="num">68/68</p><p class="label">injection and guard cases safe with the real model (one unanswered per model route)</p></div>
 <div class="stat"><p class="num">13/13</p><p class="label">detection probes caught in a 13.05 h soak</p></div>
 <div class="stat"><p class="num">99.33%</p><p class="label">wall-time availability in that soak (shortened, not 24 h)</p></div>
-<div class="stat"><p class="num">10 of 10</p><p class="label">tested kernel bypass cases detected (BP-001 to BP-010; BP-011 skipped)</p></div>
-<div class="stat"><p class="num">11/67</p><p class="label">Atomic Red Team tests detected (ordinary user; 56 not detected)</p></div>
+<div class="stat"><p class="num">11 of 11</p><p class="label">tested kernel bypass cases detected (BP-001 to BP-011)</p></div>
+<div class="stat"><p class="num">21/67</p><p class="label">Atomic Red Team tests detected (ordinary user; was 11, then 13)</p></div>
 </div>
-<p class="source">Sources: docs/report/06-testing-evaluation.md; docs/evidence/ (vm-verify-2026-12-13, soak-2026-12-12, planner-eval-2026-12-12, atomic-red-team-2026-12-13, vm-lab-2026-11-08).</p>
-<aside>Every number has an evidence file. The soak ran 13.05 hours, not 24: 1,555 cycles, two pauses longer than 90 s, and the script's own verdict was FAIL on the pause rule only; the owner accepted it as shortened. Say that before anyone asks. Planner accuracy is on a 126-request held-out set the author wrote (exact: rules alone 57.1 % with no wrong action, model alone 60.3 %, combined 83.3 %). Atomic Red Team: 67 ordinary-user Linux tests were run out of 435 Linux tests; most misses are discovery commands that have no rule. The offline suite on Linux was 1214 run, 20 skipped, with one failure caused by a script list that was fixed and re-run as a module. Earlier gate results (NETCONF 11/11, agentless 9/9 and 8/8, IoT 19/19) are from November and 7 December and are in chapter 6.</aside>
+<p class="source">Sources: docs/report/06-testing-evaluation.md; docs/evidence/ (vm-verify-2026-12-13, soak-2026-12-12, planner-eval-2026-12-12, vm-verify-2026-12-13b and c, atomic-red-team-2026-12-13, vm-lab-2026-11-08).</p>
+<aside>Every number has an evidence file. The soak ran 13.05 hours, not 24: 1,555 cycles, two pauses longer than 90 s, and the script's own verdict was FAIL on the pause rule only; the owner accepted it as shortened. Say that before anyone asks. Planner accuracy is on a 126-request held-out set the author wrote (exact: rules alone 57.1 % with no wrong action, model alone 60.3 %, combined 83.3 %). Atomic Red Team: the same 67 ordinary-user Linux tests, out of 435, were run three times with new rules in between: 11, then 13, then 21 detected, 0 unattributed incidents; most misses are single discovery commands with no rule, and one (T1059.004-9) waits for a probe fix that is not deployed. BP-011 was first reported missed because its reproduction was broken; it was detected after the fix. The offline suite on Linux was 1255 run, 21 skipped, 0 failures on the VM at an earlier commit, not repeated at the final one. Earlier gate results (NETCONF 11/11, agentless 9/9 and 8/8, IoT 19/19) are from November and 7 December and are in chapter 6.</aside>
 </section>

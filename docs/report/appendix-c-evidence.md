@@ -6,8 +6,8 @@ the nearest README (same folder or a parent) that names it; where no README name
 mechanical summary of its top-level fields is given instead. These summaries are not results;
 chapter 6 reports the results and cites each file.
 
-Counts: 20 README files, 116 JSON files (37 described by a README,
-79 summarized from their fields), 293 other files (logs, scripts,
+Counts: 23 README files, 120 JSON files (38 described by a README,
+82 summarized from their fields), 335 other files (logs, scripts,
 patches, environment records, compressed soak samples).
 
 ## C.1 README files
@@ -17,6 +17,7 @@ patches, environment records, compressed soak samples).
 | `atomic-red-team-2026-12-13/README.md` | Atomic Red Team preparation and first ordinary-user run (13 December 2026) |
 | `intents-2026-12-07/README.md` | Per-label intent evaluation, 7 December 2026 (requirement 3) |
 | `planner-eval-2026-12-12/README.md` | Planner evaluation on the lab VM, 12 Dec 2026 |
+| `priority-load-2026-12-13/README.md` | Priority policy under load (13 Dec 2026): INCOMPLETE, only the idle baseline was measured |
 | `soak-2026-12-12/README.md` | Integrated soak, 12 December 2026 (shortened run) |
 | `sqa-2026-12-07/desktop-20261210/README.md` | Desktop SQA run with the added controls, 10 December 2026 |
 | `sqa-2026-12-07/desktop-rerun/README.md` | Desktop SQA rerun after fixes, 7 December 2026 |
@@ -33,6 +34,8 @@ patches, environment records, compressed soak samples).
 | `vm-verify-2026-12-12c/README.md` | VM verification 2026-12-12c (commit cee6d7c bundle, ordinary user, no sudo) |
 | `vm-verify-2026-12-12d/README.md` | VM verification 2026-12-12d (commit 0f60f7f, ordinary user, no sudo) |
 | `vm-verify-2026-12-13/README.md` | VM verification of b1a8a39 user code (13 December 2026) |
+| `vm-verify-2026-12-13b/README.md` | VM verification 13 Dec 2026 (second run): new user build 0a0b459, sensor ccf475a |
+| `vm-verify-2026-12-13c/README.md` | VM verification 13 Dec 2026 (third run): user build cf4f49d, root side still ccf475a |
 | `windows-console/README.md` | Windows console evidence (11 December 2026) |
 
 ## C.2 JSON result files
@@ -93,6 +96,7 @@ patches, environment records, compressed soak samples).
 | `planner-eval-2026-12-12/eval.json` | `eval.json` (full result), `eval.progress.json` (every case), `summary.json` (`--summarize` of the (from `planner-eval-2026-12-12/README.md`) |
 | `planner-eval-2026-12-12/eval.progress.json` | `eval.json` (full result), `eval.progress.json` (every case), `summary.json` (`--summarize` of the (from `planner-eval-2026-12-12/README.md`) |
 | `planner-eval-2026-12-12/summary.json` | `eval.json` (full result), `eval.progress.json` (every case), `summary.json` (`--summarize` of the (from `planner-eval-2026-12-12/README.md`) |
+| `priority-load-2026-12-13/idle_off-run2.json` | Idle (policy off, no load, no policy file), fixed probe, 03:20 UTC, N=20, 20 of 20 detected (idle_off-run2.json): (from `priority-load-2026-12-13/README.md`) |
 | `qa-2026-11-13/qa-gate-e-qualify.json` | No README entry. passed: True; top-level fields: boot, cases, origin, passed, program |
 | `qa-2026-11-13/qa-redteam-block-run1-harness-bug.json` | No README entry. top-level fields: target, block, steps |
 | `qa-2026-11-13/qa-redteam-block.json` | No README entry. top-level fields: target, block, steps |
@@ -150,6 +154,9 @@ patches, environment records, compressed soak samples).
 | `vm-verify-2026-12-12b/sqa-desktop/sqa-desktop.json` | No README entry. passed: 28; top-level fields: time, passed, total, cases |
 | `vm-verify-2026-12-13/bypass-run-20261212-232321.json` | No README entry. top-level fields: results, failures |
 | `vm-verify-2026-12-13/safety-stage-b1a8a39.json` | Files: `safety-stage-b1a8a39.json` (every row), `safety-stage-b1a8a39.out.txt`. (from `vm-verify-2026-12-13/README.md`) |
+| `vm-verify-2026-12-13b/atomic-run-20261213-022951.json` | No README entry. summary allowlist: 67, planned: 67, executed: 67, not_executed: 0; top-level fields: meta, results, summary |
+| `vm-verify-2026-12-13b/bypass-run-20261213-022134.json` | No README entry. top-level fields: results, failures |
+| `vm-verify-2026-12-13c/atomic-run-20261213-032900.json` | No README entry. summary allowlist: 67, planned: 67, executed: 67, not_executed: 0; top-level fields: meta, results, summary |
 | `windows-2026-11-02.json` | No README entry. top-level fields: actions, camera_nodes, environment_kind, euid, gui, kernel and 13 more |
 | `windows-console/fake-bridge/console-session.json` | top level is a list of 6 items |
 | `windows-console/real-vm-run1/console-session.json` | top level is a list of 7 items |
@@ -160,14 +167,17 @@ patches, environment records, compressed soak samples).
 
 | Folder | Files |
 | --- | --- |
+| `(top level)` | 1 |
 | `atomic-red-team-2026-12-13` | 6 |
 | `fix-2026-12-11` | 34 |
 | `fix-2026-12-12` | 1 |
 | `iot-lab-2026-11-09` | 3 |
 | `lsm-observe-2026-12-12` | 5 |
+| `lsm-observe-2026-12-13` | 1 |
 | `netconf-lab-2026-11-09` | 6 |
 | `netconf-lab-2026-11-10` | 5 |
 | `planner-eval-2026-12-12` | 1 |
+| `priority-load-2026-12-13` | 14 |
 | `soak-2026-12-12` | 1 |
 | `sqa-2026-12-07` | 62 |
 | `vm-lab-2026-11-08` | 33 |
@@ -178,6 +188,8 @@ patches, environment records, compressed soak samples).
 | `vm-verify-2026-12-12c` | 14 |
 | `vm-verify-2026-12-12d` | 11 |
 | `vm-verify-2026-12-13` | 10 |
-| `windows-approval-trial-2026-12-12` | 1 |
+| `vm-verify-2026-12-13b` | 15 |
+| `vm-verify-2026-12-13c` | 9 |
+| `windows-approval-trial-2026-12-12` | 3 |
 | `windows-console` | 18 |
 | `windows-lab-2026-11-09` | 1 |

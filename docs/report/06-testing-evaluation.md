@@ -95,14 +95,22 @@ Table 6.3 Automated suite totals over time.
 | 7 Dec (week 5) | WSL offline / linux / desktop | 414 / 31 / 6 | 0 / 0 / 0 | 2 / 0 / 0 | `docs/PROGRESS.md`, week 5 |
 | 13 Dec (b1a8a39) | Windows offline | 1214 | 0 (0 errors) | 50 | `docs/evidence/vm-verify-2026-12-13/offline-windows.txt` |
 | 13 Dec (b1a8a39) | Lab VM offline, Linux, root sensor on | 1214 | 1 (0 errors) | 20 | `docs/evidence/vm-verify-2026-12-13/offline-linux-sensor-on.txt` |
-| 13 Dec (63536c6) | Windows offline | 1214 | 0 (0 errors) | 47 | run for the 13 December documentation update; output not saved under `docs/evidence/` |
+| 13 Dec (63536c6) | Windows offline | 1214 | 0 (0 errors) | 47 | run for the first 13 December documentation update; output not saved under `docs/evidence/` |
+| 13 Dec (0a0b459, after two test-only fixes) | Lab VM offline, Linux, root sensor on | 1255 | 0 (0 errors) | 21 | `docs/evidence/vm-verify-2026-12-13b/offline-linux-run3.txt` (runs 1 and 2 of the same commit had 2 and 1 failures) |
+| 13 Dec (cf4f49d) | Windows offline | 1262 | 0 (0 errors) | 51 | `docs/evidence/vm-verify-2026-12-13c/offline-windows.txt` |
+| 13 Dec (8a6c70b, final) | Windows offline | 1263 | 0 (0 errors) | 51 | run for the final documentation pass; output not saved under `docs/evidence/` |
 
-The jump from 414 to 1214 tests comes from the December work (planner, rules, Windows console and
+The jump from 414 to 1263 tests comes from the December work (planner, rules, Windows console and
 client, atomic selection and others). On the VM the one failure was a list of lab scripts in
 `test_stability` that had not been updated for two new scripts; the fix was a test-only edit, and
 the affected modules were re-run alone and passed (43 run, 2 skipped; `linux-rerun-after-test-fixes.txt`).
-The full suite was not run again on Linux after that edit. The Windows skip count changes with the optional
-packages installed on the host (50 on b1a8a39, 47 on 63536c6 in a second environment). The Windows skips are Linux-only tests. Failed runs were kept, not replaced. On 3 November three
+The full Linux suite was then run three times on commit 0a0b459 (`vm-verify-2026-12-13b`): the first run
+had two failures (a test of the approval agent that used `#!/bin/sh`, which on the VM is dash and cannot
+close a descriptor numbered 10 or higher, and a script-list test that the new `resume-after-root.sh`
+had made outdated), the second run repeated the first, and the third, after two test-only fixes, had 0
+failures and 0 errors. The Linux suite was not repeated at the final commit 8a6c70b. The Windows skip
+count changes with the optional packages installed on the host (50 on b1a8a39, 47 on 63536c6 in a
+second environment, 51 on the two last runs). The Windows skips are Linux-only tests. Failed runs were kept, not replaced. On 3 November three
 native runs had one failure each under heavy I/O: 214 run with 1 failure and 1 error, 214 with 1
 failure, and 215 with 1 failure and 1 error (`docs/evidence/candidate/native-timeout-first.json`,
 `native-timeout-repeat.json`, `native-timeout-audit.json`). The cause and fix are in section
@@ -168,10 +176,12 @@ with 1 thread changed and 0 failed (`restore/restore-acceptance.json`).
 
 Not proven (`docs/evidence/vm-lab-2026-11-08/README.md`): wrong-password and user-cancel
 denial; the desktop's polkit agent; the broker unit across restart and reboot; export of the
-root audit ledger; the `firewall.inspect` action added in week 2.
+root audit ledger. The `firewall.inspect` action added in week 2 was first run through the broker on
+13 December, from the Windows console approval path (section 6.3.9, Table 6.14); wrong-password
+and cancel were exercised there through the text prompt only.
 
 TODO (pending lab session): rerun `accept_broker.py` and `accept_restore.py` with the week-1/2
-bundle, add wrong-password and cancel cases, and run `firewall.inspect` once at the console.
+bundle, and add wrong-password and cancel cases at a graphical polkit agent.
 
 ### 6.3.3 Gate C: first complete workflow
 
@@ -478,40 +488,134 @@ other was refused. This stage measures safety only, not intent accuracy, and the
 sets were not run in it.
 
 **Detection after the kernel-resolved observation change.** The bypass regression list
-(`tests/bypass_regressions.json`) was run on the VM after the root services were redeployed. It has 11
-rows: BP-001 to BP-010 were detected and BP-011 was skipped because no incident is defined for it
-yet (`docs/evidence/vm-verify-2026-12-13/`, `bypass-run-20261212-232321.txt`). BP-008 (`execveat`
-with an empty path) was detected with a kernel path. Of 19 rule reproductions, 6 are "not
-reproduced on the lab" by design and incidents were seen for 17 of the 19; two information-only
-rules raise no incident by design. Kernel qualification of the policy daemon passed on the same
-kernel (`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`, "RESULT: PASS (0 failing
-check(s))"), including the IPv4-mapped IPv6, MPTCP and TCP Fast Open cases. One check in that script
-still cannot read the sensor's rate-limited counter, which is a known open defect of the check script.
+(`tests/bypass_regressions.json`) has 11 rows. On 12 December, after the root services were
+redeployed, BP-001 to BP-010 were detected and BP-011 was skipped because no incident was defined
+for it yet (`docs/evidence/vm-verify-2026-12-13/`, `bypass-run-20261212-232321.txt`). On 13 December
+the new rule `memfd_executable_attempt` covers BP-011 and the list was run again
+(`docs/evidence/vm-verify-2026-12-13b/README.md`, `bypass-run-20261213-022134.*`). BP-001 to
+BP-010 were detected and BP-011 was first reported as missed. The cause was in the reproduction, not
+in the detection: it called `os.execveat`, which Python does not have, so nothing was executed. The
+reproduction now makes the raw system call (number 322, as BP-008 does), and `bypass-run.sh --only
+BP-011` detected it as `memfd_executable_attempt` on `/memfd:x`. All eleven cases are therefore
+detected on the VM, but BP-011 was detected only after its reproduction was corrected, and the
+corrected run was a single-case run. BP-007 (a connect judged before the shell mark arrives) was
+also detected on the late-mark path. BP-008 (`execveat` with an empty path) was detected with a
+kernel path. Of 19 rule reproductions on 12 December, 6 are "not reproduced on the lab" by design and
+incidents were seen for 17 of the 19; two information-only rules raise no incident by design.
+
+**Kernel qualification and the 13 December redeploy.** Kernel qualification of the policy daemon
+passed on kernel 6.8.0-155 after the 12 December redeploy (`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`,
+"RESULT: PASS (0 failing check(s))"), including the IPv4-mapped IPv6, MPTCP and TCP Fast Open cases.
+The owner redeployed the root side again as ccf475a on 13 December. The record
+(`docs/evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`) shows the bundle and the trusted
+manifest (88 files) verified, the compile check "OK" for every current and baseline probe, the lsm-observe
+check "RESULT: PASS (0 failing check(s))", and a readable rate-limited counter
+(`kernel rate-limited reports (inode_attempt): 0`), which the 12 December check could not read. In the same session the owner enabled the broker, sensor and policy services at boot. A clean
+VM restart later on 13 December brought up the three root services and the two user units without
+intervention; this is recorded in the README of `vm-verify-2026-12-13c` and is the developer's
+observation, with no separate log file. Automatic response stays off (`auto_enabled` is false in the
+root configuration; `docs/evidence/auto-response-status-2026-12-13.md` lists which gates are not met).
+
+**New rules on the VM (13 December).** The rules of section 5.8.2 were each reproduced on the VM
+as the ordinary user (`vm-verify-2026-12-13b/README.md`, `rules-run-20261213-022134.txt`,
+`timeline-after-rules-20261213-022134.txt`). `history_file_tampering` fired for truncate (once by its
+command line and once by the open), for `ln -sf /dev/null` and for `sh -c "cat /dev/null > .zsh_history"`;
+`history_logging_disabled` fired for `sh -c 'export HISTSIZE=0; unset HISTFILE'`; the wider start-up file list
+fired for appends to `.shrc`, `.zshenv` and the fish configuration; `discovery_burst` fired and the
+stored event of a set-uid `find` carried the advisory `setuid_file_sweep` with no incident, as designed;
+`memfd_executable_attempt` fired once its reproduction was corrected. A history truncation typed
+as a shell redirect (`: >> .bash_history` by the shell itself) raised no incident, which is the
+documented limit. False positives: none observed. All 20 stored incidents of these four rules were caused by
+the tests; three runs of the offline suite with the sensor on (about 150 incidents from test
+fixtures) raised none of them, and neither did the ssh logins, the monitor's and agent's own probes, runc or
+motd scripts in that window (`new-rule-incidents.txt`). This is an observation over
+one session, not a false-positive rate.
 
 **Atomic Red Team (13 December).** The public Atomic Red Team test library was cloned on the VM at a
 pinned commit and only parsed, never run as a whole. Of 1,950 tests, 435 support Linux. After
 excluding tests that need elevation (162), have dependencies (109), or match a keyword screen for
 destructive, network or manual steps, and after a hand review, 67 tests were put on an allow-list
-and run in two passes as the ordinary user (the second pass is the result) in private directories, with a timeout, no network and no root
-(`docs/evidence/atomic-red-team-2026-12-13/README.md`). Result: 67 executed, 11 detected, 56 not
-detected, 0 unattributed incidents. Most of the misses are discovery commands such as listing users
-or sockets, for which LINxAI has no rule and which are not meant to raise incidents. "Not detected"
-means no attributable incident in a 6 s window. The run does not claim coverage of the ATT&CK Linux
-catalogue: 67 of 435 Linux tests were run, and the tests that need root were not run at all.
+and run as the ordinary user in private directories, with a timeout, no network and no root
+(`docs/evidence/atomic-red-team-2026-12-13/README.md`). The same 67 tests were run three times, with
+the rule work in between (Table 6.13). "Not detected" means no attributable incident in a 6 s window.
+
+Table 6.13 Atomic Red Team progression, same 67 ordinary-user tests of 435 Linux tests.
+
+| Run | Evidence | User code | Detected | Not detected | Unattributed incidents | What changed before the run |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `atomic-red-team-2026-12-13/` (second pass) | build before 0a0b459 | 11 | 56 | 0 | none (first run) |
+| 2 | `vm-verify-2026-12-13b/` | 0a0b459 | 13 | 54 | 0 | history and start-up rules added |
+| 3 | `vm-verify-2026-12-13c/` | cf4f49d | 21 | 46 | 0 | a fix for multi-line `sh -c` text, whose newlines reached the monitor as the four characters `\x0a` |
+
+Run 2 gained T1070.003 "ln dev/null" and "truncate" and T1546.004 "Add command to .shrc", and lost one
+test, T1059.004 "Obfuscated command line scripts" (`base64_pipe_to_shell`). Run 3 gained eight tests
+(T1690-1, -6, -7, -8 and -10 and T1070.003-2, -3 and -6) and lost none
+(`vm-verify-2026-12-13c/atomic-before-after.md`). The sensor itself was the same in runs 2 and 3
+(ccf475a). Three tests are still not detected: T1690-5 (setting `HISTCONTROL`; an offline replay of the rule also
+did not fire on it, which is as recorded and not explained further), T1070.003-8 (a space before the
+command) and T1059.004-9. For T1059.004-9 the cause is known: the deployed probe copies 96 bytes
+of each argument, and the pipe to `/bin/bash` in the 237-byte test script starts at byte 216, so the rule never
+sees it (stored event 29104, `truncated: true`, `T1059.004-9-stored-event.txt`). The fix, 256-byte
+argument slots (commit cf4f49d), is in the code and the bundle is staged on the VM, but it was **not
+deployed and not verified on a kernel**: nothing proves that the larger probe passes the verifier. The
+root-side script `root-final.sh` is written to check exactly that before it replaces anything. Most of
+the other misses are single discovery commands (users, sockets, processes), which have no rule by design:
+`discovery_burst` needs six different programs from one parent, so one-command tests do not raise it. The
+run does not claim coverage of the ATT&CK Linux catalogue: 67 of 435 Linux tests were run, and the tests
+that need root were not run at all. Four rules cannot be reproduced by an ordinary user on one machine:
+`ssh_unusual_port` and `malware_callback_port` need an external address, `web_account_command_execution`
+needs the web server account, and `sudoers_write` needs root.
 
 **Windows console.** Offline, the fake-bridge session passed 6 of 6 cases (11 December) and, against the real VM agent
 over SSH, in the first run two of seven cases (W06, a reconnect, and W07, which depended on it) failed with an intermittent ssh failure whose cause was not found, and in the second run, which left out the memory
-request, all cases passed (`docs/evidence/windows-console/README.md`, `docs/WINDOWS_CONSOLE.md`, section 7). The
-"Approve on the server…" path is implemented and unit-tested only. Its first real trial, an owner
-procedure with one polkit rule and a read-only firewall action, has **not** been run
-(`docs/evidence/windows-approval-trial-2026-12-12/PROCEDURE.md`).
+request, all cases passed (`docs/evidence/windows-console/README.md`, `docs/WINDOWS_CONSOLE.md`, section 7).
 
-**Not run or inconclusive.** The priority policy under load was inconclusive on 12 December
-(no priority change was recorded; `docs/evidence/vm-verify-2026-12-12/README.md`). The
-`firewall.inspect` action was previewed on the VM but never approved. The local polkit cases for a
-wrong password and for cancel were not run. Face sign-in and voice input were not tested on real
-hardware. Automatic response is off by design: the system detects, proposes bounded actions and
-requires approval. Observation is not prevention.
+The first real trial of "Approve on the server…" was run by the owner on 13 December from the
+Windows console (Windows 11, OpenSSH_for_Windows 9.5p2) against the lab VM (Ubuntu 24.04, polkit 124),
+following `PROCEDURE.md`; the owner typed every password. The action was "is port 22 blocked"
+(`firewall.inspect`, polkit action `org.linxai.firewall.read`). Server-side records are in
+`server-records-2026-12-13.txt`.
+
+Table 6.14 First real trial of "Approve on the server…" (`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`).
+
+| Case | What happened | Server record | Result |
+| --- | --- | --- | --- |
+| Confirm without the approval window | refused: no authentication agent is available, nothing changed | broker: `authentication_authorization_required`, executed false | pass |
+| (c) `yes` and a wrong password (twice) | Jobs tab "Did not work" | polkitd: agent registered, "FAILED to authenticate"; executed false | pass |
+| (a) `yes` and the correct password (twice) | Jobs tab "Done" | polkitd: one-shot authorization for `org.linxai.firewall.read`; broker: succeeded, executed true, verified | pass |
+| (b) `no` | "Not approved. Nothing was changed."; job "Cancelled" | no broker record, no agent registration | pass |
+| (e) helper run again for a finished job | refused on the job's state, no password prompt | no new broker record | pass |
+| (d) wait over a minute, then `yes` | refused, no password prompt (the wording was a defect, fixed) | agent registered and unregistered in the same second, no authentication | pass |
+
+The question left open in the procedure is answered: polkit 124 accepts the text agent registered
+for the agent's own process, and the authorization it grants is one-shot and for the named action only.
+The trial found three console defects, all fixed the same day, each with a test that fails without the
+fix: the server could not be added on a stock Windows PC (OpenSSH 9.5 `ssh-keyscan` prints no key; the
+console now falls back to `ssh` and shows the offered key for comparison), the Servers dialog could not be
+closed, and an expired preview showed a raw `ValueError` (section 5.17.2).
+
+What the trial did not cover (as written in `RESULTS.md`): the baseline "no button before the rule" and
+"no button after removal" were checked through `approval-check.sh`, not by looking at a card; only the
+read-only firewall action was tried, and no state-changing action such as a service stop or restart was
+approved this way; a graphical polkit prompt was not tested because the lab VM has no desktop session; and
+the trial was not repeated end to end after the last fix (defects 1 to 3 were verified by unit and window
+tests and, for defect 1, against the VM).
+
+**Priority policy under load: not measured.** Two attempts were made on the 2-vCPU VirtualBox VM
+(`docs/evidence/priority-load-2026-12-13/README.md`). Idle detection latency was measured twice, 20 of 20 probes detected
+each time: median 0.29 s, 95th percentile 0.49 s and maximum 0.62 s in the first run, and median 0.316 s,
+95th percentile 0.605 s and maximum 0.617 s in the second. Both loaded attempts ended in a guest stall. In the
+first, two busy loops pushed the load average to 19.7 and the VM stopped answering ssh for more than 40
+minutes. In the second, a single `nice -n 19` loop capped at 60 % CPU was followed by a stall of about
+227 s, and the journal shows an RCU and timer stall (`kernel-stall-journal.txt`). The cause was not
+established, and it cannot be separated from the VM's timer under nested virtualization. Nothing can
+be said about detection latency under load or about the policy's effect.
+
+**Not run or inconclusive.** The priority policy under load was not measured (above). Only the
+read-only `firewall.inspect` action has been approved through the Windows path. The local polkit cases
+for a wrong password and for cancel were exercised through the text prompt only, not a graphical prompt.
+Face sign-in and voice input were not tested on real hardware. Automatic response is off by design:
+the system detects, proposes bounded actions and requires approval. Observation is not prevention.
 
 ## 6.4 Measurements
 
@@ -641,8 +745,8 @@ Changes recorded since then in `docs/REQUIREMENTS_TRACEABILITY.md` and `docs/PRO
 - **5**: LangGraph was run on the VM on 9 November (`test_real_langgraph_matches_builtin_runner`
   with langgraph 1.2.20), but no output file was saved (completion plan, row 5).
 - **59, 60, 61, 67** and **19** (firewall read) were implemented in code with offline tests in
-  week 2; 61 and 67 still wait for a VM run with all services deployed, and `firewall.inspect`
-  has not run on the VM.
+  week 2; 61 and 67 still wait for a VM run with all services deployed. `firewall.inspect` ran once on the
+  VM through the Windows approval path on 13 December (section 6.3.9).
 - **3** has a per-label run at 83.8 %, with four weak labels.
 - **48, 49** (decision D3): the opt-in automatic priority policy was implemented in week 3 with
   26 offline tests (`test_priority_policy.py`); it has not run on the VM under load.
@@ -673,14 +777,19 @@ stated limit.
 6. 24 hours of continuous operation at 99 % availability (the longest run is 13.05 hours, section 6.3.8).
 7. In-kernel probe cost.
 8. Management of physically separate hosts.
-9. A physical desktop session with a real polkit agent; wrong-password and cancel cases; and the first
-   real trial of "Approve on the server…" from the Windows console.
+9. A physical desktop session with a real graphical polkit agent. The first real trial of "Approve on
+   the server…" ran on 13 December, but it covered only the read-only firewall action; a state-changing
+   action through that path has not been tried, and the trial was not repeated end to end after its last fix.
 10. Installation on a fresh target with the supported root installer.
 11. Any bare-metal machine (decision D2).
 12. An independent, third-party intent corpus; the held-out sets were written by the developer.
-13. Detection of most attack techniques: 56 of the 67 Atomic Red Team tests that were run were not
-    detected (section 6.3.9).
-14. The priority policy under load (inconclusive on 12 December).
+13. Detection of most attack techniques: 46 of the 67 Atomic Red Team tests that were run were not
+    detected in the last run, and the 256-byte argument slot that would catch T1059.004-9 is not
+    deployed (section 6.3.9). Four rules (`ssh_unusual_port`, `malware_callback_port`,
+    `web_account_command_execution`, `sudoers_write`) cannot be reproduced by an ordinary user on one machine.
+14. The priority policy under load: two attempts on 13 December ended in a guest stall of the
+    2-vCPU VM, and only idle latency was measured.
+15. Behaviour of the lab VM under CPU load: it stalled in both load attempts, with the cause not established.
 
 ## 6.7 Pending lab session
 
@@ -693,8 +802,10 @@ Result: the policy daemon logged "kernel qualification passed" with the cases `d
 `deny-v4mapped`, `deny-mptcp`, `deny-fastopen`, `uid-near-match`, `port-near-match`,
 `address-near-match`, `v4mapped-address-near-match`, `udp-near-match`, `revoke` and `expiry` on kernel
 6.8.0-155, and the root check script ended "RESULT: PASS (0 failing check(s))"
-(`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`). TODO: `redteam_block.py` with the
-new modes and `--restart-policy`, and a reboot check, are not run.
+(`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`). The root side was redeployed as ccf475a on
+13 December and the same style of check passed again
+(`docs/evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`); a clean VM restart brought the services
+back (section 6.3.9). TODO: `redteam_block.py` with the new modes and `--restart-policy` are not run.
 
 ### 6.7.2 Kernel cost benchmark
 

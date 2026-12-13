@@ -263,7 +263,8 @@ policy daemon holds response policies and qualifies the kernel hook. *[not run o
 starts. On the lab kernel 6.8.0-155 it failed on 7 December 2026 and passed after the probe
 was fixed and the root services were redeployed on 12 December 2026
 (`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`, ends "RESULT: PASS (0
-failing check(s))"). On any other kernel it must be checked again. Until it passes,
+failing check(s))") and again, after a second redeploy as ccf475a, on 13 December 2026
+(`docs/evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`). On any other kernel it must be checked again. Until it passes,
 `linxai --status` shows policy `unavailable` and every block is refused.
 
 ## Step 8. Start LINxAI

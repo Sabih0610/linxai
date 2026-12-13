@@ -6,8 +6,13 @@ priority of the owner's own busy background processes while the machine is under
 pressure, and prepares a restoration when the pressure has gone. It is not a root daemon, it
 does not use the model and it does not need the desktop window.
 
-Status: implemented and covered by offline unit tests (`test_priority_policy.py`). **Not yet
-run on the VM.** A VM run under real load is still needed before requirements 48/49 are claimed.
+Status: implemented and covered by offline unit tests (`test_priority_policy.py`). **Not measured
+under load.** Two attempts on the 2-vCPU lab VM on 13 December 2026 ended in a guest stall (one with a
+single `nice -n 19` loop capped at 60 % CPU; the journal shows an RCU and timer stall) and measured only
+idle detection latency (two runs of 20 probes, medians 0.29 s and 0.316 s;
+`docs/evidence/priority-load-2026-12-13/README.md`). The cause of the stall is not established, and
+nothing can be said about the policy's effect. A run under real load, on a VM with more than two vCPUs
+or on other hardware, is still needed before requirements 48/49 are claimed.
 
 ## Turning it on
 

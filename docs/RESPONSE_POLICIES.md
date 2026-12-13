@@ -148,10 +148,12 @@ Automated results use simulated kernel/evidence/auth adapters. On 7 December 202
 the lab VM (kernel 6.8.0-155, BPF LSM active) compiled and attached the new
 enforce.c, but qualification failed before installing anything: the fast-open
 baseline probe returned EINPROGRESS. The probe was fixed the same day (7 Dec 2026).
-Qualification with the fixed fast-open probe has not yet run on the lab VM kernel
-6.8.0-155. There is therefore no current kernel prevention evidence. Red-team blocks
-with the new bypass modes and policy-daemon restart and reboot checks are also not
-yet run (PROGRESS.md). Original requirements 36, 40–45, 58–60 and expanded
+Qualification with the fixed fast-open probe passed on the lab VM kernel 6.8.0-155 after the
+12 December 2026 redeploy (`evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`), and the probe
+checks passed again after the 13 December redeploy as ccf475a
+(`evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`). Red-team blocks
+with the new bypass modes, the policy-daemon restart check and the automatic path on a real kernel
+are not yet run (PROGRESS.md; `evidence/auto-response-status-2026-12-13.md`). Original requirements 36, 40–45, 58–60 and expanded
 adaptive-policy scope advance partially; all other original requirements remain in
 the matrix.
 

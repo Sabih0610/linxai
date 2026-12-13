@@ -75,8 +75,11 @@ adapted rule is advisory and selects no response. The list, attributions and lic
 The ordinary-user run (`docs/evidence/atomic-red-team-2026-12-13/`) left these gaps. **These are built-in rules in
 `security/events.py`, `security/monitor.py` and `security/discovery.py` (trusted, root-side code under `security/`): they take effect
 only after the owner redeploys the monitor and sensor** (the monitor and `events.py` run as the ordinary user but are part of the
-deployed package; `admit()` also runs in the root sensor). Nothing was run on a VM for this change: the evidence is offline tests
-(`test_fix_detect6.py`) on synthetic records. Auto-response stays off; all of these are detection only.
+deployed package; `admit()` also runs in the root sensor). Evidence added later on 13 Dec 2026: the rules were reproduced on the lab VM as
+the ordinary user and each fired as listed here (`docs/evidence/vm-verify-2026-12-13b/README.md`); BP-011 and BP-007's late mark were detected;
+the Atomic Red Team count went from 11 to 13 and then 21 of 67 tests (`docs/evidence/vm-verify-2026-12-13c/atomic-before-after.md`), with no
+unattributed incident and no false positive from these rules seen in those runs. The root side was redeployed as ccf475a on the same day.
+Auto-response stays off; all of these are detection only.
 
 | Rule | Severity | Fires when | Does NOT cover |
 |---|---|---|---|
@@ -105,7 +108,9 @@ Twelve more adapted rules (`download_exec_from_temp`, `credential_file_copy_from
 are detection only: no response, no blocking. A rule that needs the command line does nothing for an
 event that has none, so with capture off or unavailable these twelve are silent and the other rules are unchanged.
 
-**How it is captured.** The current execve probe copies the first 6 arguments, 256 bytes each, beside the
+**How it is captured.** In the code (commit cf4f49d) the execve probe copies the first 6 arguments, 256 bytes each. **The probe deployed on the
+lab VM (ccf475a) still copies 96 bytes per argument;** the 256-byte probe is staged there but was not deployed or verified on a kernel, so a
+long `sh -c` line (Atomic T1059.004-9) is still cut before its pipe. The probe copies the first 6 arguments beside the
 file name (unrolled, constant sizes, no loop; an argument that filled its slot, or an argument past the
 sixth, is marked truncated). The copy is off in the kernel until the loader sets `execve_args_on[0]`,
 which it does only while capture is allowed. If the verifier refuses the current probe, the loader falls

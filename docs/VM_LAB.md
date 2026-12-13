@@ -398,3 +398,21 @@ Restart the agent after editing assets. A Health policy needs `"schema": 1` and
 existing install exited with rc 0. It stopped the daemons, swapped the trusted tree, kept
 `/etc/linxai/broker.json` and `response.json`, and restarted broker, sensor and policy. Use
 this to upgrade; an uninstall first is not needed.
+
+## 11. State after 13 December 2026
+
+Everything below is from the named evidence; the VM was not touched for this note.
+
+* **Root side.** Redeployed as ccf475a on 13 December (`evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`): all probe compile checks
+  and the lsm-observe check passed. The probe in that deploy still copies 96 bytes per argument. The 256-byte version (commit cf4f49d) is staged
+  at `~/linxai-lab/cf4f49d/` but was not deployed or verified on a kernel; `scripts/lab/vm/root-final.sh` checks it before it replaces anything
+  (`evidence/vm-verify-2026-12-13c/README.md`).
+* **Boot.** The owner enabled the broker, sensor and policy services at boot in that session (`root-final-ccf475a.txt`, step 6). The two user units
+  `linxai-monitor-lab.service` and `linxai-agent-lab.service` are enabled in the owner's user manager. A clean VM restart on 13 December brought
+  all five up without intervention, as recorded in `vm-verify-2026-12-13c/README.md` (no separate log file). The "nothing is enabled at boot" line in
+  section 4 describes the November scripts.
+* **User code.** `~/linxai-lab/cf4f49d-user/src`, with a copy of the cleaned `.venv`; both user units point at it.
+* **Load.** The VM stalled in both priority-load attempts, the second with a single `nice -n 19` loop capped at 60 % CPU
+  (`evidence/priority-load-2026-12-13/README.md`). Do not run CPU load on this 2-vCPU VM without the console at hand. The cause is not established.
+* **Windows console.** The "Approve on the server…" trial ran against this VM on 13 December (`evidence/windows-approval-trial-2026-12-12/RESULTS.md`); the
+  polkit rule was removed again at its end.
