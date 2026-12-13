@@ -69,6 +69,10 @@ print('Installed Qt window constructed; physical desktop/hardware untested')'''
     except Exception as exc:
         report.update(status='FAILED',error=f'{type(exc).__name__}: {exc}')
     args.report.write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
+    if report['status']=='FAILED':  # Make CI logs self-explanatory without downloading the report.
+        for row in report['results']:
+            if row['returncode']!=0:print(f"FAILED step rc={row['returncode']}: {' '.join(row['argv'])}\n{row['stdout_tail'][-2000:]}\n{row['stderr_tail'][-3000:]}",file=sys.stderr)
+        if report.get('error'):print(report['error'],file=sys.stderr)
     print(json.dumps({'status':report['status'],'steps':len(report['results']),'report':str(args.report)},indent=2))
     return 1 if report['status']=='FAILED' else 3
 

@@ -17,9 +17,10 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Isolated locked environment (no services/models/hardware)
         run: python scripts/setup_dev.py
+      # No --offline: the candidate installs into a fresh venv and must fetch the pinned uv/wheels (the runner has network).
       - name: Integrated native checks and fresh installed agent workflow
         run: |
-          .venv/bin/python -c "import subprocess,sys; code=subprocess.call([sys.executable,'-B','scripts/run_candidate.py','--offline','--report','candidate-acceptance.json']); raise SystemExit(0 if code in (0,3) else code)"
+          .venv/bin/python -c "import subprocess,sys; code=subprocess.call([sys.executable,'-B','scripts/run_candidate.py','--report','candidate-acceptance.json']); raise SystemExit(0 if code in (0,3) else code)"
       - name: Package the exact committed source and protected components
         run: .venv/bin/python -B scripts/package_candidate.py --offline --output dist/candidate
       - name: Verify and execute the exact packaged wheel
