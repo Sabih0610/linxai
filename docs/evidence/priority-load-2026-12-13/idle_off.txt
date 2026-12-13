@@ -1,0 +1,5 @@
+Only result obtained before the VM became unreachable (priority-run.sh, condition idle_off: no load, no policy file).
+Probe: copy of /bin/true started from a private /tmp directory (temporary_executable_attempt); latency = incident "created" (monitor clock) minus time.time() just before the exec.
+Printed by priority-probe.py at 02:35 UTC on the VM (the JSON file stayed on the VM, unreachable):
+idle_off detected 20 of 20 total_s [0.043, 0.108, 0.113, 0.157, 0.174, 0.188, 0.204, 0.243, 0.26, 0.27, 0.319, 0.321, 0.367, 0.416, 0.419, 0.433, 0.453, 0.486, 0.488, 0.615]
+Derived here (sorted list, nearest rank): median 0.2945 s, p95 0.488 s (19th of 20), max 0.615 s, min 0.043 s.

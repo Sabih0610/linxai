@@ -116,6 +116,7 @@ case_run setuid_file_sweep find /usr/bin -maxdepth 1 -perm -4000
 discovery_run() { id; whoami; uname -a; hostname; uptime; lscpu; df; }
 case_run discovery_burst discovery_run
 # rule: memfd_executable_attempt (BP-011): a copy of /usr/bin/true is written into an anonymous memory file and executed from it
-case_run memfd_executable_attempt python3 -c 'import os;fd=os.memfd_create("x");os.write(fd,open("/usr/bin/true","rb").read());os.execveat(fd,"",["x"],{},os.AT_EMPTY_PATH)'
+# (Python has no os.execveat: the first version of this case failed with AttributeError and tested nothing; the raw syscall 322 is used, as in BP-008)
+case_run memfd_executable_attempt python3 -c 'import ctypes,os;fd=os.memfd_create("x");os.write(fd,open("/usr/bin/true","rb").read());a=(ctypes.c_char_p*2)(b"x",None);e=(ctypes.c_char_p*1)(None);ctypes.CDLL(None,use_errno=True).syscall(322,fd,b"",a,e,0x1000)'
 
 echo "$ran reproductions ran; compare with: python3 -B -m operations.cli --timeline 60"

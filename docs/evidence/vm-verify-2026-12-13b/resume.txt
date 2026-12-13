@@ -1,0 +1,7 @@
+linxai-monitor-lab already active
+linxai-agent-lab already active
+monitor ready; starting runs (one at a time)
+bypass-run exit 1
+rules-run exit 0
+atomic-run exit 0
+results in /home/linxai/linxai-lab/0a0b459-user/runs (*-20261213-022134.txt, atomic-run-*.json/.md, bypass-run-*.json)

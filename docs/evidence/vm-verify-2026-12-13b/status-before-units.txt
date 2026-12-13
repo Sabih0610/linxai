@@ -1,0 +1,5 @@
+Old monitor (b1a8a39 user code, transient unit) status read at 2026-12-13 ~02:05 UTC, before the switch:
+state=degraded reason="The kernel sensor has stopped delivering events" capture_stale=true
+health: kernel_lost=20159 queue_dropped=0 buffer_evicted=279542 store_errors=0
+loss: sensor_restarts=9 total=52659 startup_lost=6026 last_restart=1797127288 (sensor service restarted 02:01:27 per journal)
+events=1576120 incidents=742 anomalies=27420 gaps=32500; monitor unit MemoryCurrent=46985216; agent 26755072

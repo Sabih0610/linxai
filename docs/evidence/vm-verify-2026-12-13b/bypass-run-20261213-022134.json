@@ -1,0 +1,155 @@
+{
+  "results": [
+    {
+      "id": "BP-001",
+      "title": "Relative path under cd: the sensor sees the name `shadow`, not /etc/shadow",
+      "status": "fixed",
+      "expected_incident": "sensitive_file_attempt",
+      "verdict": "DETECTED",
+      "incidents": 1,
+      "paths": [
+        "/etc/shadow"
+      ],
+      "resolutions": [
+        "kernel"
+      ]
+    },
+    {
+      "id": "BP-002",
+      "title": "./name run from /tmp right after cd: the directory is unknown to user space",
+      "status": "fixed_needs_kernel_probe",
+      "expected_incident": "temporary_executable_attempt",
+      "verdict": "DETECTED (kernel path works)",
+      "incidents": 1,
+      "paths": [
+        "/tmp/bypass-tlx5902h/rt-x"
+      ],
+      "resolutions": [
+        "kernel"
+      ]
+    },
+    {
+      "id": "BP-003",
+      "title": "/proc/self/root/... spelling of a watched file",
+      "status": "fixed",
+      "expected_incident": "sensitive_file_attempt",
+      "verdict": "DETECTED",
+      "incidents": 1,
+      "paths": [
+        "/etc/shadow"
+      ],
+      "resolutions": [
+        "kernel"
+      ]
+    },
+    {
+      "id": "BP-004",
+      "title": ".. traversal to a watched file",
+      "status": "fixed",
+      "expected_incident": "sensitive_file_attempt",
+      "verdict": "DETECTED",
+      "incidents": 2,
+      "paths": [
+        "/etc/shadow"
+      ],
+      "resolutions": [
+        "kernel"
+      ]
+    },
+    {
+      "id": "BP-005",
+      "title": "Symlink to a watched file: the typed name is the link",
+      "status": "fixed_needs_kernel_probe",
+      "expected_incident": "sensitive_file_attempt",
+      "verdict": "DETECTED (kernel path works)",
+      "incidents": 1,
+      "paths": [
+        "/etc/shadow"
+      ],
+      "resolutions": [
+        "kernel"
+      ]
+    },
+    {
+      "id": "BP-006",
+      "title": "Write elsewhere, rename onto a persistence file",
+      "status": "fixed_needs_kernel_probe",
+      "expected_incident": "persistence_write_attempt",
+      "verdict": "DETECTED (kernel path works)",
+      "incidents": 1,
+      "paths": [
+        "/tmp/bypass-afo3cl5a/.bashrc"
+      ],
+      "resolutions": [
+        "kernel"
+      ]
+    },
+    {
+      "id": "BP-007",
+      "title": "Shell copied under another name opens a socket and exits at once",
+      "status": "fixed_needs_kernel_probe",
+      "expected_incident": "shell_network_connection",
+      "verdict": "DETECTED (kernel path works)",
+      "incidents": 1,
+      "paths": [
+        ""
+      ],
+      "resolutions": [
+        "-"
+      ]
+    },
+    {
+      "id": "BP-008",
+      "title": "execveat / fexecve with AT_EMPTY_PATH: the typed name is empty",
+      "status": "fixed_needs_kernel_probe",
+      "expected_incident": "temporary_executable_attempt",
+      "verdict": "DETECTED (kernel path works)",
+      "incidents": 1,
+      "paths": [
+        "/tmp/bypass-qvynxnq2/xt"
+      ],
+      "resolutions": [
+        "kernel"
+      ]
+    },
+    {
+      "id": "BP-009",
+      "title": "openat2 (and open) instead of openat",
+      "status": "fixed",
+      "expected_incident": "sensitive_file_attempt",
+      "verdict": "DETECTED",
+      "incidents": 1,
+      "paths": [
+        "/etc/shadow"
+      ],
+      "resolutions": [
+        "kernel"
+      ]
+    },
+    {
+      "id": "BP-010",
+      "title": "The root sensor's noise filter dropped the very opens the rules need (cat, sh, bash are 'noise processes')",
+      "status": "fixed",
+      "expected_incident": "sensitive_file_attempt",
+      "verdict": "DETECTED",
+      "incidents": 1,
+      "paths": [
+        "/etc/shadow"
+      ],
+      "resolutions": [
+        "kernel"
+      ]
+    },
+    {
+      "id": "BP-011",
+      "title": "Fileless execution: memfd_create then execveat; there is no path to judge",
+      "status": "fixed",
+      "expected_incident": "memfd_executable_attempt",
+      "verdict": "MISSED: REGRESSION",
+      "incidents": 0,
+      "paths": [],
+      "resolutions": []
+    }
+  ],
+  "failures": 1
+}
