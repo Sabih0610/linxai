@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "purpose": "Requirement 14: spoken Linux/DevOps/network vocabulary for the word error rate run (target <= 15 % overall). Each phrase is read once, in order, at normal speed.",
+  "phrases": [
+    "restart the nginx service",
+    "show disk usage",
+    "show memory usage",
+    "check what is running on port 8080",
+    "list the listening ports",
+    "stop the docker service",
+    "start postgresql",
+    "show the status of sshd",
+    "is port 443 blocked by the firewall",
+    "list running processes",
+    "show cpu usage",
+    "forecast memory usage",
+    "create a file called notes.txt",
+    "set up a python virtual environment",
+    "install redis",
+    "show the linux kernel version",
+    "how long has the system been up",
+    "list the network interfaces",
+    "show the system logs",
+    "restart the apache2 service",
+    "inspect the switch srl1",
+    "bring interface ethernet-1/1 down",
+    "set the plc setpoint to 25",
+    "explain the last job",
+    "show the security incidents"
+  ]
+}

@@ -1,0 +1,51 @@
+[
+  {
+    "case": "W01",
+    "title": "First connection: unknown host key is offered with its fingerprint, then trusted; window connects",
+    "result": "PASS",
+    "observed": "fingerprints=['ssh-ed25519 SHA256:26wjxIc7WpTaUqFTa4TG/Trn0tCCO5lrjvK5DQwb9Eg', 'ecdsa-sha2-nistp256 SHA256:PzfeQK65Vflmiq54z7ls/dhRNPqQPXl0jwYZdtOd/6g', 'ssh-rsa SHA256:sNBQhMccSiL+iHhv1ApgyE1J4S7neFVAHHFJHqZhJFc'] state=['connected'] label=Server: lab-vm (linxai@127.0.0.1) \u2014 connected strip={'core': 'ready', 'broker': 'ready', 'ebpf': 'degraded', 'policy': 'ready', 'model': 'ready'}",
+    "screenshot": "01-connected.png"
+  },
+  {
+    "case": "W02",
+    "title": "Assistant shows a preview card from the agent",
+    "result": "PASS",
+    "observed": "You\nshow memory usage\nLINxAI \u2014 please check, then confirm\nShow how much memory is in use.\nWhere: This computer\nRisk: None. It only reads information; nothing is changed.\nPassword needed: No.",
+    "screenshot": "02-memory-preview.png"
+  },
+  {
+    "case": "W03",
+    "title": "Confirmed read shows the memory figures",
+    "result": "PASS",
+    "observed": "LINxAI\nShow how much memory is in use.\nWhere: This computer\nRisk: None. It only reads information; nothing is changed.\nPassword needed: No.\nMemory: 1.9 GB of 3.8 GB in use (49%).\n1.9 GB is free for programs to use.\nSwap (overflow space on disk): 524 KB of 4.0 GB in use.\nTook 0.2 s",
+    "screenshot": "03-memory-result.png"
+  },
+  {
+    "case": "W04",
+    "title": "Protection tab shows a banner from the agent",
+    "result": "PASS",
+    "observed": "banner=Attention needed: 4 incidents in the last hour; 29666 events have been lost before being checked (all-time total; latest loss in the last 15 minutes); the kernel sensor restarted 2 times, and events from just before a restart may be missing. Look at the list below; \u201cExplain\u201d says what each one means. rows=20",
+    "screenshot": "04-protection.png"
+  },
+  {
+    "case": "W05",
+    "title": "Killing ssh shows disconnected and a Reconnect button",
+    "result": "PASS",
+    "observed": "label=Server: lab-vm (linxai@127.0.0.1) \u2014 disconnected banner=Cannot check: The connection to the server was lost.",
+    "screenshot": "05-disconnected.png"
+  },
+  {
+    "case": "W06",
+    "title": "Reconnect restores the session",
+    "result": "FAIL",
+    "observed": "label=Server: lab-vm (linxai@127.0.0.1) \u2014 disconnected status=The connection could not be made.",
+    "screenshot": "06-reconnected.png"
+  },
+  {
+    "case": "W07",
+    "title": "Administrator request says approval is needed on the server (previewed, NOT confirmed, nothing runs)",
+    "result": "FAIL",
+    "observed": "You\nrestart linxai-lab-acceptance\nLINxAI\nNothing will run.\nLINxAI's background service is not answering, so nothing can be done from this window yet. Start it (run linxai-agent, or: systemctl --user start linxai-agent) and try again.",
+    "screenshot": "07-admin-preview.png"
+  }
+]

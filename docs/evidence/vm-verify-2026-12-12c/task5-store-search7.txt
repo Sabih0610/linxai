@@ -1,0 +1,8 @@
+Counter({('kernel', True): 176})
+('15:20:29', 'env', '/usr/local/bin/run-parts', {'args': ['run-parts', '--lsbsysinit', '/etc/update-motd.d'], 'truncated': False, 'source': 'kernel', 'masked': True})
+('15:20:29', 'egrep', '/usr/local/sbin/grep', {'args': ['grep', '-E', 'overlayroot|/media/root-ro|/media/root-rw', '/proc/mounts'], 'truncated': False, 'source': 'kernel', 'masked': True})
+('15:20:29', 'egrep', '/usr/local/bin/grep', {'args': ['grep', '-E', 'overlayroot|/media/root-ro|/media/root-rw', '/proc/mounts'], 'truncated': False, 'source': 'kernel', 'masked': True})
+('15:20:29', 'env', '/usr/local/sbin/run-parts', {'args': ['run-parts', '--lsbsysinit', '/etc/update-motd.d'], 'truncated': False, 'source': 'kernel', 'masked': True})
+('15:20:29', 'env', '/usr/sbin/run-parts', {'args': ['run-parts', '--lsbsysinit', '/etc/update-motd.d'], 'truncated': False, 'source': 'kernel', 'masked': True})
+('15:20:29', 'egrep', '/usr/sbin/grep', {'args': ['grep', '-E', 'overlayroot|/media/root-ro|/media/root-rw', '/proc/mounts'], 'truncated': False, 'source': 'kernel', 'masked': True})
+exec events without cmdline by source Counter({'kernel': 1687})

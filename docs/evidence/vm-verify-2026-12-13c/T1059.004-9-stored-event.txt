@@ -1,0 +1,30 @@
+1797132590.42 29121 24871 24853 python /usr/sbin/systemctl null
+1797132590.42 29101 24871 24853 python /usr/bin/systemctl {"args": ["systemctl", "show", "linxai-broker", "-p", "ActiveState", "-p"], "truncated": true, "source": "kernel", "masked": true}
+1797132590.42 29107 24880 24874 sh /usr/bin/base64 {"args": ["base64", "-d"], "truncated": false, "source": "kernel", "masked": true}
+1797132590.42 29127 24873 24853 python /usr/sbin/systemctl null
+1797132590.42 29125 24873 24853 python /usr/local/sbin/systemctl null
+1797132590.42 29109 24882 24881 bash /usr/bin/id {"args": ["id"], "truncated": false, "source": "kernel", "masked": true}
+1797132590.42 29122 24872 24853 python /usr/local/sbin/systemctl null
+1797132590.42 29108 24881 24874 sh /usr/bin/bash {"args": ["/bin/bash"], "truncated": false, "source": "kernel", "masked": true}
+1797132590.42 29116 24870 24853 python /usr/local/sbin/systemctl null
+1797132590.42 29112 24866 24853 python /usr/sbin/git null
+1797132590.42 29099 24869 24853 python /usr/bin/systemctl {"args": ["systemctl", "show", "linxai-sensor", "-p", "ActiveState", "-p"], "truncated": true, "source": "kernel", "masked": true}
+1797132590.42 29123 24872 24853 python /usr/local/bin/systemctl null
+1797132590.42 29119 24871 24853 python /usr/local/sbin/systemctl null
+1797132590.42 29117 24870 24853 python /usr/local/bin/systemctl null
+1797132590.42 29098 24866 24853 python /usr/bin/git {"args": ["git", "-C", "/home/linxai/linxai-lab/atomic-red-team", "rev-parse", "HEAD"], "truncated": false, "source": "kernel", "masked": true}
+1797132590.42 29120 24871 24853 python /usr/local/bin/systemctl null
+1797132590.42 29118 24870 24853 python /usr/sbin/systemctl null
+1797132590.42 29100 24870 24853 python /usr/bin/systemctl {"args": ["systemctl", "show", "linxai-policy", "-p", "ActiveState", "-p"], "truncated": true, "source": "kernel", "masked": true}
+1797132590.42 29102 24872 24853 python /usr/bin/systemctl {"args": ["systemctl", "--user", "show", "linxai-monitor-lab", "-p", "ActiveState"], "truncated": true, "source": "kernel", "masked": true}
+1797132590.42 29103 24873 24853 python /usr/bin/systemctl {"args": ["systemctl", "--user", "show", "linxai-agent-lab", "-p", "ActiveState"], "truncated": true, "source": "kernel", "masked": true}
+1797132590.42 29124 24872 24853 python /usr/sbin/systemctl null
+1797132590.42 29126 24873 24853 python /usr/local/bin/systemctl null
+1797132590.42 29106 24878 24876 sh /usr/bin/base64 {"args": ["base64", "-w", "0"], "truncated": false, "source": "kernel", "masked": true}
+1797132590.42 29115 24869 24853 python /usr/sbin/systemctl null
+1797132590.42 29110 24866 24853 python /usr/local/sbin/git null
+1797132590.42 29111 24866 24853 python /usr/local/bin/git null
+1797132590.42 29114 24869 24853 python /usr/local/bin/systemctl null
+1797132590.42 29113 24869 24853 python /usr/local/sbin/systemctl null
+1797132590.42 29104 24874 24853 python /usr/bin/dash {"args": ["/bin/sh", "-c", "[ \"$(uname)\" = 'FreeBSD' ] && encodecmd=\"b64encode -r -\" && decodecmd=\"b64decode -r\" || encodec"], "truncated": true, "source": "kernel", "masked": true}
+1797132590.42 29105 24875 24874 sh /usr/bin/uname {"args": ["uname"], "truncated": false, "source": "kernel", "masked": true}

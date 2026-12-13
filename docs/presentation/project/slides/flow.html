@@ -1,0 +1,15 @@
+<section id="flow">
+<p class="eyebrow">One request, end to end</p>
+<h2>Every action follows the same six steps.</h2>
+<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:20px">
+<div class="step rise"><p class="n">1</p><h3>Plan</h3><p>Fixed rules, a phrase matcher and a plan cache come first; then the local model. All pick one registry action with typed parameters.</p></div>
+<div class="step rise"><p class="n">2</p><h3>Validate</h3><p>The registry checks types, ranges and targets. Mandatory checks come from the operation, not the model.</p></div>
+<div class="step rise2"><p class="n">3</p><h3>Preview</h3><p>You see exactly what will run and what will be verified. Confirm binds to this preview’s digest.</p></div>
+<div class="step rise2"><p class="n">4</p><h3>Authorize</h3><p>Read-only actions run directly. Changes go to the broker and polkit.</p></div>
+<div class="step rise3"><p class="n">5</p><h3>Verify</h3><p>The result is checked against the expected state, not just the exit code.</p></div>
+<div class="step rise3"><p class="n">6</p><h3>Audit</h3><p>A JSONL record with standard fields; explain and timeline read from it.</p></div>
+</div>
+<div class="spacer"></div>
+<p class="mono" style="font-size:26px;color:#121A2B">“restart nginx” → service.restart{unit: nginx.service} → preview → Confirm → polkit → active? ✓ → audit</p>
+<aside>Use the example line at the bottom. The planner order is rules, matcher, plan cache, local model (qwen2.5:1.5b); a cached plan is checked again like a fresh one. Point out that a follow-up like "restart it" is re-planned and re-previewed; nothing is reused without a new Confirm.</aside>
+</section>

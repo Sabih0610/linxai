@@ -4,6 +4,11 @@
 # Connects to remote Ubuntu/VPS servers using Paramiko SSH.
 # Runs commands remotely and returns structured JSON-style results.
 #
+# LEGACY (fix round 11 Dec 2026, CP-12): nothing in the supported product imports this class;
+# remote work is the typed, previewed path (operations/remote_peer.py, pinned host keys).
+# It is kept importable for old scripts and made safe: an unknown host key is rejected
+# (it used to be accepted and stored), and there is no remote sudo.
+#
 # Phase 10 test target:
 #   local-vm = same Multipass VM through SSH on 127.0.0.1
 #
@@ -55,15 +60,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-@dataclass
-class VPSServer:
-    name: str
-    host: str
-    port: int
-    username: str
-    key_path: str
-    description: str = ""
-    tags: Optional[List[str]] = None
+try:
+    from .server_types import VPSServer
+except ImportError:
+    from server_types import VPSServer
 
 
 class VPSManager:
@@ -158,7 +158,10 @@ class VPSManager:
             raise FileNotFoundError(f"SSH key not found: {server.key_path}")
 
         client = paramiko.SSHClient()
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        # Only hosts already in the user's known_hosts are accepted; an unknown or changed
+        # key fails the connection instead of being trusted on first use.
+        client.load_system_host_keys()
+        client.set_missing_host_key_policy(paramiko.RejectPolicy())
 
         try:
             client.connect(
@@ -202,6 +205,12 @@ class VPSManager:
         sudo: bool = False,
     ) -> dict:
         safe, reason = self._is_command_safe(command)
+        if sudo:
+            safe, reason = False, (
+                "Privileged remote commands were removed from the legacy VPS manager. "
+                "Use the supported path: linxai --ask \"<your request>\" (typed remote "
+                "action, preview, then confirmation)."
+            )
 
         if not safe:
             result = {
@@ -223,10 +232,7 @@ class VPSManager:
         try:
             client = self.connect(server_name)
 
-            if sudo:
-                remote_command = f"sudo -n bash -lc {shlex.quote(command)}"
-            else:
-                remote_command = f"bash -lc {shlex.quote(command)}"
+            remote_command = f"bash -lc {shlex.quote(command)}"
 
             stdin, stdout, stderr = client.exec_command(
                 remote_command,
@@ -298,7 +304,7 @@ class VPSManager:
         server_names: List[str],
         command: str,
         timeout: int = DEFAULT_TIMEOUT,
-        sudo: bool = False,
+        sudo: bool = False,      # True is refused by run_command
     ) -> List[dict]:
         results = []
 

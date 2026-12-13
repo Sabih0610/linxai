@@ -1,0 +1,44 @@
+[
+  {
+    "case": "W01",
+    "title": "First connection: unknown host key is offered with its fingerprint, then trusted; window connects",
+    "result": "PASS",
+    "observed": "fingerprints=['ssh-ed25519 SHA256:fake-fingerprint-for-the-offscreen-run'] state=['connected'] label=Server: lab-vm (linxai@127.0.0.1) \u2014 connected strip={'core': 'ready', 'broker': 'checking\u2026', 'ebpf': 'checking\u2026', 'policy': 'checking\u2026', 'model': 'checking\u2026'}",
+    "screenshot": "01-connected.png"
+  },
+  {
+    "case": "W02",
+    "title": "Assistant shows a preview card from the agent",
+    "result": "PASS",
+    "observed": "You\nshow memory usage\nLINxAI \u2014 please check, then confirm\nShow how much memory is in use.\nWhere: This computer\nRisk: None. It only reads information; nothing is changed.\nPassword needed: No.",
+    "screenshot": "02-memory-preview.png"
+  },
+  {
+    "case": "W03",
+    "title": "Confirmed read shows the memory figures",
+    "result": "PASS",
+    "observed": "LINxAI\nShow how much memory is in use.\nWhere: This computer\nRisk: None. It only reads information; nothing is changed.\nPassword needed: No.\nMemory: 1.0 GB of 3.8 GB in use (27%).\n2.8 GB is free for programs to use.\nSwap (overflow space on disk): 0 B of 4.0 GB in use.",
+    "screenshot": "03-memory-result.png"
+  },
+  {
+    "case": "W04",
+    "title": "Protection tab shows a banner from the agent",
+    "result": "PASS",
+    "observed": "banner=Protected: This computer is being watched and nothing suspicious has happened in the last hour. rows=0",
+    "screenshot": "04-protection.png"
+  },
+  {
+    "case": "W05",
+    "title": "Killing ssh shows disconnected and a Reconnect button",
+    "result": "PASS",
+    "observed": "label=Server: lab-vm (linxai@127.0.0.1) \u2014 disconnected banner=Cannot check: The connection to the server was lost.",
+    "screenshot": "05-disconnected.png"
+  },
+  {
+    "case": "W06",
+    "title": "Reconnect restores the session",
+    "result": "PASS",
+    "observed": "label=Server: lab-vm (linxai@127.0.0.1) \u2014 connected status=Connecting to the server\u2026",
+    "screenshot": "06-reconnected.png"
+  }
+]

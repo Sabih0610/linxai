@@ -1,0 +1,9 @@
+ 00:24:07 up 18 min,  1 user,  load average: 1.08, 1.36, 0.84
+--- port 23
+{"audit_complete": true, "duration_s": null, "executed": false, "fingerprint": "", "operation_id": "2ce72f6f-7bd4-4204-a6df-4bd88aa1b05a", "reason": "This direct typed request does not use the privilege broker, so administrative actions cannot run here; use linxai --ask and confirm the preview", "recovery": "unsupported", "restoration": null, "returncode": null, "status": "authentication_authorization_required", "stderr": "", "stdout": "", "verified": false}
+rc=2
+--- port 8080
+{"audit_complete": true, "duration_s": null, "executed": false, "fingerprint": "", "operation_id": "46658fae-44e9-4bc7-8431-ba2096e7f426", "reason": "This direct typed request does not use the privilege broker, so administrative actions cannot run here; use linxai --ask and confirm the preview", "recovery": "unsupported", "restoration": null, "returncode": null, "status": "authentication_authorization_required", "stderr": "", "stdout": "", "verified": false}
+rc=2
+--- ufw as user
+ERROR: You need to be root to run this script

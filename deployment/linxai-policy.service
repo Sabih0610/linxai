@@ -1,0 +1,25 @@
+[Unit]
+Description=LINxAI independently enforced validated response policies
+After=linxai-sensor.service
+Requires=linxai-sensor.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I -B /usr/lib/linxai-trusted/broker_entry.py policy
+User=root
+Group=root
+RuntimeDirectory=linxai-policy
+RuntimeDirectoryMode=0755
+StateDirectory=linxai-policy
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+# No RestrictRealtime/RestrictSUIDSGID/LockPersonality/SystemCallArchitectures here: on the lab VM
+# (11 Dec 2026, kernel 6.8) they made kernel qualification fail with EPERM, so every block was refused.
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

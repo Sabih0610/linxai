@@ -1,0 +1,15 @@
+All stored incidents (read from ~/.linxai/security.sqlite at about 02:34 UTC) of history_file_tampering, history_logging_disabled, discovery_burst and memfd_executable_attempt. 20 in total, every one caused by a test; the store's oldest incident of any rule is 2026-11-08 04:16.
+02:22:23 history_file_tampering truncate -s 0 .bash_history (rules-run; two incidents: exec by argv, and the open by truncate)
+02:22:24 history_file_tampering ln -sf /dev/null .bash_history (rules-run)
+02:22:25 history_file_tampering sh -c "cat /dev/null > ...zsh_history" (rules-run)
+02:22:26 history_logging_disabled sh -c "export HISTSIZE=0; unset HISTFILE" (rules-run)
+02:22:28 discovery_burst (uptime was the 5th of the 7 programs) (rules-run)
+02:23:32 history_file_tampering sh -c ": > $HOME/.bash_history" (atomic T1070.003-1)
+02:27:13 history_file_tampering ln -sf /dev/null .../home/.bash_history (atomic T1070.003-4)
+02:27:20 history_file_tampering sh -c "echo 'ls' > $HOME/.bash_history", truncate -s0 (x2) (atomic T1070.003-5)
+02:31:12 history_logging_disabled sh -c "export HISTSIZE=0" (my diagnosis script /tmp/diag.py, deliberate)
+02:32:39 memfd_executable_attempt /memfd:x (bypass-run --only BP-011)
+02:33:07-02:33:12 rules-run rerun: history_file_tampering x4, history_logging_disabled, discovery_burst
+02:33:14 memfd_executable_attempt /memfd:x (rules-run rerun)
+Not caused by a test: none. No such incident appeared during the 3 offline-suite runs (about 5 min of test load), the ssh logins and the lab's own ssh health probes, or the monitor/agent restarts.
+Control (rules-run "history_file_tampering_control_expect_none": the shell's own `: >> .bash_history`) raised nothing in either run.

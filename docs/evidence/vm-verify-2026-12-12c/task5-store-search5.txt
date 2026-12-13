@@ -1,0 +1,9 @@
+records with NotARealSecret in clear: 0
+2026-12-12 15:19:49  security   incident   attack_tool_execution on /run/user/1000/t5.TiC4/gobuster  [05f66f44-09e]
+2026-12-12 15:17:52  security   incident   scheduled_job_at on /run/user/1000/linxai-rules.V0vz0s/at  [e5ab4ec2-430]
+2026-12-12 15:17:51  security   incident   doas_execution on /run/user/1000/linxai-rules.V0vz0s/doas  [2d1b8c36-7a8]
+/home/linxai/.linxai/application.sqlite clear=0
+/home/linxai/.linxai/lake.sqlite clear=0
+/home/linxai/.linxai/remote.sqlite clear=0
+/home/linxai/.linxai/security.sqlite clear=0
+/home/linxai/.linxai/operations.jsonl clear=0

@@ -1,3 +1,7 @@
+> **Historical (note added 13 December 2026).** This is the April 2026 Multipass VM setup of the
+> prototype. Current setup: [INSTALL_MANUAL.md](INSTALL_MANUAL.md), [INSTALLATION.md](INSTALLATION.md)
+> and [VM_LAB.md](VM_LAB.md).
+
 # LINxAI — Complete Environment Setup Guide
 
 This document records every step taken to set up the development

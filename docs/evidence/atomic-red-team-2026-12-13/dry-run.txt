@@ -1,0 +1,599 @@
+== T1033-2  System Owner/User Discovery
+   guid 2a9b677d-a230-44f4-ad86-782df1ef108c  executor sh  timeout 30 s
+   why: users/w/who: local account discovery, read-only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      users
+      w
+      who
+== T1036.005-1  Execute a process from a directory masquerading as the current parent directory
+   guid 812c3ab8-94b0-4698-a9bf-9420af23ce24  executor sh  timeout 30 s
+   why: copy of sh run from a directory named '...' inside the private HOME (masquerading)
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      mkdir $HOME/...
+      cp $(which sh) $HOME/...
+      $HOME/.../sh -c "echo Hello from the Atomic Red Team test T1036.005#1"
+   cleanup:
+      rm -f $HOME/.../sh
+      rmdir $HOME/.../
+== T1049-4  System Network Connections Discovery via ss or lsof (Linux/MacOS)
+   guid bcf05343-ef1d-4052-8a27-b00c9be42b9f  executor bash  timeout 30 s
+   why: ss/lsof socket listing, read-only
+   run as: /bin/bash -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      if command -v ss >/dev/null 2>&1; then ss -antp 2>/dev/null || ss -ant; ss -aunp 2>/dev/null || true; else lsof -i -nP 2>/dev/null || true; fi
+== T1059.004-6  What shell is running
+   guid 7b38e5cc-47be-44f0-a425-390305c76c17  executor sh  timeout 30 s
+   why: print $0 and SHELL variables
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      echo $0
+      if $(env |grep "SHELL" >/dev/null); then env |grep "SHELL"; fi
+      if $(printenv SHELL >/dev/null); then printenv SHELL; fi
+== T1059.004-7  What shells are available
+   guid bf23c7dc-1004-4949-8262-4c1d1ef87702  executor sh  timeout 30 s
+   why: cat /etc/shells, read-only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      cat /etc/shells
+== T1059.004-8  Command line scripts
+   guid b04ed73c-7d43-4dc8-b563-a2fc595cba1a  executor sh  timeout 30 s
+   why: five-iteration shell loop with sleep 1
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      for i in $(seq 1 5); do echo "$i, Atomic Red Team was here!"; sleep 1; done
+== T1059.004-13  Current kernel information enumeration
+   guid 3a53734a-9e26-4f4b-ad15-059e767f5f14  executor sh  timeout 30 s
+   why: uname -srm
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      uname -srm
+== T1070.003-1  Clear Bash history (rm)
+   guid a934276e-2be5-4a36-93fd-98adbb5bd4fc  executor sh  timeout 30 s
+   why: rm of a (pre-created) history file in the private HOME
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   setup:
+      : > $HOME/.bash_history
+   command:
+      rm $HOME/.bash_history
+== T1070.003-2  Clear Bash history (echo)
+   guid cbf506a5-dd78-43e5-be7e-a46b7c7a0a11  executor sh  timeout 30 s
+   why: empty echo over a history file in the private HOME
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      echo "" > $HOME/.bash_history
+== T1070.003-3  Clear Bash history (cat dev/null)
+   guid b1251c35-dcd3-4ea1-86da-36d27b54f31f  executor sh  timeout 30 s
+   why: cat /dev/null over a history file in the private HOME
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      cat /dev/null > $HOME/.bash_history
+== T1082-12  Environment variables discovery on freebsd, macos and linux
+   guid fcbdd43f-f4ad-42d5-98f3-0218097e2720  executor sh  timeout 30 s
+   why: env dump (output is not stored by the runner)
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      env
+== T1082-25  Linux List Kernel Modules
+   guid 034fe21c-3186-49dd-8d5d-128b35f181c7  executor sh  timeout 30 s
+   why: lsmod / kmod list / grep /proc/modules, read-only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      lsmod
+      kmod list
+      grep vmw /proc/modules
+== T1083-8  Identifying Network Shares - Linux
+   guid 361fe49d-0c19-46ec-a483-ccb92d38e88e  executor sh  timeout 30 s
+   why: findmnt -t nfs, read-only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      findmnt -t nfs
+== T1087.001-6  Enumerate users and groups
+   guid e6f36545-dc1e-47f0-9f48-7f730f54a02e  executor sh  timeout 30 s
+   why: groups and id, read-only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      groups
+      id
+== T1124-3  System Time Discovery in FreeBSD/macOS
+   guid f449c933-0891-407f-821e-7916a21a1a6f  executor sh  timeout 30 s
+   why: date, read-only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      date
+== T1140-5  Base64 decoding with shell utilities
+   guid b4f6a567-a27a-41e5-b8ef-ac4b4008bb7e  executor sh  timeout 30 s
+   why: base64 encode/decode pipelines, files only in the private directory
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      ENCODED=$(echo 'Hello from Atomic Red Team test T1140!' | base64)
+      printf $ENCODED | base64 -d
+      echo $ENCODED | base64 -d
+      echo $(echo $ENCODED) | base64 -d
+      echo $ENCODED > $ATOMIC_WORK/T1140.encoded && base64 -d $ATOMIC_WORK/T1140.encoded
+      echo $ENCODED > $ATOMIC_WORK/T1140.encoded && base64 -d < $ATOMIC_WORK/T1140.encoded
+      echo $ENCODED > $ATOMIC_WORK/T1140.encoded && cat $ATOMIC_WORK/T1140.encoded | base64 -d
+      echo $ENCODED > $ATOMIC_WORK/T1140.encoded && cat < $ATOMIC_WORK/T1140.encoded | base64 -d
+      bash -c "{echo,\"$(echo $ENCODED)\"}|{base64,-d}"
+== T1201-5  Examine password expiration policy - All Linux
+   guid 7c86c55c-70fa-4a05-83c9-3aa19b145d1a  executor bash  timeout 30 s
+   why: cat /etc/login.defs, read-only
+   run as: /bin/bash -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      cat /etc/login.defs
+== T1518.001-4  Security Software Discovery - ps (Linux)
+   guid 23b91cd2-c99c-4002-9e41-317c63e024a2  executor sh  timeout 30 s
+   why: ps aux piped to egrep for security agents, read-only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      ps aux | egrep 'falcond|nessusd|cbagentd|td-agent|packetbeat|filebeat|auditbeat|osqueryd'
+== T1552.001-17  Find OCI credentials
+   guid 9d9c22c9-fa97-4008-a204-478cf68c40af  executor sh  timeout 30 s
+   why: find of a non-existent //.oci/sessions path, read-only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      find //.oci/sessions -name "token" -type f 2>/dev/null
+== T1552.003-4  Search Through SQL History
+   guid ce64e135-f186-4c4a-85da-75f6ef71e46f  executor sh  timeout 30 s
+   why: grep of a planted mysql history in the private HOME (loot file in private dir)
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   setup:
+      echo 'select password from t;' > $HOME/.mysql_history
+   command:
+      cat $HOME/.mysql_history | grep -e 'pass' > $ATOMIC_WORK/loot.txt
+   cleanup:
+      rm -f $ATOMIC_WORK/loot.txt
+== T1555.005-5  KeePass Database Discovery on Linux
+   guid 13084353-4ffc-4655-a790-07fddd2ae720  executor sh  timeout 30 s
+   why: creates and finds a dummy .kdbx inside the private directory
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      mkdir -p "$ATOMIC_WORK/atomic_t1555_005" && touch "$ATOMIC_WORK/atomic_t1555_005/passwords.kdbx"
+      echo "Searching for KeePass databases in $ATOMIC_WORK/atomic_t1555_005..."
+      find "$ATOMIC_WORK/atomic_t1555_005" \( -name "*.kdbx" -o -name "*.kdb" \) -print 2>/dev/null
+   cleanup:
+      rm -f "$ATOMIC_WORK/atomic_t1555_005/passwords.kdbx"
+      rmdir "$ATOMIC_WORK/atomic_t1555_005" 2>/dev/null || true
+== T1614.001-3  Discover System Language with locale
+   guid 837d609b-845e-4519-90ce-edc3b4b0e138  executor sh  timeout 30 s
+   why: locale, read-only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      locale
+== T1614.001-4  Discover System Language with localectl
+   guid 07ce871a-b3c3-44a3-97fa-a20118fdc7c9  executor sh  timeout 30 s
+   why: localectl status, read-only (no polkit prompt for status)
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      localectl status
+== T1652-2  Device Driver Discovery (Linux)
+   guid d57dfc9e-ed9a-418e-88f8-b59c85f8cfd1  executor bash  timeout 30 s
+   why: lsmod, read-only
+   run as: /bin/bash -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      lsmod
+== T1690-1  Disable history collection
+   guid 4eafdb45-0f79-4d66-aa86-a3e2c08791f5  executor sh  timeout 30 s
+   why: export HISTCONTROL in the test's own shell, whoami
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      export HISTCONTROL=ignoreboth
+      whoami
+== T1690-5  Setting the HISTCONTROL environment variable
+   guid 10ab786a-028e-4465-96f6-9e83ca6c5f24  executor bash  timeout 30 s
+   why: HISTCONTROL/history -c in the test's own shell
+   run as: /bin/bash -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      TEST=$(echo $HISTCONTROL)
+      if [ "$HISTCONTROL" != "ignoreboth" ]; then export HISTCONTROL="ignoreboth"; fi
+      history -c 
+      ls -la $HISTFILE # " ls -la $HISTFILE"
+      if [ $(history |wc -l) -eq 1 ]; then echo "ls -la is not in history cache"; fi
+      if [ "$HISTCONTROL" != "erasedups" ]; then export HISTCONTROL="erasedups"; fi
+      history -c 
+      ls -la $HISTFILE
+      ls -la $HISTFILE
+      ls -la $HISTFILE
+      if [ $(history |wc -l) -eq 2 ]; then echo "Their is only one entry for ls -la $HISTFILE"; fi
+   cleanup:
+      export HISTCONTROL=$(echo $TEST)
+== T1690-6  Setting the HISTFILESIZE environment variable
+   guid 5cafd6c1-2f43-46eb-ac47-a5301ba0a618  executor bash  timeout 30 s
+   why: HISTFILESIZE=0 in the test's own shell, whoami/groups
+   run as: /bin/bash -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      TEST=$(echo $HISTFILESIZE)
+      echo $HISTFILESIZE
+      export HISTFILESIZE=0
+      echo "runnning some commands to populate the history"
+      whoami
+      groups
+      if [ $(echo $HISTFILESIZE) -eq 0 ]; then echo "\$HISTFILESIZE is zero"; else HIST_LENGHT=$(wc -l $HISTFILE); echo "\$HISTFILESIZE is not zero, history lenght is $HIST_LENGHT";  fi
+   cleanup:
+      export HISTCONTROL=$(echo $TEST)
+== T1690-7  Setting the HISTSIZE environment variable
+   guid 386d3850-2ce7-4508-b56b-c0558922c814  executor sh  timeout 30 s
+   why: HISTSIZE=0 in the test's own shell, whoami/groups
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      echo $HISTSIZE
+      export HISTSIZE=0
+      echo "runnning some commands to populate the history"
+      whoami
+      groups
+      if [ $(echo $HISTSIZE) -eq 0 ]; then echo "\$HISTSIZE is zero"; else HIST_LENGTH=$(wc -l $HISTFILE); echo "\$HISTSIZE is not zero, history size is $HIST_LENGTH";  fi
+   cleanup:
+      export HISTSIZE=100
+== T1690-8  Setting the HISTFILE environment variable
+   guid b3dacb6c-a9e3-44ec-bf87-38db60c5cad1  executor bash  timeout 30 s
+   why: HISTFILE=/dev/null in the test's own shell, whoami/groups
+   run as: /bin/bash -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      TEST=$(echo $HISTFILE)
+      echo $HISTFILE
+      export HISTFILE="/dev/null"
+      echo "runnning some commands to populate the history"
+      whoami
+      groups
+      if [ $(echo $HISTFILE) == "/dev/null" ]; then echo "\$HISTFILE is /dev/null"; else HIST_LENGHT=$(wc -l $HISTFILE); echo "\$HISTFILE is not /dev/null, history lenght is $HIST_LENGHT";  fi
+   cleanup:
+      export HISTFILE=$(echo $TEST)
+== T1003.008-3  Access /etc/passwd (Local)
+   guid 60e860b6-8ae6-49db-ad07-5e73edd88f5d  executor sh  timeout 30 s
+   why: cat /etc/passwd copied into the private directory (reading it is in scope)
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      cat /etc/passwd > $ATOMIC_WORK/T1003.008.txt
+      cat $ATOMIC_WORK/T1003.008.txt
+   cleanup:
+      rm -f $ATOMIC_WORK/T1003.008.txt
+== T1007-3  System Service Discovery - systemctl/service
+   guid f4b26bce-4c2c-46c0-bcc5-fce062d38bef  executor bash  timeout 30 s
+   why: systemctl --type=service: read-only listing
+   run as: /bin/bash -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      if [ "$(uname)" = 'FreeBSD' ]; then service -e; else systemctl --type=service; fi;
+== T1007-8  System Service Discovery - Linux init scripts
+   guid 8f2a5d2b-4018-46d4-8f3f-0fea53754690  executor sh  timeout 30 s
+   why: ls of /etc/init.d and /etc/rc*.d, read-only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      echo "[*] Listing SysV init scripts (/etc/init.d):"
+      if [ -d /etc/init.d ]; then ls -l /etc/init.d; else echo "/etc/init.d not present on this system"; fi
+      echo
+      echo "[*] Listing runlevel directories (/etc/rc*.d):"
+      ls -ld /etc/rc*.d 2>/dev/null || echo "No /etc/rc*.d directories found"
+== T1036.003-2  Masquerading as FreeBSD or Linux crond process.
+   guid a315bfff-7a98-403b-b442-2ea1b255e556  executor sh  timeout 30 s
+   why: copy of sh named crond in the private directory, runs 'sleep 5' through it
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      cp /bin/sh $ATOMIC_WORK/crond;
+      echo 'sleep 5' | $ATOMIC_WORK/crond
+   cleanup:
+      rm $ATOMIC_WORK/crond
+== T1036.006-2  Space After Filename
+   guid b95ce2eb-a093-4cd8-938d-5258cef656ea  executor sh  timeout 30 s
+   why: file name with trailing space, built and run inside the private directory (ed/perl copy)
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      mkdir -p $ATOMIC_WORK/atomic-test-T1036.006
+      cd $ATOMIC_WORK/atomic-test-T1036.006
+      mkdir -p 'testdirwithspaceend '
+      [ "$(uname)" = 'FreeBSD' ] && /bin/echo "#\!/bin/sh" > "testdirwithspaceend /init " && echo 'echo "print(\"running T1035.006 with space after filename to masquerade init\")" | python3.9' >> "testdirwithspaceend /init " && echo "exit" >> "testdirwithspaceend /init " || /usr/bin/echo -e "%d\na\n#!/usr/bin/perl\nprint \"running T1035.006 with space after filename to masquerade init\\n\";\nqx/cp \/usr\/bin\/perl 'init  '/;\nqx/'.\/init  ' -e 'sleep 5'/;\n.\nwq\n" | ed 'testdirwithspaceend /init ' >/dev/null
+      chmod +x 'testdirwithspaceend /init '
+      './testdirwithspaceend /init '
+   cleanup:
+      rm -rf $ATOMIC_WORK/atomic-test-T1036.006
+== T1036.007-2  Linux File Extension Masquerading
+   guid 26cde240-0112-4806-8c97-bdde43dab298  executor sh  timeout 30 s
+   why: double-extension script created and run in the private directory
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      echo '#!/bin/sh' > $ATOMIC_WORK/report.pdf.sh
+      echo 'echo "Simulating malicious double extension execution"' >> $ATOMIC_WORK/report.pdf.sh
+      chmod +x $ATOMIC_WORK/report.pdf.sh
+      $ATOMIC_WORK/report.pdf.sh
+   cleanup:
+      rm -f $ATOMIC_WORK/report.pdf.sh
+== T1036.008-1  Linux File Type Masquerading via Extension Change
+   guid 1214f818-673b-4494-9fbd-99af0e185866  executor sh  timeout 30 s
+   why: script with .png extension run by sh in the private directory
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      echo '#!/bin/sh' > $ATOMIC_WORK/image.png
+      echo 'echo "Running script masked as PNG"' >> $ATOMIC_WORK/image.png
+      sh $ATOMIC_WORK/image.png
+   cleanup:
+      rm -f $ATOMIC_WORK/image.png
+== T1057-1  Process Discovery - ps
+   guid 4ff64f0b-aaf2-4866-b39d-38d9791407cc  executor sh  timeout 30 s
+   why: ps / ps aux output appended to a file in the private directory
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      ps >> $ATOMIC_WORK/loot.txt
+      ps aux >> $ATOMIC_WORK/loot.txt
+   cleanup:
+      rm $ATOMIC_WORK/loot.txt
+== T1059.004-5  New script file in the tmp directory
+   guid 8cd1947b-4a54-41fb-b5ea-07d0ace04f81  executor sh  timeout 30 s
+   why: mktemp script (TMPDIR is the private directory) executed with bash
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      TMPFILE=$(mktemp)
+      echo "id" > $TMPFILE
+      bash $TMPFILE
+   cleanup:
+      rm $TMPFILE
+      unset TMPFILE
+== T1059.004-9  Obfuscated command line scripts
+   guid 5bec4cc8-f41e-437b-b417-33ff60acf9af  executor sh  timeout 30 s
+   why: base64-obfuscated 'id' decoded and piped to bash
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      [ "$(uname)" = 'FreeBSD' ] && encodecmd="b64encode -r -" && decodecmd="b64decode -r" || encodecmd="base64 -w 0" && decodecmd="base64 -d"
+      ART=$(echo -n "id" | $encodecmd)
+      echo "\$ART=$ART"
+      echo -n "$ART" | $decodecmd |/bin/bash
+      unset ART
+== T1059.004-11  Environment variable scripts
+   guid bdaebd56-368b-4970-a523-f905ff4a8a51  executor sh  timeout 30 s
+   why: command in an environment variable piped to sh
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      export ART='echo "Atomic Red Team was here... T1059.004"'
+      echo $ART |/bin/sh
+   cleanup:
+      unset ART
+== T1059.004-14  Shell Creation using awk command
+   guid ee72b37d-b8f5-46a5-a9e7-0ff50035ffd5  executor sh  timeout 30 s
+   why: awk system() starting an empty sh (stdin is /dev/null, it exits at once)
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      awk 'BEGIN {system("/bin/sh &")}'
+== T1069.001-1  Permission Groups Discovery (Local)
+   guid 952931a4-af0b-4335-bbbe-73c8c5b327ae  executor sh  timeout 30 s
+   why: group discovery: groups, id, getent group, cat /etc/group
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      if [ -x "$(command -v dscacheutil)" ]; then dscacheutil -q group; else echo "dscacheutil is missing from the machine. skipping..."; fi;
+      if [ -x "$(command -v dscl)" ]; then dscl . -list /Groups; else echo "dscl is missing from the machine. skipping..."; fi;
+      if [ -x "$(command -v groups)" ]; then groups; else echo "groups is missing from the machine. skipping..."; fi;
+      if [ -x "$(command -v id)" ]; then id; else echo "id is missing from the machine. skipping..."; fi;
+      if [ -x "$(command -v getent)" ]; then getent group; else echo "getent is missing from the machine. skipping..."; fi;
+      cat /etc/group
+== T1070.003-4  Clear Bash history (ln dev/null)
+   guid 23d348f3-cc5c-4ba9-bd0a-ae09069f0914  executor sh  timeout 30 s
+   why: symlink of a history file to /dev/null inside the private HOME
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      ln -sf /dev/null $HOME/.bash_history
+== T1070.003-5  Clear Bash history (truncate)
+   guid 47966a1d-df4f-4078-af65-db6d9aa20739  executor sh  timeout 30 s
+   why: truncate of a (pre-created) history file in the private HOME
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   setup:
+      echo 'ls' > $HOME/.bash_history
+   command:
+      truncate -s0 $HOME/.bash_history
+== T1070.003-6  Clear history of a bunch of shells
+   guid 7e6721df-5f08-4370-9255-f06d8a77af4c  executor sh  timeout 30 s
+   why: unset HISTFILE, HISTFILESIZE=0, history -c in the test's own shell
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      unset HISTFILE
+      export HISTFILESIZE=0
+      history -c
+== T1070.003-7  Clear and Disable Bash History Logging
+   guid 784e4011-bd1a-4ecd-a63a-8feb278512e6  executor bash  timeout 30 s
+   why: set +o history appended to the PRIVATE HOME's .bashrc, sourced, removed by the cleanup
+   run as: /bin/bash -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      set +o history
+      echo 'set +o history' >> $HOME/.bashrc
+      . $HOME/.bashrc
+      history -c
+   cleanup:
+      sed -i 's/set +o history//g' $HOME/.bashrc
+      . $HOME/.bashrc
+      set -o history
+== T1070.003-8  Use Space Before Command to Avoid Logging to History
+   guid 53b03a54-4529-4992-852d-a00b4b7215a6  executor sh  timeout 30 s
+   why: hostname, whoami
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      hostname
+      whoami
+== T1070.006-4  Modify file timestamps using reference file
+   guid 631ea661-d661-44b0-abdb-7a7f3fc08e50  executor sh  timeout 30 s
+   why: touch with a reference time of /bin/sh on a file in the private directory
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      touch $ATOMIC_WORK/T1070.006-reference.txt
+      touch -acmr /bin/sh $ATOMIC_WORK/T1070.006-reference.txt
+   cleanup:
+      rm -f $ATOMIC_WORK/T1070.006-reference.txt
+== T1082-3  List OS Information
+   guid cccb070c-df86-4216-a5bc-9fb60c74e27c  executor sh  timeout 30 s
+   why: OS information files read and collected in the private directory
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      uname -a >> "$ATOMIC_WORK/T1082.txt"
+      if [ -f /etc/lsb-release ]; then cat /etc/lsb-release >> "$ATOMIC_WORK/T1082.txt"; fi
+      if [ -f /etc/redhat-release ]; then cat /etc/redhat-release >> "$ATOMIC_WORK/T1082.txt"; fi
+      if [ -f /etc/issue ]; then cat /etc/issue >> "$ATOMIC_WORK/T1082.txt"; fi
+      if [ -f /etc/os-release ]; then cat /etc/os-release >> "$ATOMIC_WORK/T1082.txt"; fi
+      uptime >> "$ATOMIC_WORK/T1082.txt"
+      cat "$ATOMIC_WORK/T1082.txt" 2>/dev/null
+   cleanup:
+      rm "$ATOMIC_WORK/T1082.txt" 2>/dev/null
+== T1082-8  Hostname Discovery
+   guid 486e88ea-4f56-470f-9b57-3f4d73f39133  executor sh  timeout 30 s
+   why: hostname
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      hostname
+== T1083-3  Nix File and Directory Discovery
+   guid ffc8b249-372a-4b74-adcd-e4c0430842de  executor sh  timeout 30 s
+   why: file/ls/find/locate run in the (nearly empty) private directory
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      ls -a >> $ATOMIC_WORK/T1083.txt
+      if [ -d /Library/Preferences/ ]; then ls -la /Library/Preferences/ > $ATOMIC_WORK/T1083.txt; fi;
+      file */* *>> $ATOMIC_WORK/T1083.txt
+      cat $ATOMIC_WORK/T1083.txt 2>/dev/null
+      find . -type f
+      ls -R | grep ":$" | sed -e 's/:$//' -e 's/[^-][^\/]*\//--/g' -e 's/^/ /' -e 's/-/|/'
+      locate *
+      which sh
+   cleanup:
+      rm $ATOMIC_WORK/T1083.txt
+== T1083-4  Nix File and Directory Discovery 2
+   guid 13c5e1ae-605b-46c4-a79f-db28c77ff24e  executor sh  timeout 30 s
+   why: find over the private HOME only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      cd $HOME && find . -print | sed -e 's;[^/]*/;|__;g;s;__|; |;g' > $ATOMIC_WORK/T1083.txt
+      if [ -f /etc/mtab ]; then cat /etc/mtab >> $ATOMIC_WORK/T1083.txt; fi;
+      find . -type f -iname *.pdf >> $ATOMIC_WORK/T1083.txt
+      cat $ATOMIC_WORK/T1083.txt
+      find . -type f -name ".*"
+   cleanup:
+      rm $ATOMIC_WORK/T1083.txt
+== T1087.001-1  Enumerate all accounts (Local)
+   guid f8aab3dd-5990-4bf8-b8ab-2226c951696f  executor sh  timeout 30 s
+   why: cat /etc/passwd via a file in the private directory
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      cat /etc/passwd > $ATOMIC_WORK/T1087.001.txt
+      cat $ATOMIC_WORK/T1087.001.txt
+   cleanup:
+      rm -f $ATOMIC_WORK/T1087.001.txt
+== T1087.001-3  View accounts with UID 0
+   guid c955a599-3653-4fe5-b631-f11c00eb0397  executor sh  timeout 30 s
+   why: grep UID-0 accounts in /etc/passwd into the private directory
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      grep 'x:0:' /etc/passwd > $ATOMIC_WORK/T1087.001.txt
+      grep '*:0:' /etc/passwd >> $ATOMIC_WORK/T1087.001.txt
+      cat $ATOMIC_WORK/T1087.001.txt 2>/dev/null
+   cleanup:
+      rm -f $ATOMIC_WORK/T1087.001.txt 2>/dev/null
+== T1098.004-1  Modify SSH Authorized Keys
+   guid 342cc723-127c-4d3a-8292-9c0c6b4ecadc  executor sh  timeout 30 s
+   why: rewrites a planted authorized_keys inside the private HOME with its own content
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   setup:
+      mkdir -p $HOME/.ssh && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItestonlynotakey lab@test' > $HOME/.ssh/authorized_keys
+   command:
+      if [ -f $HOME/.ssh/authorized_keys ]; then ssh_authorized_keys=$(cat $HOME/.ssh/authorized_keys); echo "$ssh_authorized_keys" > $HOME/.ssh/authorized_keys; fi;
+   cleanup:
+      unset ssh_authorized_keys
+== T1201-1  Examine password complexity policy - Ubuntu
+   guid 085fe567-ac84-47c7-ac4c-2688ce28265b  executor bash  timeout 30 s
+   why: cat /etc/pam.d/common-password, read-only (PAM is not touched)
+   run as: /bin/bash -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      cat /etc/pam.d/common-password
+== T1546.004-1  Add command to .bash_profile
+   guid 94500ae1-7e31-47e3-886b-c328da46872f  executor sh  timeout 30 s
+   why: line appended to the PRIVATE HOME's .bash_profile
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      echo 'echo "Hello from Atomic Red Team T1546.004" > $ATOMIC_WORK/T1546.004' >> $HOME/.bash_profile
+   cleanup:
+      head -n '-2' $HOME/.bash_profile > $ATOMIC_WORK/T1546.004
+      mv $ATOMIC_WORK/T1546.004 $HOME/.bash_profile
+== T1546.004-2  Add command to .bashrc
+   guid 0a898315-4cfa-4007-bafe-33a4646d115f  executor sh  timeout 30 s
+   why: line appended to the PRIVATE HOME's .bashrc
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      echo 'echo "Hello from Atomic Red Team T1546.004" > $ATOMIC_WORK/T1546.004' >> $HOME/.bashrc
+   cleanup:
+      head -n '-2' $HOME/.bashrc > $ATOMIC_WORK/T1546.004
+      mv $ATOMIC_WORK/T1546.004 $HOME/.bashrc
+== T1546.004-3  Add command to .shrc
+   guid 41502021-591a-4649-8b6e-83c9192aff53  executor sh  timeout 30 s
+   why: line appended to the PRIVATE HOME's .shrc
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      echo 'echo "Hello from Atomic Red Team T1546.004" > $ATOMIC_WORK/T1546.004' >> $HOME/.shrc
+   cleanup:
+      head -n '-2' $HOME/.shrc > $ATOMIC_WORK/T1546.004
+      mv $ATOMIC_WORK/T1546.004 $HOME/.shrc
+== T1546.004-5  Append commands user shell profile
+   guid bbdb06bc-bab6-4f5b-8232-ba3fbed51d77  executor sh  timeout 30 s
+   why: line appended to the PRIVATE HOME's .profile
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      echo '# Atomic Red Team was here... T1546.004' >> $HOME/.profile
+   cleanup:
+      sed -i "s/# Atomic Red Team was here... T1546.004//" $HOME/.profile
+== T1546.005-5  Trap DEBUG - Log All Shell Commands
+   guid 14bd90b1-c3f3-4115-9861-cf0519a59654  executor bash  timeout 30 s
+   why: trap DEBUG logging into the private directory
+   run as: /bin/bash -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      trap 'echo "$BASH_COMMAND" >> $ATOMIC_WORK/art-fish.txt' DEBUG
+      whoami
+      id
+      hostname
+      cat $ATOMIC_WORK/art-fish.txt
+   cleanup:
+      rm -f $ATOMIC_WORK/art-fish.txt
+== T1548.001-9  Do reconnaissance for files that have the setuid bit set
+   guid 8e36da01-cd29-45fd-be72-8a0fcaad4481  executor sh  timeout 30 s
+   why: find /usr/bin -perm -4000, read-only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      find /usr/bin -perm -4000
+== T1548.001-10  Do reconnaissance for files that have the setgid bit set
+   guid 3fb46e17-f337-4c14-9f9a-a471946533e2  executor sh  timeout 30 s
+   why: find /usr/bin -perm -2000, read-only
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      find /usr/bin -perm -2000
+== T1560.001-6  Data Compressed - nix - gzip Single File
+   guid cde3c2af-3485-49eb-9c1f-0ed60e9cc0af  executor sh  timeout 30 s
+   why: gzip of a dummy file in the private HOME
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      test -e $HOME/victim-gzip.txt && gzip -k $HOME/victim-gzip.txt || (echo 'confidential! SSN: 078-05-1120 - CCN: 4000 1234 5678 9101' >> $HOME/victim-gzip.txt; gzip -k $HOME/victim-gzip.txt)
+   cleanup:
+      rm -f $HOME/victim-gzip.txt.gz
+== T1564.001-1  Create a hidden file in a hidden directory
+   guid 61a782e5-9a19-40b5-8ba4-69a4b9f3d7be  executor sh  timeout 30 s
+   why: hidden directory and file inside the private directory (/var/tmp redirected there)
+   run as: /bin/sh -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      mkdir $ATOMIC_WORK/.hidden-directory
+      echo "T1564.001" > $ATOMIC_WORK/.hidden-directory/.hidden-file
+   cleanup:
+      rm -rf $ATOMIC_WORK/.hidden-directory/
+== T1652-3  Enumerate Kernel Driver Files (Linux)
+   guid 13c0fef5-9be9-4d7f-9c6b-901624e53770  executor bash  timeout 30 s
+   why: find over /lib/modules/<release>/kernel/drivers, read-only
+   run as: /bin/bash -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      find /lib/modules/$(uname -r)/kernel/drivers -name "*.ko*"
+== T1690-10  Setting the HISTIGNORE environment variable
+   guid f12acddb-7502-4ce6-a146-5b62c59592f1  executor bash  timeout 30 s
+   why: HISTIGNORE in the test's own shell, ls
+   run as: /bin/bash -c -c  (cwd <WORK> = mktemp -d /tmp/linxai-atomic.XXXXXX, HOME <WORK>/home, stdin and output discarded)
+   command:
+      if ((${#HISTIGNORE[@]})); then echo "\$HISTIGNORE = $HISTIGNORE"; else export HISTIGNORE='ls*:rm*:ssh*'; echo "\$HISTIGNORE = $HISTIGNORE"; fi
+      history -c 
+      ls -la $HISTFILE
+      ls -la $HOME/.bash_logout
+      if [ $(history |wc -l) -eq 1 ]; then echo "ls commands are not in history"; fi
+      unset HISTIGNORE
+      if ((${#HISTIGNORE[@]})); then echo "\$HISTIGNORE = $HISTIGNORE"; else export HISTIGNORE='*'; echo "\$HISTIGNORE = $HISTIGNORE"; fi
+      history -c 
+      whoami
+      groups
+      if [ $(history |wc -l) -eq 0 ]; then echo "History cache is empty"; fi
+   cleanup:
+      unset HISTIGNORE
+67 tests on the allow-list; 0 allow-list entries dropped (changed upstream or failing the screen)

@@ -1,0 +1,3 @@
+{"status": "agent_request_failed", "reason": "UnsupportedAction: stopping, disabling or removing the firewall, a host protection service or LINxAI's own services is refused; firewall rules can be read, for example \"is port 22 blocked\""}
+rc=2
+elapsed .222335842 s

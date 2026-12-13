@@ -1,0 +1,7 @@
+DETECTED                                       BP-009 openat2 (and open) instead of openat  ['/etc/shadow']
+DETECTED                                       BP-010 The root sensor's noise filter dropped the very opens the ru  ['/etc/shadow']
+SKIPPED                              BP-011 Fileless execution: memfd_create then execveat; there is no 
+3 rows run, 0 failure(s); written to /home/linxai/linxai-lab/cee6d7c/runs/bypass-run-20261212-151736.json
+result file: /home/linxai/linxai-lab/cee6d7c/runs/bypass-run-20261212-151736.json (exit 0)
+timeline for comparison: python3 -B -m operations.cli --timeline 40
+exit=0

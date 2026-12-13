@@ -1,0 +1,63 @@
+{
+  "prior": {
+    "Id": "linxai-lab-acceptance.service",
+    "LoadState": "loaded",
+    "ActiveState": "inactive",
+    "SubState": "dead",
+    "UnitFileState": "static"
+  },
+  "results": [
+    {
+      "operation_id": "e4b5bff9-90ff-4e39-b282-3ea3aefa408b",
+      "status": "succeeded",
+      "reason": "All required postconditions verified",
+      "fingerprint": "ea2a668d795be9a21e7880c62fc27963663a9ad6306c7bc276727fa599647cda",
+      "executed": true,
+      "verified": true,
+      "stdout": "",
+      "stderr": "",
+      "recovery": "unsupported",
+      "audit_complete": true,
+      "restoration": null
+    },
+    {
+      "operation_id": "27a701fe-b493-4047-8d09-bba5c9403e4c",
+      "status": "succeeded",
+      "reason": "All required postconditions verified",
+      "fingerprint": "51777793be77dbc9584fe8581d8c0bad2a4cf33243504f7ed22e0d3bf07fd1f0",
+      "executed": true,
+      "verified": true,
+      "stdout": "",
+      "stderr": "",
+      "recovery": "unsupported",
+      "audit_complete": true,
+      "restoration": null
+    },
+    {
+      "operation_id": "5b5562b9-ba67-4e1a-8050-02aa9e6e5121",
+      "status": "succeeded",
+      "reason": "All required postconditions verified",
+      "fingerprint": "6497a99c4108c99a411a3092ee26f399079f40a56e9acaef73d852282a1e24e3",
+      "executed": true,
+      "verified": true,
+      "stdout": "",
+      "stderr": "",
+      "recovery": "unsupported",
+      "audit_complete": true,
+      "restoration": null
+    }
+  ],
+  "restoration": {
+    "operation_id": "a95fe5f6-7962-4070-9e06-c20d78d02221",
+    "status": "succeeded",
+    "reason": "All required postconditions verified",
+    "fingerprint": "4578d2fe7846eb0577f08be479628fd6088f855c2abe83289616797a8470b0ec",
+    "executed": true,
+    "verified": true,
+    "stdout": "",
+    "stderr": "",
+    "recovery": "unsupported",
+    "audit_complete": true,
+    "restoration": null
+  }
+}

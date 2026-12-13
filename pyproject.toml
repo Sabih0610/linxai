@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "linxai"
+version = "0.1.0"
+description = "Offline-first Linux operations service and desktop application foundations"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = ["PyYAML==6.0.3", "psutil==7.1.3"]
+
+[project.optional-dependencies]
+ai = ["requests==2.32.5"]
+desktop = ["PySide6==6.10.0"]
+remote = ["paramiko==4.0.0"]
+hardware = ["numpy==2.2.6", "opencv-contrib-python==4.12.0.88"]
+voice = ["faster-whisper==1.2.1", "webrtcvad-wheels==2.0.14", "sounddevice==0.5.3"]
+# BCC is deliberately supplied by the sensor OS/interpreter, never PyPI's 'bcc'.
+sensor = []
+
+[project.scripts]
+linxai = "operations.cli:main"
+linxai-ops = "operations.cli:main"
+linxai-agent = "operations.agent:main"
+linxai-desktop = "ui.desktop:main"
+linxai-monitor = "security.monitor:main"
+
+[dependency-groups]
+dev = ["uv==0.13.3"]
+# All current tests use Python's pinned-runtime standard-library unittest.
+test = []
+
+# The legacy terminal (main.py) and cie/, logger/, resources/, system/ stay in the repository and
+# are not packaged. Supported code still imports three modules of executor/ and vps/
+# (ai.fast_path, security.face_capture, operations.workflows), so those two stay packages here
+# and the application is built from a copy that holds only the files named under
+# [tool.linxai.wheel.only] (scripts/setup_dev.py and scripts/package_candidate.py).
+[tool.setuptools.packages.find]
+include = ["ai*", "discovery*", "ebpf*", "executor", "operations*", "security*", "voice*", "ui*", "vps"]
+namespaces = true
+
+[tool.linxai.wheel.only]
+executor = ["__init__.py", "command_builder.py", "face_auth.py"]
+vps = ["__init__.py", "server_types.py"]
+
+[tool.setuptools.package-data]
+ai = ["phrases.json"]
+ebpf = ["probes/*.c"]
+security = ["*.c", "rules/*.json"]
+voice = ["vocabulary.json"]
+
+[tool.uv]
+required-version = "==0.13.3"
+default-groups = ["dev"]
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true

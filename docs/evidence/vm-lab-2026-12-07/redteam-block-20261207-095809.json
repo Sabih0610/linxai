@@ -1,0 +1,13 @@
+{
+  "target": "127.0.0.1:4444",
+  "steps": {
+    "attacker reaches C2 before any response": {
+      "ok": true
+    },
+    "monitor raised an incident for the reverse shell": {
+      "ok": false,
+      "rule": null,
+      "seconds": 0.0
+    }
+  }
+}

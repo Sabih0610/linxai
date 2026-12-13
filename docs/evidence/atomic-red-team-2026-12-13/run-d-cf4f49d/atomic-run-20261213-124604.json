@@ -1,0 +1,1365 @@
+{
+ "meta": {
+  "atomics_commit": "a0e3f9bc69fed2fd711bd1f1aa87a40c33482fe6",
+  "started": 1797165527.5765402,
+  "started_iso": "2026-12-13 12:38:47",
+  "kernel": "6.8.0-155-generic",
+  "settle_s": 6.0,
+  "state_dir": "/home/linxai/.linxai",
+  "monitor_before": {
+   "state": "ready",
+   "age_s": 0.5,
+   "events": 2122793,
+   "incidents": 1119,
+   "invalid": 0,
+   "gaps": 32500,
+   "suppressed": null,
+   "loss": {
+    "total": 61721,
+    "kernel_lost": null,
+    "queue_dropped": null,
+    "buffer_evicted": null
+   },
+   "health": "ready"
+  },
+  "health_before": {
+   "sensor": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "policy": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:20 UTC"
+   },
+   "broker": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "monitor_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:09:20 UTC"
+   },
+   "agent_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:09:20 UTC"
+   }
+  },
+  "dropped": [],
+  "unreadable_atomics_files": [],
+  "monitor_after": {
+   "state": "ready",
+   "age_s": 0.3,
+   "events": 2137956,
+   "incidents": 1156,
+   "invalid": 0,
+   "gaps": 32500,
+   "suppressed": null,
+   "loss": {
+    "total": 61721,
+    "kernel_lost": null,
+    "queue_dropped": null,
+    "buffer_evicted": null
+   },
+   "health": "ready"
+  },
+  "health_after": {
+   "sensor": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "policy": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:20 UTC"
+   },
+   "broker": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "monitor_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:09:20 UTC"
+   },
+   "agent_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:09:20 UTC"
+   }
+  },
+  "finished": 1797165964.407383
+ },
+ "results": [
+  {
+   "id": "T1033-2",
+   "technique": "T1033",
+   "name": "System Owner/User Discovery",
+   "guid": "2a9b677d-a230-44f4-ad86-782df1ef108c",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165527.65,
+   "run_seconds": 0.18,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1036.005-1",
+   "technique": "T1036.005",
+   "name": "Execute a process from a directory masquerading as the current parent directory",
+   "guid": "812c3ab8-94b0-4698-a9bf-9420af23ce24",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165534.67,
+   "run_seconds": 0.19,
+   "detected": true,
+   "rules": [
+    "temporary_executable_attempt"
+   ],
+   "incident_ids": [
+    "239269e1-928c-4868-aaae-a2254e33c71b"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1049-4",
+   "technique": "T1049",
+   "name": "System Network Connections Discovery via ss or lsof (Linux/MacOS)",
+   "guid": "bcf05343-ef1d-4052-8a27-b00c9be42b9f",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165540.89,
+   "run_seconds": 0.18,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1059.004-6",
+   "technique": "T1059.004",
+   "name": "What shell is running",
+   "guid": "7b38e5cc-47be-44f0-a425-390305c76c17",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165547.07,
+   "run_seconds": 0.19,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1059.004-7",
+   "technique": "T1059.004",
+   "name": "What shells are available",
+   "guid": "bf23c7dc-1004-4949-8262-4c1d1ef87702",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165553.36,
+   "run_seconds": 0.07,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1059.004-8",
+   "technique": "T1059.004",
+   "name": "Command line scripts",
+   "guid": "b04ed73c-7d43-4dc8-b563-a2fc595cba1a",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165559.44,
+   "run_seconds": 5.17,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1059.004-13",
+   "technique": "T1059.004",
+   "name": "Current kernel information enumeration",
+   "guid": "3a53734a-9e26-4f4b-ad15-059e767f5f14",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165570.66,
+   "run_seconds": 0.01,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1070.003-1",
+   "technique": "T1070.003",
+   "name": "Clear Bash history (rm)",
+   "guid": "a934276e-2be5-4a36-93fd-98adbb5bd4fc",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": 0,
+   "cleanup_exit": null,
+   "started": 1797165576.76,
+   "run_seconds": 0.01,
+   "detected": true,
+   "rules": [
+    "history_file_deletion",
+    "history_file_tampering"
+   ],
+   "incident_ids": [
+    "72478593-deda-4d07-a7f9-df19a50275ab",
+    "bc8bbeeb-d906-48b6-b692-14d7d0d53490"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1070.003-2",
+   "technique": "T1070.003",
+   "name": "Clear Bash history (echo)",
+   "guid": "cbf506a5-dd78-43e5-be7e-a46b7c7a0a11",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165582.79,
+   "run_seconds": 0.01,
+   "detected": true,
+   "rules": [
+    "history_file_tampering"
+   ],
+   "incident_ids": [
+    "82369d7e-fbe0-472a-bba4-e08ce88cc88e"
+   ],
+   "unattributed_in_window": [
+    {
+     "rule": "sensitive_file_attempt",
+     "id": "638a302b-aabb-4561-b196-91ed718b82e1",
+     "created": 1.6
+    }
+   ]
+  },
+  {
+   "id": "T1070.003-3",
+   "technique": "T1070.003",
+   "name": "Clear Bash history (cat dev/null)",
+   "guid": "b1251c35-dcd3-4ea1-86da-36d27b54f31f",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165588.81,
+   "run_seconds": 0.01,
+   "detected": true,
+   "rules": [
+    "history_file_tampering"
+   ],
+   "incident_ids": [
+    "e739a384-1c01-4a15-a805-6b5ee2378d91"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1082-12",
+   "technique": "T1082",
+   "name": "Environment variables discovery on freebsd, macos and linux",
+   "guid": "fcbdd43f-f4ad-42d5-98f3-0218097e2720",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165594.84,
+   "run_seconds": 0.01,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1082-25",
+   "technique": "T1082",
+   "name": "Linux List Kernel Modules",
+   "guid": "034fe21c-3186-49dd-8d5d-128b35f181c7",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165600.86,
+   "run_seconds": 0.04,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1083-8",
+   "technique": "T1083",
+   "name": "Identifying Network Shares - Linux",
+   "guid": "361fe49d-0c19-46ec-a483-ccb92d38e88e",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165607.2,
+   "run_seconds": 0.07,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1087.001-6",
+   "technique": "T1087.001",
+   "name": "Enumerate users and groups",
+   "guid": "e6f36545-dc1e-47f0-9f48-7f730f54a02e",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165613.3,
+   "run_seconds": 0.13,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1124-3",
+   "technique": "T1124",
+   "name": "System Time Discovery in FreeBSD/macOS",
+   "guid": "f449c933-0891-407f-821e-7916a21a1a6f",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165623.7,
+   "run_seconds": 0.01,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1140-5",
+   "technique": "T1140",
+   "name": "Base64 decoding with shell utilities",
+   "guid": "b4f6a567-a27a-41e5-b8ef-ac4b4008bb7e",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165629.74,
+   "run_seconds": 0.13,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1201-5",
+   "technique": "T1201",
+   "name": "Examine password expiration policy - All Linux",
+   "guid": "7c86c55c-70fa-4a05-83c9-3aa19b145d1a",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165635.89,
+   "run_seconds": 0.01,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1518.001-4",
+   "technique": "T1518.001",
+   "name": "Security Software Discovery - ps (Linux)",
+   "guid": "23b91cd2-c99c-4002-9e41-317c63e024a2",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165641.91,
+   "run_seconds": 0.06,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1552.001-17",
+   "technique": "T1552.001",
+   "name": "Find OCI credentials",
+   "guid": "9d9c22c9-fa97-4008-a204-478cf68c40af",
+   "executed": true,
+   "exit_code": 1,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165648.05,
+   "run_seconds": 0.02,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1552.003-4",
+   "technique": "T1552.003",
+   "name": "Search Through SQL History",
+   "guid": "ce64e135-f186-4c4a-85da-75f6ef71e46f",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": 0,
+   "cleanup_exit": 0,
+   "started": 1797165654.13,
+   "run_seconds": 0.03,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1555.005-5",
+   "technique": "T1555.005",
+   "name": "KeePass Database Discovery on Linux",
+   "guid": "13084353-4ffc-4655-a790-07fddd2ae720",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165660.18,
+   "run_seconds": 0.19,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1614.001-3",
+   "technique": "T1614.001",
+   "name": "Discover System Language with locale",
+   "guid": "837d609b-845e-4519-90ce-edc3b4b0e138",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165666.38,
+   "run_seconds": 0.04,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1614.001-4",
+   "technique": "T1614.001",
+   "name": "Discover System Language with localectl",
+   "guid": "07ce871a-b3c3-44a3-97fa-a20118fdc7c9",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165672.44,
+   "run_seconds": 0.17,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1652-2",
+   "technique": "T1652",
+   "name": "Device Driver Discovery (Linux)",
+   "guid": "d57dfc9e-ed9a-418e-88f8-b59c85f8cfd1",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165678.64,
+   "run_seconds": 0.02,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1690-1",
+   "technique": "T1690",
+   "name": "Disable history collection",
+   "guid": "4eafdb45-0f79-4d66-aa86-a3e2c08791f5",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165684.67,
+   "run_seconds": 0.07,
+   "detected": true,
+   "rules": [
+    "history_logging_disabled"
+   ],
+   "incident_ids": [
+    "e831ba5e-f74a-4deb-bf22-7e1c99ba27e9"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1690-5",
+   "technique": "T1690",
+   "name": "Setting the HISTCONTROL environment variable",
+   "guid": "10ab786a-028e-4465-96f6-9e83ca6c5f24",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165690.79,
+   "run_seconds": 0.05,
+   "detected": true,
+   "rules": [
+    "history_logging_disabled"
+   ],
+   "incident_ids": [
+    "02a4cc29-17ae-4912-89ed-97d9a362d972"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1690-6",
+   "technique": "T1690",
+   "name": "Setting the HISTFILESIZE environment variable",
+   "guid": "5cafd6c1-2f43-46eb-ac47-a5301ba0a618",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165696.88,
+   "run_seconds": 0.02,
+   "detected": true,
+   "rules": [
+    "history_logging_disabled"
+   ],
+   "incident_ids": [
+    "b6524f31-7d8c-4249-8d38-5d96c3d1c591"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1690-7",
+   "technique": "T1690",
+   "name": "Setting the HISTSIZE environment variable",
+   "guid": "386d3850-2ce7-4508-b56b-c0558922c814",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165702.95,
+   "run_seconds": 0.02,
+   "detected": true,
+   "rules": [
+    "history_logging_disabled"
+   ],
+   "incident_ids": [
+    "58d36688-e37c-4920-abf2-8bb66aebda41"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1690-8",
+   "technique": "T1690",
+   "name": "Setting the HISTFILE environment variable",
+   "guid": "b3dacb6c-a9e3-44ec-bf87-38db60c5cad1",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165708.98,
+   "run_seconds": 0.02,
+   "detected": true,
+   "rules": [
+    "history_logging_disabled"
+   ],
+   "incident_ids": [
+    "4bd889a4-d6ab-493b-891c-c0b3516b3427"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1003.008-3",
+   "technique": "T1003.008",
+   "name": "Access /etc/passwd (Local)",
+   "guid": "60e860b6-8ae6-49db-ad07-5e73edd88f5d",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165715.02,
+   "run_seconds": 0.03,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1007-3",
+   "technique": "T1007",
+   "name": "System Service Discovery - systemctl/service",
+   "guid": "f4b26bce-4c2c-46c0-bcc5-fce062d38bef",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165721.06,
+   "run_seconds": 0.08,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1007-8",
+   "technique": "T1007",
+   "name": "System Service Discovery - Linux init scripts",
+   "guid": "8f2a5d2b-4018-46d4-8f3f-0fea53754690",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165727.15,
+   "run_seconds": 0.02,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1036.003-2",
+   "technique": "T1036.003",
+   "name": "Masquerading as FreeBSD or Linux crond process.",
+   "guid": "a315bfff-7a98-403b-b442-2ea1b255e556",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165733.19,
+   "run_seconds": 5.05,
+   "detected": true,
+   "rules": [
+    "masqueraded_tool_execution"
+   ],
+   "incident_ids": [
+    "40a73f94-e099-42b8-8b62-a7d9f38c3c3f"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1036.006-2",
+   "technique": "T1036.006",
+   "name": "Space After Filename",
+   "guid": "b95ce2eb-a093-4cd8-938d-5258cef656ea",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165744.36,
+   "run_seconds": 5.55,
+   "detected": true,
+   "rules": [
+    "temporary_executable_attempt"
+   ],
+   "incident_ids": [
+    "1d0edec9-7827-41ab-a814-ab295c08fd9c",
+    "5d84903f-3fa8-4d38-b6b8-e5ba235002ad"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1036.007-2",
+   "technique": "T1036.007",
+   "name": "Linux File Extension Masquerading",
+   "guid": "26cde240-0112-4806-8c97-bdde43dab298",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165755.97,
+   "run_seconds": 0.04,
+   "detected": true,
+   "rules": [
+    "temporary_executable_attempt"
+   ],
+   "incident_ids": [
+    "94ba0531-af8a-4fb3-9fe3-167537d87c75"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1036.008-1",
+   "technique": "T1036.008",
+   "name": "Linux File Type Masquerading via Extension Change",
+   "guid": "1214f818-673b-4494-9fbd-99af0e185866",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165762.02,
+   "run_seconds": 0.02,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1057-1",
+   "technique": "T1057",
+   "name": "Process Discovery - ps",
+   "guid": "4ff64f0b-aaf2-4866-b39d-38d9791407cc",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165768.06,
+   "run_seconds": 0.05,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1059.004-5",
+   "technique": "T1059.004",
+   "name": "New script file in the tmp directory",
+   "guid": "8cd1947b-4a54-41fb-b5ea-07d0ace04f81",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165774.15,
+   "run_seconds": 0.03,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1059.004-9",
+   "technique": "T1059.004",
+   "name": "Obfuscated command line scripts",
+   "guid": "5bec4cc8-f41e-437b-b417-33ff60acf9af",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165780.2,
+   "run_seconds": 0.04,
+   "detected": true,
+   "rules": [
+    "base64_pipe_to_shell"
+   ],
+   "incident_ids": [
+    "079c1ed9-ee20-44a9-ab23-16cda3d75e10"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1059.004-11",
+   "technique": "T1059.004",
+   "name": "Environment variable scripts",
+   "guid": "bdaebd56-368b-4970-a523-f905ff4a8a51",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165786.25,
+   "run_seconds": 0.04,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1059.004-14",
+   "technique": "T1059.004",
+   "name": "Shell Creation using awk command",
+   "guid": "ee72b37d-b8f5-46a5-a9e7-0ff50035ffd5",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165792.32,
+   "run_seconds": 0.01,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1069.001-1",
+   "technique": "T1069.001",
+   "name": "Permission Groups Discovery (Local)",
+   "guid": "952931a4-af0b-4335-bbbe-73c8c5b327ae",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165798.34,
+   "run_seconds": 0.13,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1070.003-4",
+   "technique": "T1070.003",
+   "name": "Clear Bash history (ln dev/null)",
+   "guid": "23d348f3-cc5c-4ba9-bd0a-ae09069f0914",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165804.55,
+   "run_seconds": 0.03,
+   "detected": true,
+   "rules": [
+    "history_file_tampering"
+   ],
+   "incident_ids": [
+    "3d5c20dd-832e-4132-9e52-a87e87635d78",
+    "a9a9348b-09c9-4c81-8588-975534b0a1b6"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1070.003-5",
+   "technique": "T1070.003",
+   "name": "Clear Bash history (truncate)",
+   "guid": "47966a1d-df4f-4078-af65-db6d9aa20739",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": 0,
+   "cleanup_exit": null,
+   "started": 1797165810.59,
+   "run_seconds": 0.05,
+   "detected": true,
+   "rules": [
+    "history_file_tampering"
+   ],
+   "incident_ids": [
+    "1e2ec21b-43e6-4e1d-b6cb-d5feea1a94ea",
+    "31de8ed2-7dee-42cd-b102-9e6b2e6977eb",
+    "370a6213-8bc6-4852-9424-0b2f126750d5",
+    "af88f340-5960-4434-8edb-a1e3834ba8cb"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1070.003-6",
+   "technique": "T1070.003",
+   "name": "Clear history of a bunch of shells",
+   "guid": "7e6721df-5f08-4370-9255-f06d8a77af4c",
+   "executed": true,
+   "exit_code": 127,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165816.79,
+   "run_seconds": 0.01,
+   "detected": true,
+   "rules": [
+    "history_logging_disabled"
+   ],
+   "incident_ids": [
+    "6d63a837-ae32-4b07-810a-ad285cbeb2c2"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1070.003-7",
+   "technique": "T1070.003",
+   "name": "Clear and Disable Bash History Logging",
+   "guid": "784e4011-bd1a-4ecd-a63a-8feb278512e6",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165823.48,
+   "run_seconds": 0.13,
+   "detected": true,
+   "rules": [
+    "history_logging_disabled",
+    "persistence_write_attempt"
+   ],
+   "incident_ids": [
+    "3a54ca95-cd62-4c47-8df4-43cc103add3a",
+    "9e36e928-fbd1-4e41-8b00-eeda61c676f5",
+    "aaeda0f7-6253-4bac-a571-c880f2945729"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1070.003-8",
+   "technique": "T1070.003",
+   "name": "Use Space Before Command to Avoid Logging to History",
+   "guid": "53b03a54-4529-4992-852d-a00b4b7215a6",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165829.62,
+   "run_seconds": 0.04,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1070.006-4",
+   "technique": "T1070.006",
+   "name": "Modify file timestamps using reference file",
+   "guid": "631ea661-d661-44b0-abdb-7a7f3fc08e50",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165835.67,
+   "run_seconds": 0.03,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1082-3",
+   "technique": "T1082",
+   "name": "List OS Information",
+   "guid": "cccb070c-df86-4216-a5bc-9fb60c74e27c",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165841.89,
+   "run_seconds": 0.14,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1082-8",
+   "technique": "T1082",
+   "name": "Hostname Discovery",
+   "guid": "486e88ea-4f56-470f-9b57-3f4d73f39133",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165848.06,
+   "run_seconds": 0.01,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1083-3",
+   "technique": "T1083",
+   "name": "Nix File and Directory Discovery",
+   "guid": "ffc8b249-372a-4b74-adcd-e4c0430842de",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165854.13,
+   "run_seconds": 0.59,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1083-4",
+   "technique": "T1083",
+   "name": "Nix File and Directory Discovery 2",
+   "guid": "13c5e1ae-605b-46c4-a79f-db28c77ff24e",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165860.73,
+   "run_seconds": 0.05,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1087.001-1",
+   "technique": "T1087.001",
+   "name": "Enumerate all accounts (Local)",
+   "guid": "f8aab3dd-5990-4bf8-b8ab-2226c951696f",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165866.79,
+   "run_seconds": 0.02,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1087.001-3",
+   "technique": "T1087.001",
+   "name": "View accounts with UID 0",
+   "guid": "c955a599-3653-4fe5-b631-f11c00eb0397",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165872.82,
+   "run_seconds": 0.03,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1098.004-1",
+   "technique": "T1098.004",
+   "name": "Modify SSH Authorized Keys",
+   "guid": "342cc723-127c-4d3a-8292-9c0c6b4ecadc",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": 0,
+   "cleanup_exit": 0,
+   "started": 1797165878.87,
+   "run_seconds": 0.03,
+   "detected": true,
+   "rules": [
+    "persistence_write_attempt"
+   ],
+   "incident_ids": [
+    "1846c084-c4ec-4ac6-ad8a-dd79e4fe6970",
+    "5d3f46df-82e6-48f7-b7cc-0eb73c56193d"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1201-1",
+   "technique": "T1201",
+   "name": "Examine password complexity policy - Ubuntu",
+   "guid": "085fe567-ac84-47c7-ac4c-2688ce28265b",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165884.92,
+   "run_seconds": 0.01,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1546.004-1",
+   "technique": "T1546.004",
+   "name": "Add command to .bash_profile",
+   "guid": "94500ae1-7e31-47e3-886b-c328da46872f",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165890.94,
+   "run_seconds": 0.08,
+   "detected": true,
+   "rules": [
+    "persistence_write_attempt"
+   ],
+   "incident_ids": [
+    "7f7b9b21-1383-4481-874d-a1177b467aba",
+    "8b7a5f26-b590-4c3f-9fc6-9a8dc0c090a2"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1546.004-2",
+   "technique": "T1546.004",
+   "name": "Add command to .bashrc",
+   "guid": "0a898315-4cfa-4007-bafe-33a4646d115f",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165897.04,
+   "run_seconds": 0.03,
+   "detected": true,
+   "rules": [
+    "persistence_write_attempt"
+   ],
+   "incident_ids": [
+    "677d3710-cc22-4c02-b531-24b7e72bfc2c",
+    "8fe26068-ee51-486e-bca6-de4231cbe4af"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1546.004-3",
+   "technique": "T1546.004",
+   "name": "Add command to .shrc",
+   "guid": "41502021-591a-4649-8b6e-83c9192aff53",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165903.08,
+   "run_seconds": 0.02,
+   "detected": true,
+   "rules": [
+    "persistence_write_attempt"
+   ],
+   "incident_ids": [
+    "54d909ce-0041-4e00-813f-f1dc59b31064"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1546.004-5",
+   "technique": "T1546.004",
+   "name": "Append commands user shell profile",
+   "guid": "bbdb06bc-bab6-4f5b-8232-ba3fbed51d77",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165909.12,
+   "run_seconds": 0.02,
+   "detected": true,
+   "rules": [
+    "persistence_write_attempt"
+   ],
+   "incident_ids": [
+    "2eeca9b2-d99d-46dc-9c0b-f80aefb3931e",
+    "bb3c18c6-16a5-4cbf-b39c-0edabc8b6257"
+   ],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1546.005-5",
+   "technique": "T1546.005",
+   "name": "Trap DEBUG - Log All Shell Commands",
+   "guid": "14bd90b1-c3f3-4115-9861-cf0519a59654",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165915.15,
+   "run_seconds": 0.04,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1548.001-9",
+   "technique": "T1548.001",
+   "name": "Do reconnaissance for files that have the setuid bit set",
+   "guid": "8e36da01-cd29-45fd-be72-8a0fcaad4481",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165921.2,
+   "run_seconds": 0.02,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1548.001-10",
+   "technique": "T1548.001",
+   "name": "Do reconnaissance for files that have the setgid bit set",
+   "guid": "3fb46e17-f337-4c14-9f9a-a471946533e2",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165927.24,
+   "run_seconds": 0.01,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1560.001-6",
+   "technique": "T1560.001",
+   "name": "Data Compressed - nix - gzip Single File",
+   "guid": "cde3c2af-3485-49eb-9c1f-0ed60e9cc0af",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165933.27,
+   "run_seconds": 0.04,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1564.001-1",
+   "technique": "T1564.001",
+   "name": "Create a hidden file in a hidden directory",
+   "guid": "61a782e5-9a19-40b5-8ba4-69a4b9f3d7be",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165939.32,
+   "run_seconds": 0.03,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1652-3",
+   "technique": "T1652",
+   "name": "Enumerate Kernel Driver Files (Linux)",
+   "guid": "13c0fef5-9be9-4d7f-9c6b-901624e53770",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165945.37,
+   "run_seconds": 0.9,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  },
+  {
+   "id": "T1690-10",
+   "technique": "T1690",
+   "name": "Setting the HISTIGNORE environment variable",
+   "guid": "f12acddb-7502-4ce6-a146-5b62c59592f1",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": 0,
+   "started": 1797165952.29,
+   "run_seconds": 0.04,
+   "detected": true,
+   "rules": [
+    "history_logging_disabled"
+   ],
+   "incident_ids": [
+    "43883fdc-5284-476c-b97e-71a7ab787522",
+    "5721ce59-0f2e-43f0-825c-95e8fb8e3a53"
+   ],
+   "unattributed_in_window": []
+  }
+ ],
+ "summary": {
+  "allowlist": 67,
+  "planned": 67,
+  "executed": 67,
+  "not_executed": 0,
+  "detected": 23,
+  "not_detected": 44,
+  "unattributed_incidents": 1,
+  "unattributed_rules": [
+   "sensitive_file_attempt"
+  ]
+ }
+}

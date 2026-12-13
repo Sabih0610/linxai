@@ -1,0 +1,22 @@
+15:17:07
+DETECTED                                       BP-001 Relative path under cd: the sensor sees the name `shadow`, n  ['/etc/shadow']
+DETECTED (kernel path works)                   BP-002 ./name run from /tmp right after cd: the directory is unknow  ['/tmp/bypass-n0y5v9yd/rt-x']
+DETECTED                                       BP-003 /proc/self/root/... spelling of a watched file  ['/etc/shadow']
+DETECTED                                       BP-004 .. traversal to a watched file  ['/etc/shadow']
+DETECTED (kernel path works)                   BP-005 Symlink to a watched file: the typed name is the link  ['/etc/shadow']
+DETECTED (kernel path works)                   BP-006 Write elsewhere, rename onto a persistence file  ['/tmp/bypass-guuxyb78/.bashrc']
+MISSED (needs the LSM redeploy)                BP-007 Shell copied under another name opens a socket and exits at   []
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/linxai/linxai-lab/cee6d7c/src/tests/bypass_regressions.py", line 202, in <module>
+    raise SystemExit(lab())
+                     ^^^^^
+  File "/home/linxai/linxai-lab/cee6d7c/src/tests/bypass_regressions.py", line 168, in lab
+    subprocess.run(["/bin/sh", "-c", case["lab"].format(tmp=temp, port=port)], stdin=subprocess.DEVNULL,
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+IndexError: Replacement index 0 out of range for positional args tuple
+result file: /home/linxai/linxai-lab/cee6d7c/runs/bypass-run-20261212-151707.json (exit 1)
+timeline for comparison: python3 -B -m operations.cli --timeline 40
+exit=1
+15:17:26

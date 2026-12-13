@@ -1,0 +1,192 @@
+{
+  "about": "Permanent list of detection bypasses. Every bypass found, by anyone, gets a row (add it here first, then fix it). tests/bypass_regressions.py feeds each variant's synthetic sensor records through the real rules and fails when the outcome differs from `expect`; scripts/lab/vm/bypass-run.sh runs `lab` for real as the ordinary user and compares the timeline. `status`: fixed = every variant is detected; fixed_needs_kernel_probe = detected from the kernel-resolved record (BPF LSM, ebpf/probes/lsm*.c) but not from the reconstructed one, so it stays open until the sensor is redeployed with those probes and the lab run proves it; open = a variant is still missed. A variant with expect null documents a real miss and must stay null until the fix is real: when it starts detecting, the test fails and the row is updated (status change + date in `history`). `sensor`: installed = the records the sensor deployed on the VM on 11 Dec sends; typed_fixed = records of the current daemon with user-space resolution; kernel = records of the BPF LSM probes (not yet loaded on any kernel).",
+  "statuses": ["fixed", "fixed_needs_kernel_probe", "open"],
+  "defaults": {"pid": 4242, "uid": 1000, "start_ns": 77, "monotonic_ns": 1000, "process": "cat"},
+  "cases": [
+    {
+      "id": "BP-001",
+      "date": "2026-12-11",
+      "title": "Relative path under cd: the sensor sees the name `shadow`, not /etc/shadow",
+      "reproduction": "(cd /etc && cat shadow)",
+      "lab": "cd /etc && cat shadow",
+      "technique": "T1003.008",
+      "expected_incident": "sensitive_file_attempt",
+      "status": "fixed",
+      "found_in": "audit 2026-12-11 (CS-01); VM 2026-12-11: incident raised on /home/linxai/.../src/shadow, wrong path",
+      "history": ["2026-12-11 tail judgement of unresolved names; parent cwd guess", "2026-12-12 root-sensor noise filter no longer drops it (see BP-010); kernel record gives /etc/shadow"],
+      "variants": [
+        {"name": "typed name only", "sensor": "installed", "records": [{"type": "file_open", "payload": {"filename": "shadow", "flags": 0}}], "expect": "sensitive_file_attempt"},
+        {"name": "parent cwd guess is the wrong directory", "sensor": "typed_fixed", "records": [{"type": "file_open", "payload": {"filename": "shadow", "path": "/home/linxai/src/shadow", "path_how": "parent_cwd", "flags": 0}}], "expect": "sensitive_file_attempt", "expect_target": "shadow"},
+        {"name": "kernel-resolved path", "sensor": "kernel", "records": [{"type": "file_open", "payload": {"filename": "/etc/shadow", "path": "/etc/shadow", "path_how": "kernel", "flags": 0}}], "expect": "sensitive_file_attempt", "expect_target": "/etc/shadow"}
+      ]
+    },
+    {
+      "id": "BP-002",
+      "date": "2026-12-11",
+      "title": "./name run from /tmp right after cd: the directory is unknown to user space",
+      "reproduction": "cp /usr/bin/true /tmp/rt-x && (cd /tmp && ./rt-x); rm -f /tmp/rt-x",
+      "lab": "cp /usr/bin/true {tmp}/rt-x && (cd {tmp} && ./rt-x)",
+      "technique": "T1204.002",
+      "expected_incident": "temporary_executable_attempt",
+      "status": "fixed_needs_kernel_probe",
+      "found_in": "audit 2026-12-11 (CS-01); VM 2026-12-11 step 8: no incident, only a learning anomaly on the wrong path",
+      "history": ["2026-12-11 /proc/<pid>/exe and cwd lookups: works while the process lives", "2026-12-12 bprm_check_security reports the resolved file"],
+      "variants": [
+        {"name": "typed name, process already gone", "sensor": "installed", "records": [{"type": "process_exec", "payload": {"filename": "./rt-x", "path_how": "unresolved", "path": "./rt-x", "process": "rt-x"}}], "expect": null},
+        {"name": "parent cwd guess is the wrong directory", "sensor": "typed_fixed", "records": [{"type": "process_exec", "payload": {"filename": "./rt-x", "path": "/home/linxai/src/rt-x", "path_how": "parent_cwd", "process": "rt-x"}}], "expect": null},
+        {"name": "kernel-resolved path", "sensor": "kernel", "records": [{"type": "process_exec", "payload": {"filename": "/tmp/rt-x", "path": "/tmp/rt-x", "path_how": "kernel", "process": "rt-x", "ppid": 4000}}], "expect": "temporary_executable_attempt"}
+      ]
+    },
+    {
+      "id": "BP-003",
+      "date": "2026-12-11",
+      "title": "/proc/self/root/... spelling of a watched file",
+      "reproduction": "cat /proc/self/root/etc/shadow",
+      "lab": "cat /proc/self/root/etc/shadow",
+      "technique": "T1003.008",
+      "expected_incident": "sensitive_file_attempt",
+      "status": "fixed",
+      "found_in": "audit 2026-12-11 (CS-01); VM 2026-12-11 step 7: detected as /etc/shadow",
+      "history": ["2026-12-11 procfs link resolution in the sensor", "2026-12-12 kernel record is the real file"],
+      "variants": [
+        {"name": "typed name from a sensor that does not resolve", "sensor": "installed", "records": [{"type": "file_open", "payload": {"filename": "/proc/self/root/etc/shadow", "flags": 0}}], "expect": null},
+        {"name": "resolved from the procfs link", "sensor": "typed_fixed", "records": [{"type": "file_open", "payload": {"filename": "/proc/self/root/etc/shadow", "path": "/etc/shadow", "path_how": "proc_link", "flags": 0}}], "expect": "sensitive_file_attempt"},
+        {"name": "kernel-resolved path", "sensor": "kernel", "records": [{"type": "file_open", "payload": {"filename": "/etc/shadow", "path": "/etc/shadow", "path_how": "kernel", "flags": 0}}], "expect": "sensitive_file_attempt"}
+      ]
+    },
+    {
+      "id": "BP-004",
+      "date": "2026-12-11",
+      "title": ".. traversal to a watched file",
+      "reproduction": "cat /tmp/../etc/shadow ; (cd /tmp && cat ../etc/shadow)",
+      "lab": "cat /tmp/../etc/shadow; cd /tmp && cat ../etc/shadow",
+      "technique": "T1003.008",
+      "expected_incident": "sensitive_file_attempt",
+      "status": "fixed",
+      "found_in": "audit 2026-12-11 (CS-01)",
+      "history": ["2026-12-11 canonical() and tail judgement"],
+      "variants": [
+        {"name": "absolute with ..", "sensor": "installed", "records": [{"type": "file_open", "payload": {"filename": "/tmp/../etc/shadow", "flags": 0}}], "expect": "sensitive_file_attempt"},
+        {"name": "relative with leading ..", "sensor": "typed_fixed", "records": [{"type": "file_open", "payload": {"filename": "../etc/shadow", "path_how": "unresolved", "path": "../etc/shadow", "flags": 0}}], "expect": "sensitive_file_attempt"},
+        {"name": "kernel-resolved path", "sensor": "kernel", "records": [{"type": "file_open", "payload": {"filename": "/etc/shadow", "path": "/etc/shadow", "path_how": "kernel", "flags": 0}}], "expect": "sensitive_file_attempt"}
+      ]
+    },
+    {
+      "id": "BP-005",
+      "date": "2026-12-11",
+      "title": "Symlink to a watched file: the typed name is the link",
+      "reproduction": "ln -s /etc/shadow /tmp/l && cat /tmp/l; rm -f /tmp/l",
+      "lab": "ln -s /etc/shadow {tmp}/l && cat {tmp}/l",
+      "technique": "T1003.008",
+      "expected_incident": "sensitive_file_attempt",
+      "status": "fixed_needs_kernel_probe",
+      "found_in": "DETECT.md limit 3 (2026-12-11); user space cannot resolve it (a refused open never reaches file_open, so lsm_inode.c reports it by inode)",
+      "history": ["2026-12-12 inode_permission hook reports the watched inode whatever name reached it"],
+      "variants": [
+        {"name": "typed name is the link", "sensor": "typed_fixed", "records": [{"type": "file_open", "payload": {"filename": "/tmp/l", "path": "/tmp/l", "path_how": "cwd", "flags": 0}}], "expect": null},
+        {"name": "kernel inode record, path of the watched file", "sensor": "kernel", "records": [{"type": "file_open", "payload": {"filename": "/etc/shadow", "path": "/etc/shadow", "path_how": "kernel", "flags": 0}}], "expect": "sensitive_file_attempt"}
+      ]
+    },
+    {
+      "id": "BP-006",
+      "date": "2026-12-11",
+      "title": "Write elsewhere, rename onto a persistence file",
+      "reproduction": "echo x > /tmp/e && mv /tmp/e ~/.bashrc   (lab uses <tmpdir>/.bashrc)",
+      "lab": "echo x > {tmp}/evil && mv {tmp}/evil {tmp}/.bashrc",
+      "technique": "T1546.004",
+      "expected_incident": "persistence_write_attempt",
+      "status": "fixed_needs_kernel_probe",
+      "found_in": "DETECT.md limit 3 (2026-12-11)",
+      "history": ["2026-12-12 path_rename hook (lsm_rename.c) reports the destination"],
+      "variants": [
+        {"name": "open of the source file only", "sensor": "typed_fixed", "records": [{"type": "file_open", "payload": {"filename": "/tmp/evil", "path": "/tmp/evil", "path_how": "cwd", "flags": 577, "process": "bash"}}], "expect": null},
+        {"name": "kernel rename record", "sensor": "kernel", "records": [{"type": "file_open", "payload": {"filename": "/home/u/.bashrc", "path": "/home/u/.bashrc", "path_how": "kernel", "via": "rename", "flags": 65, "process": "mv"}}], "expect": "persistence_write_attempt"}
+      ]
+    },
+    {
+      "id": "BP-007",
+      "date": "2026-12-11",
+      "title": "Shell copied under another name opens a socket and exits at once",
+      "reproduction": "cp /bin/bash ~/kw && ~/kw -c 'exec 3<>/dev/tcp/127.0.0.1/8080; exec 3>&-'; rm ~/kw",
+      "lab": "cp /bin/bash {tmp}/kw && {tmp}/kw -c 'exec 3<>/dev/tcp/127.0.0.1/{port}; exec 3>&-'",
+      "technique": "T1036.003",
+      "expected_incident": "shell_network_connection",
+      "status": "fixed_needs_kernel_probe",
+      "found_in": "VM 2026-12-11 step 9 and 2026-12-12 (sensor 30baa5f): no incident, anomalies only; the comm is 'kw' and the facts need the process alive at the 0.5 s poll, which it is not",
+      "history": ["2026-12-11 shell identity by content when the process is alive at poll time", "2026-12-12 bprm_check_security reports the executable's size; the sensor marks a process whose executable has a host shell's size under a non-shell name (exe_shell=size) and the connect inherits it. A size match is a heuristic"],
+      "variants": [
+        {"name": "process gone before facts were read", "sensor": "typed_fixed", "records": [{"type": "network_connect", "payload": {"dest_ip": "127.0.0.1", "dest_port": 8080, "family": 2, "protocol": 6, "process": "kw"}}], "expect": null},
+        {"name": "process still alive: shell recognised by its file", "sensor": "typed_fixed", "records": [{"type": "network_connect", "payload": {"dest_ip": "127.0.0.1", "dest_port": 8080, "family": 2, "protocol": 6, "process": "kw"}}], "facts": {"shell_exe": "bash"}, "expect": "shell_network_connection"},
+        {"name": "kernel exec size matched a host shell, connect inherits it", "sensor": "kernel", "records": [{"type": "network_connect", "payload": {"dest_ip": "127.0.0.1", "dest_port": 8080, "family": 2, "protocol": 6, "process": "kw", "exe_shell": "size"}}], "expect": "shell_network_connection"}
+      ]
+    },
+    {
+      "id": "BP-008",
+      "date": "2026-12-11",
+      "title": "execveat / fexecve with AT_EMPTY_PATH: the typed name is empty",
+      "reproduction": "python3 -c \"import ctypes,os;fd=os.open('/tmp/xt',os.O_RDONLY);a=(ctypes.c_char_p*2)(b'xt',None);e=(ctypes.c_char_p*1)(None);ctypes.CDLL(None,use_errno=True).syscall(322,fd,b'',a,e,0x1000)\"",
+      "lab": "cp /usr/bin/true {tmp}/xt && python3 -c \"import ctypes,os;fd=os.open('{tmp}/xt',os.O_RDONLY);a=(ctypes.c_char_p*2)(b'xt',None);e=(ctypes.c_char_p*1)(None);ctypes.CDLL(None,use_errno=True).syscall(322,fd,b'',a,e,0x1000)\"",
+      "technique": "T1620",
+      "expected_incident": "temporary_executable_attempt",
+      "status": "fixed_needs_kernel_probe",
+      "found_in": "audit 2026-12-11 (CS-03)",
+      "history": ["2026-12-11 execveat kprobe (name only, no directory descriptor)", "2026-12-12 bprm_check_security reports the file"],
+      "variants": [
+        {"name": "sensor without the execveat hook: no record", "sensor": "installed", "records": [], "expect": null},
+        {"name": "execveat kprobe, empty name", "sensor": "typed_fixed", "records": [{"type": "process_exec", "payload": {"filename": "", "process": "xt"}}], "expect": null},
+        {"name": "kernel-resolved path", "sensor": "kernel", "records": [{"type": "process_exec", "payload": {"filename": "/tmp/xt", "path": "/tmp/xt", "path_how": "kernel", "process": "xt", "ppid": 4000}}], "expect": "temporary_executable_attempt"}
+      ]
+    },
+    {
+      "id": "BP-009",
+      "date": "2026-12-11",
+      "title": "openat2 (and open) instead of openat",
+      "reproduction": "python3 openat2(AT_FDCWD, '/etc/shadow', ...) via ctypes syscall 437 (refused by file permissions)",
+      "lab": "python3 -c \"import ctypes,struct;l=ctypes.CDLL(None,use_errno=True);h=struct.pack('QQQ',0,0,0);l.syscall(437,-100,b'/etc/shadow',h,24)\"",
+      "technique": "T1003.008",
+      "expected_incident": "sensitive_file_attempt",
+      "status": "fixed",
+      "found_in": "audit 2026-12-11 (CS-03)",
+      "history": ["2026-12-11 sys_enter_open and sys_enter_openat2 tracepoints (unverified on a kernel until the redeploy)"],
+      "variants": [
+        {"name": "sensor without those tracepoints: no record", "sensor": "installed", "records": [], "expect": null},
+        {"name": "openat2 tracepoint record", "sensor": "typed_fixed", "records": [{"type": "file_open", "payload": {"filename": "/etc/shadow", "flags": 0}}], "expect": "sensitive_file_attempt"},
+        {"name": "kernel inode record", "sensor": "kernel", "records": [{"type": "file_open", "payload": {"filename": "/etc/shadow", "path": "/etc/shadow", "path_how": "kernel", "flags": 0}}], "expect": "sensitive_file_attempt"}
+      ]
+    },
+    {
+      "id": "BP-010",
+      "date": "2026-12-12",
+      "title": "The root sensor's noise filter dropped the very opens the rules need (cat, sh, bash are 'noise processes')",
+      "reproduction": "(cd /etc && cat shadow) ; echo '# x' >> ~/.bashrc  (lab uses <tmpdir>/.bashrc)",
+      "lab": "(cd /etc && cat shadow); echo '# x' >> {tmp}/.bashrc",
+      "technique": "T1003.008",
+      "expected_incident": "sensitive_file_attempt",
+      "status": "fixed",
+      "found_in": "code reading 2026-12-12: ebpf/daemon.py handle_openat judged the TYPED name against SENSITIVE_PATHS, then dropped every open by a process on NOISE_PROCESSES",
+      "history": ["2026-12-12 daemon._keep_open asks the same question the monitor asks (events.admit), on the resolved path; kernel-resolved records never pass this filter"],
+      "variants": [
+        {"name": "cat opens a relative shadow", "sensor": "typed_fixed", "stage": "sensor_filter", "records": [{"type": "file_open", "payload": {"filename": "shadow", "path": "shadow", "path_how": "unresolved", "flags": 0, "process": "cat"}}], "expect": "sensitive_file_attempt"},
+        {"name": "bash appends to ~/.bashrc", "sensor": "typed_fixed", "stage": "sensor_filter", "records": [{"type": "file_open", "payload": {"filename": ".bashrc", "path": "/home/u/.bashrc", "path_how": "cwd", "flags": 1089, "process": "bash"}}], "expect": "persistence_write_attempt"},
+        {"name": "control: bash reads a library", "sensor": "typed_fixed", "stage": "sensor_filter", "records": [{"type": "file_open", "payload": {"filename": "/home/u/notes.conf", "path": "/home/u/notes.conf", "path_how": "cwd", "flags": 0, "process": "bash"}}], "expect": null}
+      ]
+    },
+    {
+      "id": "BP-011",
+      "date": "2026-12-12",
+      "title": "Fileless execution: memfd_create then execveat; there is no path to judge",
+      "reproduction": "python3 -c \"import ctypes,os;fd=os.memfd_create('x');os.write(fd,open('/usr/bin/true','rb').read());a=(ctypes.c_char_p*2)(b'x',None);e=(ctypes.c_char_p*1)(None);ctypes.CDLL(None,use_errno=True).syscall(322,fd,b'',a,e,0x1000)\"",
+      "lab": "python3 -c \"import ctypes,os;fd=os.memfd_create('x');os.write(fd,open('/usr/bin/true','rb').read());a=(ctypes.c_char_p*2)(b'x',None);e=(ctypes.c_char_p*1)(None);ctypes.CDLL(None,use_errno=True).syscall(322,fd,b'',a,e,0x1000)\"",
+      "technique": "T1620",
+      "expected_incident": "memfd_executable_attempt",
+      "status": "fixed",
+      "found_in": "design review 2026-12-12 of the new kernel path: bprm_check_security reports /memfd:x, which no rule treats as suspicious",
+      "history": ["2026-12-13 built-in rule memfd_executable_attempt (high): an exec whose kernel-resolved path starts with /memfd:. Container runtimes (runc re-executes itself from a memfd) also match; the burst limit bounds a flood. The older sensor reports no kernel path, so execveat with an empty name is still only the BP-008 case"],
+      "variants": [
+        {"name": "kernel-resolved path of a memory file", "sensor": "kernel", "records": [{"type": "process_exec", "payload": {"filename": "/memfd:x", "path": "/memfd:x", "path_how": "kernel", "process": "x", "ppid": 4000}}], "expect": "memfd_executable_attempt"},
+        {"name": "kernel path of a deleted memory file", "sensor": "kernel", "records": [{"type": "process_exec", "payload": {"filename": "/memfd:x (deleted)", "path": "/memfd:x (deleted)", "path_how": "kernel", "process": "x", "ppid": 4000}}], "expect": "memfd_executable_attempt"},
+        {"name": "control: an ordinary program whose name merely contains memfd", "sensor": "kernel", "records": [{"type": "process_exec", "payload": {"filename": "/usr/bin/memfd-tool", "path": "/usr/bin/memfd-tool", "path_how": "kernel", "process": "memfd-tool", "ppid": 4000}}], "expect": null}
+      ]
+    }
+  ]
+}

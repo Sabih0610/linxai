@@ -1,0 +1,15 @@
+linxai-agent-lab.service:7:WorkingDirectory=%h/linxai-lab/cf4f49d-user/src
+linxai-agent-lab.service:8:ExecStart=%h/linxai-lab/cf4f49d-user/src/.venv/bin/python -B -m operations.agent --workspace %h/linxai-ws
+linxai-monitor-lab.service:7:WorkingDirectory=%h/linxai-lab/cf4f49d-user/src
+linxai-monitor-lab.service:8:ExecStart=%h/linxai-lab/cf4f49d-user/src/.venv/bin/python -B -m security.monitor
+MainPID=7556
+NRestarts=0
+WorkingDirectory=/home/linxai/linxai-lab/cf4f49d-user/src
+ActiveState=active
+SubState=running
+
+MainPID=7553
+NRestarts=0
+WorkingDirectory=/home/linxai/linxai-lab/cf4f49d-user/src
+ActiveState=active
+SubState=running

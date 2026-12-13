@@ -1,0 +1,19 @@
+core     ready         agent answering for uid 1000; worker ok; queue 0
+broker   ready         root broker answering; administrative actions need OS authorization
+ebpf     degraded      sensor answering; monitor degraded, updated 0 s ago: 43026 events have been lost before being checked (all-time total; latest loss in the last 15 minutes); the kernel sensor restarted 7 times, and events from just before a restart may be missing; 43026 events lost in total (kernel 13360, queue 0, unread 29666; 7 sensor restarts), last event loss 3 min ago, last sensor restart 5 min ago
+policy   ready         kernel qualified; 0 active block(s); automatic mode off
+face     not running   face service absent; the OS password is used
+voice    not installed missing faster_whisper, sounddevice, webrtcvad (install the 'voice' extra)
+model    ready         local Ollama answering on 127.0.0.1:11434
+remote   ready         2 asset(s): linux_agentless 1, windows_agentless 1
+logging  ready         3558 KiB, last record 2026-12-12T16:14:43, 3 rotated file(s)
+● linxai-monitor-lab.service - /home/linxai/linxai-lab/0f60f7f/src/.venv/bin/python -B -m security.monitor
+     Active: active (running) since Sat 2026-12-12 16:14:42 UTC; 47s ago
+   Main PID: 527937 (python)
+● linxai-agent-lab.service - /home/linxai/linxai-lab/0f60f7f/src/.venv/bin/python -B -m operations.agent --workspace /home/linxai/linxai-ws
+     Active: active (running) since Sat 2026-12-12 16:14:42 UTC; 49s ago
+   Main PID: 527939 (python)
+now 16:15:32 updated 0 s ago epoch 56ae9da7-4709-4300-8a08-c501367dde7b state degraded
+health {'state': 'ready', 'kernel_lost': 13360, 'queue_dropped': 0, 'buffer_evicted': 276676}
+gaps 29666 carry {'kernel_lost': 9129, 'queue_dropped': 0, 'buffer_evicted': 276676}
+loss {'sensor_restarts': 7, 'last': '16:11:37', 'total': 43026, 'recent': True, 'last_events': '16:11:37', 'last_restart': '16:10:13', 'epoch_started': '16:10:13'}

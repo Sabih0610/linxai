@@ -1,0 +1,132 @@
+{
+ "meta": {
+  "atomics_commit": "a0e3f9bc69fed2fd711bd1f1aa87a40c33482fe6",
+  "started": 1797164288.1451986,
+  "started_iso": "2026-12-13 12:18:08",
+  "kernel": "6.8.0-155-generic",
+  "settle_s": 6.0,
+  "state_dir": "/home/linxai/.linxai",
+  "monitor_before": {
+   "state": "ready",
+   "age_s": 1.7,
+   "events": 2103370,
+   "incidents": 1118,
+   "invalid": 0,
+   "gaps": 32500,
+   "suppressed": null,
+   "loss": {
+    "total": 61721,
+    "kernel_lost": null,
+    "queue_dropped": null,
+    "buffer_evicted": null
+   },
+   "health": "ready"
+  },
+  "health_before": {
+   "sensor": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "policy": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:20 UTC"
+   },
+   "broker": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "monitor_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:09:20 UTC"
+   },
+   "agent_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:09:20 UTC"
+   }
+  },
+  "dropped": [],
+  "unreadable_atomics_files": [],
+  "monitor_after": {
+   "state": "ready",
+   "age_s": 0.3,
+   "events": 2103400,
+   "incidents": 1119,
+   "invalid": 0,
+   "gaps": 32500,
+   "suppressed": null,
+   "loss": {
+    "total": 61721,
+    "kernel_lost": null,
+    "queue_dropped": null,
+    "buffer_evicted": null
+   },
+   "health": "ready"
+  },
+  "health_after": {
+   "sensor": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "policy": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:20 UTC"
+   },
+   "broker": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "monitor_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:09:20 UTC"
+   },
+   "agent_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:09:20 UTC"
+   }
+  },
+  "finished": 1797164300.3870652
+ },
+ "results": [
+  {
+   "id": "T1059.004-9",
+   "technique": "T1059.004",
+   "name": "Obfuscated command line scripts",
+   "guid": "5bec4cc8-f41e-437b-b417-33ff60acf9af",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797164288.23,
+   "run_seconds": 0.08,
+   "detected": true,
+   "rules": [
+    "base64_pipe_to_shell"
+   ],
+   "incident_ids": [
+    "b0859c52-ea72-4dc0-b150-6d64261de222"
+   ],
+   "unattributed_in_window": []
+  }
+ ],
+ "summary": {
+  "allowlist": 1,
+  "planned": 1,
+  "executed": 1,
+  "not_executed": 0,
+  "detected": 1,
+  "not_detected": 0,
+  "unattributed_incidents": 0,
+  "unattributed_rules": []
+ }
+}

@@ -1,0 +1,12 @@
+Dec 13 03:17:13 linxai kernel: rcu:         0-...!: (1 ticks this GP) idle=d48c/1/0x4000000000000000 softirq=82797/82797 fqs=0
+Dec 13 03:17:13 linxai kernel: rcu:         (t=227602 jiffies g=111109 q=1095 ncpus=2)
+Dec 13 03:17:13 linxai kernel: rcu: rcu_preempt kthread timer wakeup didn't happen for 227599 jiffies! g111109 f0x0 RCU_GP_WAIT_FQS(5) ->state=0x402
+Dec 13 03:17:13 linxai kernel: rcu:         Possible timer handling issue on cpu=1 timer-softirq=27722
+Dec 13 03:17:13 linxai kernel: rcu: rcu_preempt kthread starved for 227602 jiffies! g111109 f0x0 RCU_GP_WAIT_FQS(5) ->state=0x402 ->cpu=1
+Dec 13 03:17:13 linxai kernel: rcu:         Unless rcu_preempt kthread gets sufficient CPU time, OOM is now expected behavior.
+Dec 13 03:17:13 linxai kernel: rcu: RCU grace-period kthread stack dump:
+Dec 13 03:17:13 linxai kernel: task:rcu_preempt     state:I stack:0     pid:17    tgid:17    ppid:2      flags:0x00004000
+Dec 13 03:17:13 linxai kernel:  ? __pfx_rcu_gp_kthread+0x10/0x10
+Dec 13 03:17:13 linxai kernel:  rcu_gp_fqs_loop+0x105/0x590
+Dec 13 03:17:13 linxai kernel:  rcu_gp_kthread+0xf2/0x1a0
+Dec 13 03:17:13 linxai kernel: rcu: Stack dump where RCU GP kthread last ran:

@@ -1,0 +1,57 @@
+{
+  "listener_port": 50369,
+  "fixtures": [
+    {
+      "fixture": "reverse_shell_bash_dev_tcp",
+      "expected": "shell_network_connection",
+      "detected": true,
+      "latency_s": 0.38,
+      "identity_quality": "kernel_start_identity",
+      "lineage": "verified",
+      "ancestry": [
+        "bash",
+        "python",
+        "timeout",
+        "bash",
+        "sshd",
+        "sshd",
+        "sshd",
+        "systemd"
+      ]
+    },
+    {
+      "fixture": "raw_network_tool_nc",
+      "expected": "shell_network_connection",
+      "detected": true,
+      "latency_s": 0.63,
+      "identity_quality": "kernel_start_identity",
+      "lineage": "exited",
+      "ancestry": []
+    },
+    {
+      "fixture": "backdoor_port_31337",
+      "expected": "unusual_connection_attempt",
+      "detected": true,
+      "latency_s": 0.2,
+      "identity_quality": "kernel_start_identity",
+      "lineage": "exited",
+      "ancestry": []
+    },
+    {
+      "fixture": "attack_tool_exec_nmap",
+      "expected": "attack_tool_execution",
+      "detected": true,
+      "latency_s": 0.2,
+      "identity_quality": "kernel_start_identity",
+      "lineage": "exited",
+      "ancestry": []
+    }
+  ],
+  "benign_controls": [
+    "/usr/bin/curl",
+    "/home/linxai/linxai-lab/edff5e1-dirty-20261207064637/src/.venv/bin/python",
+    "/bin/bash",
+    "/usr/bin/ls"
+  ],
+  "false_alarms": []
+}

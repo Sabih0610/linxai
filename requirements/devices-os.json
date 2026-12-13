@@ -1,0 +1,35 @@
+{
+  "profile": "device-workers",
+  "status": "declared interpreter prerequisites; the versions used in the November 2026 labs were not recorded, the install receipt records them from now on",
+  "candidate_os": "Ubuntu 24.04 LTS",
+  "interpreter": "/usr/bin/python3 -I (OS Python; the NETCONF and IoT workers never see the application venv or user site-packages)",
+  "features": [
+    {
+      "feature": "NETCONF devices",
+      "import": "ncclient",
+      "distribution": "ncclient",
+      "os_package": "python3-ncclient",
+      "used_by": "operations/_netconf_program.py",
+      "written_for": "ncclient.manager and ncclient.operations.rpc.RPCError; other versions not verified"
+    },
+    {
+      "feature": "Modbus/TCP devices",
+      "import": "pymodbus",
+      "distribution": "pymodbus",
+      "os_package": "python3-pymodbus",
+      "used_by": "operations/_iot_program.py",
+      "written_for": "pymodbus 3.x ModbusTcpClient called with a positional count and the slave= keyword (the lab simulator ran 3.6.9); other versions not verified"
+    },
+    {
+      "feature": "MQTT devices",
+      "import": "paho.mqtt.client",
+      "distribution": "paho-mqtt",
+      "os_package": "python3-paho-mqtt",
+      "used_by": "operations/_iot_program.py",
+      "written_for": "paho-mqtt 1.x constructor Client(client_id=..., clean_session=...); 2.x not verified"
+    }
+  ],
+  "application_venv_can_supply_them": false,
+  "version_recording": "sh install.sh prints which modules the OS interpreter can import and stores the versions found in the install receipt (os_python_modules); keep that receipt with the lab evidence",
+  "routine_setup_installs_os_packages": false
+}

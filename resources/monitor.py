@@ -1,7 +1,9 @@
 # resource/monitor.py
 # System resource monitor for LINxAI.
 # Polls CPU, RAM, and per-process metrics every few seconds.
-# Auto-renices background processes when CPU exceeds threshold.
+# Observes only by default (fix round 11 Dec 2026, CP-12): it used to lower the priority of
+# "background" processes by itself, with no preview and no way to restore them as an ordinary
+# user. Priority changes are the typed, confirmed action process.priority.lower (linxai --ask).
 #
 # Run standalone: python3 resource/monitor.py
 # Integrated: ResourceManager runs as background thread in main.py
@@ -80,7 +82,8 @@ def _classify_process(proc: psutil.Process) -> str:
 
 class ResourceManager:
     """
-    Monitors system resources and automatically optimises process priorities.
+    Monitors system resources. With auto_renice=True (never the default, and not used by
+    main.py) it also changes process priorities:
 
     When CPU usage exceeds CPU_THRESHOLD_PCT:
       - Background processes are reniced to BACKGROUND_NICE (lower priority)
@@ -100,8 +103,10 @@ class ResourceManager:
                  cpu_threshold: float = CPU_THRESHOLD_PCT,
                  poll_interval: float = POLL_INTERVAL_S,
                  log_callback: Optional[Callable] = None,
-                 pause_callback: Optional[Callable[[], bool]] = None):
+                 pause_callback: Optional[Callable[[], bool]] = None,
+                 auto_renice: bool = False):
         self.cpu_threshold  = cpu_threshold
+        self.auto_renice    = auto_renice is True   # off unless a caller asks; the legacy terminal does not
         try:
             self.poll_interval = max(float(poll_interval), POLL_INTERVAL_S)
         except (TypeError, ValueError):
@@ -253,6 +258,9 @@ class ResourceManager:
                 "memory_total_mb": mem["total_mb"],
                 "last_updated":    _now(),
             })
+
+        if not self.auto_renice:
+            return   # metrics only: nothing is reniced without the owner's confirmation
 
         # Act on CPU threshold
         if cpu_pct >= self.cpu_threshold:

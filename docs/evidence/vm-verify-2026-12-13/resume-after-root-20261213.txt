@@ -1,0 +1,5 @@
+monitor ready; starting runs (one at a time)
+bypass-run exit 0
+rules-run exit 0
+atomic-run exit 0
+results in /home/linxai/linxai-lab/b1a8a39-user/runs (*-20261212-232321.txt, atomic-run-*.json/.md, bypass-run-*.json)

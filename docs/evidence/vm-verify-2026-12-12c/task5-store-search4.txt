@@ -1,0 +1,3 @@
+now 1797088774.9180121 15:19:34
+1797088720.0507789 15:18:40 {"schema":1,"id":"0a96eefc-596a-4115-854c-e9220965a64d","host":"409e4b4dcabb0f29b3f68d973fb6e1cd5fdba5be79cf07c3859b48a886a8162f","boot":"6dd3c6e0-62f7-4a37-91ea-7d81c1bcb654","kind":"process_exec","protocol":"unknown","uid":1000,"pid":505403,"ppid":505401,"start_ns":51237873605537,"subject":"c20d5c8694bdf82d93b8567355f3e4c9988d480d1856fb58bf44bc42198a2bae","process":"bash","monotonic_ns":51237873778059,"received_ns":51237947487359,"received_boottime_ns":51237947488420,"target":{"path":"/usr/bin/true","resolution":"kernel"},"source":"kernel","identity_quality":"kernel_start_identity","result":"entry_observation; syscall outcome unknown","start_clock":"boottime","sequence":10105}
+clear count: 0

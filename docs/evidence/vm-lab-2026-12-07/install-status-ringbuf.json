@@ -1,0 +1,25 @@
+{
+  "installed": true,
+  "components": [
+    "broker",
+    "sensor",
+    "policy"
+  ],
+  "owner_uid": 1000,
+  "enabled_at_install": true,
+  "units": {
+    "linxai-broker.service": {
+      "active": "active",
+      "enabled": "enabled"
+    },
+    "linxai-sensor.service": {
+      "active": "active",
+      "enabled": "enabled"
+    },
+    "linxai-policy.service": {
+      "active": "active",
+      "enabled": "enabled"
+    }
+  },
+  "manifest_sha256": "ae2898eae9e53cfccb4597bb79f61953fed3ffe3213b4e81c88d1ced4b4f8b90"
+}

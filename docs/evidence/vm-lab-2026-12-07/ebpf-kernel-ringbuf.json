@@ -1,0 +1,153 @@
+{
+  "bpf_stats_enabled_restored_to": "0",
+  "cpus": 2,
+  "daemons": [
+    "linxai-policy.service",
+    "linxai-sensor.service"
+  ],
+  "idle": {
+    "cpus": 2,
+    "ns_per_run": 611.2,
+    "programs": [
+      {
+        "id": 147,
+        "name": "trace_execve",
+        "ns_per_run": 1453.0,
+        "run_time_ns": 736672,
+        "runs": 507,
+        "type": "kprobe",
+        "unit": "linxai-sensor.service"
+      },
+      {
+        "id": 148,
+        "name": "trace_connect",
+        "ns_per_run": 2217.3,
+        "run_time_ns": 804865,
+        "runs": 363,
+        "type": "kprobe",
+        "unit": "linxai-sensor.service"
+      },
+      {
+        "id": 149,
+        "name": "trace_tcp_connect",
+        "ns_per_run": 358.1,
+        "run_time_ns": 3581,
+        "runs": 10,
+        "type": "kprobe",
+        "unit": "linxai-sensor.service"
+      },
+      {
+        "id": 150,
+        "name": "trace_tcp_v6_connect",
+        "ns_per_run": null,
+        "run_time_ns": 0,
+        "runs": 0,
+        "type": "kprobe",
+        "unit": "linxai-sensor.service"
+      },
+      {
+        "id": 153,
+        "name": "socket_connect",
+        "ns_per_run": 147.5,
+        "run_time_ns": 53552,
+        "runs": 363,
+        "type": "lsm",
+        "unit": "linxai-policy.service"
+      },
+      {
+        "id": 154,
+        "name": "socket_sendmsg",
+        "ns_per_run": 242.5,
+        "run_time_ns": 552017,
+        "runs": 2276,
+        "type": "lsm",
+        "unit": "linxai-policy.service"
+      }
+    ],
+    "run_time_ns": 2150687,
+    "runs": 3519,
+    "share_of_cpu_capacity_pct": 0.0036,
+    "wall_s": 30.027
+  },
+  "kernel": "6.8.0-155-generic",
+  "target_pct": 2.0,
+  "within_target": true,
+  "workload": {
+    "cpus": 2,
+    "ns_per_run": 1605.3,
+    "programs": [
+      {
+        "id": 147,
+        "name": "trace_execve",
+        "ns_per_run": 2227.6,
+        "run_time_ns": 16722801,
+        "runs": 7507,
+        "type": "kprobe",
+        "unit": "linxai-sensor.service"
+      },
+      {
+        "id": 148,
+        "name": "trace_connect",
+        "ns_per_run": 1941.6,
+        "run_time_ns": 14864772,
+        "runs": 7656,
+        "type": "kprobe",
+        "unit": "linxai-sensor.service"
+      },
+      {
+        "id": 149,
+        "name": "trace_tcp_connect",
+        "ns_per_run": 317.0,
+        "run_time_ns": 2377151,
+        "runs": 7499,
+        "type": "kprobe",
+        "unit": "linxai-sensor.service"
+      },
+      {
+        "id": 150,
+        "name": "trace_tcp_v6_connect",
+        "ns_per_run": null,
+        "run_time_ns": 0,
+        "runs": 0,
+        "type": "kprobe",
+        "unit": "linxai-sensor.service"
+      },
+      {
+        "id": 153,
+        "name": "socket_connect",
+        "ns_per_run": 561.5,
+        "run_time_ns": 4298613,
+        "runs": 7656,
+        "type": "lsm",
+        "unit": "linxai-policy.service"
+      },
+      {
+        "id": 154,
+        "name": "socket_sendmsg",
+        "ns_per_run": 123.9,
+        "run_time_ns": 42987,
+        "runs": 347,
+        "type": "lsm",
+        "unit": "linxai-policy.service"
+      },
+      {
+        "id": 155,
+        "name": "tracepoint__syscalls__sys_enter_openat",
+        "ns_per_run": 1976.2,
+        "run_time_ns": 58195317,
+        "runs": 29448,
+        "type": "tracepoint",
+        "unit": "linxai-sensor.service"
+      }
+    ],
+    "run_time_ns": 96501641,
+    "runs": 60113,
+    "share_of_cpu_capacity_pct": 0.1607,
+    "wall_s": 30.032
+  },
+  "workload_events": {
+    "connect": 7493,
+    "exec": 7493,
+    "open": 7493
+  }
+}

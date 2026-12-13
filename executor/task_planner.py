@@ -97,13 +97,13 @@ def _q(value: str) -> str:
 
 
 def _apt_install(packages: list[str]) -> str:
+    # Fix round 11 Dec 2026 (CP-1): this retired recipe text (never run: the command builder
+    # refuses the env_setup intent) no longer installs anything, as root or otherwise. Installing
+    # packages is the typed, previewed path (`linxai --ask`).
     pkgs = " ".join(_q(pkg) for pkg in packages)
     return (
-        "if [ \"$(id -u)\" -eq 0 ]; then "
-        f"apt-get update && apt-get install -y {pkgs}; "
-        "else "
-        f"sudo apt-get update && sudo apt-get install -y {pkgs}; "
-        "fi"
+        f"echo 'Missing packages: {pkgs}. Installing them needs administrator rights; "
+        "use linxai --ask.' >&2; false"
     )
 
 

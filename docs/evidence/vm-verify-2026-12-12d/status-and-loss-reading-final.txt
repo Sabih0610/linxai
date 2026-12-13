@@ -1,0 +1,6 @@
+Sat Dec 12 04:28:09 PM UTC 2026
+now 16:28:09 updated 0 s ago epoch 56ae9da7-4709-4300-8a08-c501367dde7b state ready
+loss {'sensor_restarts': 7, 'last': '16:11:37', 'total': 43026, 'recent': False, 'last_events': '16:11:37', 'last_restart': '16:10:13', 'epoch_started': '16:10:13'}
+ebpf     ready         sensor answering; monitor ready, updated 0 s ago; 43026 events lost in total (kernel 13360, queue 0, unread 29666; 7 sensor restarts), last event loss 16 min ago, last sensor restart 17 min ago
+active
+active

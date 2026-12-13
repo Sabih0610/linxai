@@ -1,11 +1,4 @@
-servers:
-  local-vm:
-    host: "127.0.0.1"
-    port: 22
-    username: "ubuntu"
-    key_path: "/home/ubuntu/.ssh/linxai_test_key"
-    description: "Local Multipass VM used as VPS test target"
-    tags:
-      - local
-      - test
-      - ubuntu
+# Legacy VPS manager example (vps/manager.py). RETIRED on 11 December 2026 (audit CP-12).
+# It used to name a fixed account and a private key path on one lab machine. It is empty on
+# purpose: remote machines are typed assets with pinned host keys (linxai --ask).
+servers: {}

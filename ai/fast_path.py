@@ -1,7 +1,7 @@
 import re
 import shlex
 
-from executor.command_builder import build as build_command
+from executor.command_builder import SERVICE_ALIASES, build as build_command
 
 STOPWORDS = {
     "please", "can", "you", "could", "would", "kindly", "for", "me",
@@ -12,6 +12,15 @@ STOPWORDS = {
 def classify_fast(user_input: str, context: dict | None = None) -> dict | None:
     text = _normalize(user_input)
     if not text:
+        return None
+
+    conditional = _conditional_service(text)
+    if conditional:
+        conditional["source"] = "fast_path"
+        conditional["command"] = build_command(conditional["intent"], conditional).strip()
+        return conditional
+    # Partial matches must not discard conditions or additional operations.
+    if re.search(r"\b(if|unless|when|provided|and|then|or)\b", text):
         return None
 
     file_plan = _file_create(_normalize_file_create(user_input))
@@ -34,6 +43,7 @@ def classify_fast(user_input: str, context: dict | None = None) -> dict | None:
             or _listener_without_service(candidate)
             or _service_count(candidate)
             or _service(candidate)
+            or _firewall_check(candidate)
             or _port_check(candidate, context)
             or _package_install(candidate)
             or _system_query(candidate)
@@ -54,21 +64,34 @@ def _normalize(user_input: str) -> str:
     text = text.replace("'", "")
     text = re.sub(r"[?!;,]+", " ", text)
     text = re.sub(r"\s+", " ", text)
-    return text.strip()
+    return _end_of_sentence(text)
+
+
+def _end_of_sentence(text: str) -> str:
+    """Drop sentence-final full stops (audit RA-2, 11 Dec 2026): "Show memory usage." missed every
+    rule and "restart nginx." named the unit "nginx..service". Dots inside a word stay:
+    nginx.service, notes.txt, 10.0.0.1."""
+    return re.sub(r"[\s.]+$", "", text)
 
 
 def _normalize_file_create(user_input: str) -> str:
     text = (user_input or "").strip()
     text = re.sub(r"[?!;,]+", " ", text)
     text = re.sub(r"\s+", " ", text)
-    return text.strip()
+    return _end_of_sentence(text)
 
 
 def _strip_stopwords(text: str) -> str:
-    return " ".join(
+    return _end_of_sentence(" ".join(
         token for token in text.split()
         if token and token not in STOPWORDS
-    )
+    ))
+
+
+def _service_name(raw: str) -> str:
+    """A service name as typed, without trailing punctuation; "" when nothing usable is left."""
+    name = raw.rstrip(".")
+    return "" if not name or ".." in name else name
 
 
 def _base(intent: str, target: str = "", **slots) -> dict:
@@ -160,11 +183,58 @@ def _context_expects_port(context: dict | None) -> bool:
     return False
 
 
+def _conditional_service(text: str) -> dict | None:
+    match = re.fullmatch(
+        r"(?P<action>start|stop|restart)\s+(?:the\s+)?"
+        r"(?P<service>[a-z0-9@_.-]+)(?:\s+service)?\s+"
+        r"(?:only\s+)?if\s+port\s+(?P<port>\d{1,5})\s+"
+        r"(?:is\s+)?(?:currently\s+)?(?P<state>free|unused|available|not (?:currently )?in use|occupied|in use)$",
+        text,
+    )
+    if not match or not 1 <= int(match.group("port")) <= 65535:
+        return None
+    action, service = match.group("action"), _service_name(match.group("service"))
+    if not service:
+        return None
+    service = service.removesuffix(".service")
+    service = SERVICE_ALIASES.get(service, service)
+    state = match.group("state")
+    check = "port_occupied" if state in {"occupied", "in use"} else "port_free"
+    return _base(
+        "service_" + action, service,
+        # This port is a precondition, not a listener configuration request.
+        port="",
+        pre_conditions=[{"check": "service_exists", "service": service},
+                        {"check": check, "port": int(match.group("port"))}],
+        requires_sudo=True, risk_level="medium", rollback="",
+        explanation=f"{action.capitalize()}s {service} only if port {match.group('port')} is {state}.",
+    )
+
+
+def _firewall_check(text: str) -> dict | None:
+    """'is port 443 blocked', 'firewall rules for port 8080', 'does ufw allow udp port 53' (requirement 19)."""
+    if not re.search(r"\b(firewall|ufw|nftables|iptables|blocked|blocking)\b", text):
+        return None
+    # Only questions and explicit reads. "allow/open/block/deny/remove port N" asks for a
+    # change; answering it with a read would misstate what was asked (label eval, 7 Dec 2026),
+    # so those go to the model, which has no executable firewall-change action.
+    if not re.match(r"(?:please\s+)?(?:is|are|does|do|show|list|check|display|inspect|view|what|which|why)\b", text):
+        return None
+    match = re.search(r"\b(?:(?P<before>tcp|udp)\s+)?port\s+(?P<port>\d{1,5})(?:/(?P<after>tcp|udp))?\b", text)
+    if not match or not 1 <= int(match.group("port")) <= 65535:
+        return None
+    port, protocol = match.group("port"), match.group("before") or match.group("after") or "tcp"
+    slots = {"protocol": protocol} if protocol != "tcp" else {}
+    return _base("firewall_list", port, port=port,
+                 explanation=f"Reads the firewall rules that apply to {protocol} port {port}; needs administrator authorization and changes nothing.",
+                 **slots)
+
+
 def _port_check(text: str, context: dict | None) -> dict | None:
     port = None
-    match = re.search(
-        r"\b(?:whats|what is|who is using|what is running on|show|check)?\s*"
-        r"port\s+(?P<port>\d{1,5})\b",
+    match = re.fullmatch(
+        r"(?:whats(?: running on)?|what is(?: running on)?|who is using|what is running on|show|check)?\s*"
+        r"port\s+(?P<port>\d{1,5})",
         text,
     )
     if match:
@@ -224,8 +294,8 @@ def _service_count(text: str) -> dict | None:
         match = re.match(pattern, text)
         if not match:
             continue
-        service = match.group("service")
-        if service in {"many", "service", "services", "process", "processes"}:
+        service = _service_name(match.group("service"))
+        if not service or service in {"many", "service", "services", "process", "processes"}:
             return None
         return _base(
             "process_list",
@@ -279,7 +349,8 @@ def _service(text: str) -> dict | None:
         service = match.group("service")
         port = match.group("port") or ""
 
-    if service in {"any", "port", "ports", "package", "file", "folder"}:
+    service = _service_name(service)
+    if not service or service in {"any", "port", "ports", "package", "file", "folder", "memory", "ram", "disk", "cpu", "swap", "network", "system", "load", "uptime"}:
         return None
 
     intent = {
@@ -391,10 +462,10 @@ def _system_query(text: str) -> dict | None:
             explanation="Shows how long the machine has been running.",
         )
 
-    if text in {"disk", "disk space", "check disk", "check disk space", "show disk space"}:
+    if text in {"disk", "disk space", "check disk", "check disk space", "show disk space", "disk usage", "show disk usage"}:
         return _base("disk_usage", "", explanation="Shows disk usage.")
 
-    if text in {"memory", "free", "check memory", "memory usage", "show memory"}:
+    if text in {"memory", "free", "check memory", "memory usage", "show memory", "show memory usage", "check memory usage"}:
         return _base("memory_usage", "", explanation="Shows memory usage.")
 
     if text in {"cpu", "cpu usage", "check cpu", "show cpu"}:

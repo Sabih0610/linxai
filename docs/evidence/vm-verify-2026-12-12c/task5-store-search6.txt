@@ -1,0 +1,5 @@
+event None bash {'path': '/run/user/1000/t5.TiC4/gobuster', 'resolution': 'kernel'} null ['schema', 'id', 'kind', 'protocol', 'uid', 'pid', 'ppid', 'start_ns', 'process', 'monotonic_ns', 'received_ns', 'received_boottime_ns', 'target', 'source', 'identity_quality', 'result', 'start_clock', 'sequence']
+incident attack_tool_execution bash {'path': '/run/user/1000/t5.TiC4/gobuster', 'resolution': 'kernel'} null ['schema', 'id', 'kind', 'protocol', 'uid', 'pid', 'ppid', 'start_ns', 'process', 'monotonic_ns', 'received_ns', 'received_boottime_ns', 'target', 'source', 'identity_quality', 'result', 'start_clock', 'sequence']
+event bash {'path': '/run/user/1000/t5.TiC4/gobuster', 'resolution': 'kernel'} null
+events with cmdline in newest 400 cmdline-bearing: 167
+events total 2000 with cmdline 167

@@ -1,0 +1,37 @@
+[
+  {
+    "case": "W01",
+    "title": "First connection: unknown host key is offered with its fingerprint, then trusted; window connects",
+    "result": "PASS",
+    "observed": "fingerprints=['ssh-ed25519 SHA256:26wjxIc7WpTaUqFTa4TG/Trn0tCCO5lrjvK5DQwb9Eg', 'ecdsa-sha2-nistp256 SHA256:PzfeQK65Vflmiq54z7ls/dhRNPqQPXl0jwYZdtOd/6g', 'ssh-rsa SHA256:sNBQhMccSiL+iHhv1ApgyE1J4S7neFVAHHFJHqZhJFc'] state=['connected'] label=Server: lab-vm (linxai@127.0.0.1) \u2014 connected strip={'core': 'ready', 'broker': 'checking\u2026', 'ebpf': 'checking\u2026', 'policy': 'checking\u2026', 'model': 'checking\u2026'}",
+    "screenshot": "01-connected.png"
+  },
+  {
+    "case": "W04",
+    "title": "Protection tab shows a banner from the agent",
+    "result": "PASS",
+    "observed": "banner=Attention needed: 4 incidents in the last hour; 29666 events have been lost before being checked (all-time total; latest loss in the last 15 minutes); the kernel sensor restarted 2 times, and events from just before a restart may be missing. Look at the list below; \u201cExplain\u201d says what each one means. rows=20",
+    "screenshot": "02-protection.png"
+  },
+  {
+    "case": "W05",
+    "title": "Killing ssh shows disconnected and a Reconnect button",
+    "result": "PASS",
+    "observed": "label=Server: lab-vm (linxai@127.0.0.1) \u2014 disconnected banner=Cannot check: The connection to the server was lost.",
+    "screenshot": "03-disconnected.png"
+  },
+  {
+    "case": "W06",
+    "title": "Reconnect restores the session",
+    "result": "PASS",
+    "observed": "label=Server: lab-vm (linxai@127.0.0.1) \u2014 connected status=Connecting to the server\u2026",
+    "screenshot": "04-reconnected.png"
+  },
+  {
+    "case": "W07",
+    "title": "Administrator request says approval is needed on the server (previewed, NOT confirmed, nothing runs)",
+    "result": "PASS",
+    "observed": "You\nrestart linxai-lab-acceptance\nLINxAI \u2014 please check, then confirm\nRestart the linxai-lab-acceptance service.\nWhere: This computer\nRisk: High. It changes a system service on this computer. Other programs that depend on it may be interrupted.\nPassword needed: This needs administrator approval on the server. LINxAI on this PC never asks for or sees a server password. The server's own authentication has to approve it, and it only does so for someone signed in at the server itself, not through th",
+    "screenshot": "05-admin-preview.png"
+  }
+]

@@ -1,0 +1,60 @@
+{
+  "project.mern: generated, verified and idempotent": {
+    "ok": true,
+    "files": [
+      ".gitignore",
+      ".linxai-mern.json",
+      "README.md",
+      "client",
+      "compose.yaml",
+      "server"
+    ]
+  },
+  "MongoDB from the project's compose.yaml answers, published on loopback only": {
+    "ok": true,
+    "port": "127.0.0.1:27017",
+    "ping": "{\"ok\":1}",
+    "started_with": "docker run of the compose service (compose plugin absent)"
+  },
+  "server: npm install and npm test (node --test) pass": {
+    "ok": true,
+    "tail": "id items are rejected before the database\n  ---\n  duration_ms: 1092.233881\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 2313.379702"
+  },
+  "API: health reports the database connected": {
+    "ok": true,
+    "health": {
+      "status": "ok",
+      "database": "connected"
+    }
+  },
+  "API: POST /api/items stores an item in MongoDB": {
+    "ok": true,
+    "status": 201,
+    "id": "6b16e40fd3b11c8ee9beaf7a"
+  },
+  "API: GET /api/items returns it from MongoDB": {
+    "ok": true,
+    "count": 1
+  },
+  "MongoDB holds exactly that document (independent read)": {
+    "ok": true,
+    "count": "1"
+  },
+  "API: invalid items are rejected with 400": {
+    "ok": true,
+    "statuses": [
+      400,
+      400,
+      400,
+      400
+    ]
+  },
+  "API process runs as the owner, not root": {
+    "ok": true,
+    "uid": "1000"
+  },
+  "client: npm install and vite build produce dist/index.html": {
+    "ok": true,
+    "tail": "s...\ncomputing gzip size...\ndist/index.html                  0.33 kB \u2502 gzip:  0.24 kB\ndist/assets/index-CW-nNrlE.js  144.59 kB \u2502 gzip: 46.59 kB\n\u2713 built in 2.06s"
+  }
+}

@@ -1,0 +1,12 @@
+ 00:21:40 up 15 min,  1 user,  load average: 2.42, 1.45, 0.76
+rc=0
+2026-12-12 00:21:41  learning   anomaly    new behaviour /home/linxai/linxai-lab/30baa5f/src/rt-x (9.82 bits)  [077fa940-a07]
+2026-12-12 00:21:40  learning   anomaly    new behaviour udp/private/22 (11.39 bits)  (x2)  [83b1413a-29b]
+2026-12-12 00:21:36  learning   anomaly    new behaviour /home/linxai/linxai-lab/30baa5f/src/.venv/bin/python (9.82 bits)  [93f9cca6-e00]
+2026-12-12 00:21:30  security   incident   sensitive_file_attempt on /home/linxai/linxai-lab/30baa5f/src/shadow  [b9d5abe6-4b2]
+2026-12-12 00:21:30  learning   anomaly    new behaviour tcp/loopback/45499 (10.33 bits)  (x6)  [a33c715c-aac]
+2026-12-12 00:20:53  health     health.config health.config: enabled  []
+2026-12-12 00:20:53  priority   priority.config priority.config: disabled_no_config  []
+2026-12-12 00:20:51  operations agent      agent: started (2432)  []
+2026-12-11 15:13:38  health     health.config health.config: enabled  []
+2026-12-11 15:13:38  priority   priority.config priority.config: enabled  []

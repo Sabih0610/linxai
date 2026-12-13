@@ -1,0 +1,15 @@
+16:17:14 attack_tool_execution warning  | keys: 
+16:17:15 attack_tool_execution warning  | keys: 
+16:17:17 bulk_data_removal_tool warning  | keys: 
+16:17:19 service_directory_execution warning  | keys: 
+16:17:21 doas_execution warning  | keys: 
+16:17:22 scheduled_job_at warning  | keys: 
+16:17:23 download_exec_from_temp high  | keys: 
+16:17:25 miner_command_line warning  | keys: 
+16:17:26 history_file_deletion warning  | keys: 
+16:17:27 log_clearing_command warning  | keys: 
+16:17:28 ufw_disable warning  | keys: 
+16:17:29 private_key_or_password_search warning  | keys: 
+16:17:30 base64_pipe_to_shell warning  | keys: 
+16:17:31 immutable_attribute_removed warning  | keys: 
+16:17:32 setuid_capability_set warning  | keys: 

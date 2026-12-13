@@ -1,0 +1,9 @@
+ 00:24:24 up 18 min,  1 user,  load average: 0.84, 1.29, 0.82
+-rw------- 1 linxai linxai 125 Dec 12 00:24 /home/linxai/.linxai/priority_policy.json
+7306 /home/linxai/.linxai/operations.jsonl
+active
+2026-12-11 14:55:21  info    priority   priority.config disabled_no_config                detail=no owner config; the policy is off by de
+2026-12-11 15:04:32  info    priority   priority.config disabled_no_config                detail=no owner config; the policy is off by de
+2026-12-11 15:13:38  info    priority   priority.config enabled                           detail=
+2026-12-12 00:20:53  info    priority   priority.config disabled_no_config                detail=no owner config; the policy is off by de
+2026-12-12 00:24:25  info    priority   priority.config enabled                           detail=

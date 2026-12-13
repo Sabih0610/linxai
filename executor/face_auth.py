@@ -1,10 +1,9 @@
 # executor/face_auth.py
-# OpenCV-based face authentication server for LINxAI sudo operations.
+# OpenCV face recognition engine (FaceAuthEngine), reused by security/face_capture.py.
+# The June PAM module and its /tmp socket server were retired on 6 Dec 2026 (see the end of
+# this file); face authorization is now the root daemon in security/face.py.
 #
-# Architecture:
-#   pam_linxai_face.so (C PAM module)
-#       ↕ Unix domain socket (/tmp/linxai_pam.sock)
-#   FaceAuthServer (this file, Python)
+# Engine pipeline:
 #       → OpenCV camera capture
 #       → Haar cascade face detection
 #       → Lucas-Kanade optical flow liveness detection
@@ -15,25 +14,13 @@
 #   A real face has micro-movements: blinking, breathing, slight head drift.
 #   Lucas-Kanade tracks feature points across 5 frames.
 #   If mean optical flow magnitude < LIVENESS_THRESHOLD → photo spoof → reject.
-#
-# Two modes:
-#   server mode: runs as a daemon, handles PAM socket requests
-#   enroll mode: captures and stores the authorised face template
-#
-# Run server: python3 executor/face_auth.py --server
-# Enroll:     python3 executor/face_auth.py --enroll
-# Test:       python3 executor/face_auth.py --test
+#   (Moving a photo also produces flow; this is a heuristic, not spoof resistance.)
 
 import os
 import sys
 import cv2
-import json
 import time
-import socket
-import struct
 import logging
-import argparse
-import threading
 import numpy as np
 from pathlib import Path
 from typing import Optional, Tuple
@@ -42,7 +29,6 @@ logger = logging.getLogger(__name__)
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
-SOCKET_PATH      = "/tmp/linxai_pam.sock"
 FACE_DATA_DIR    = os.path.expanduser("~/.linxai/face")
 TEMPLATE_PATH    = os.path.join(FACE_DATA_DIR, "face_template.yml")
 # executor/face_auth.py (Line ~33)
@@ -256,7 +242,7 @@ class FaceAuthEngine:
             (success: bool, reason: str)
         """
         if not self._template_loaded:
-            return False, "No face template enrolled. Run: python3 executor/face_auth.py --enroll"
+            return False, "No face template enrolled. Enroll through the desktop (auth.face.enroll)."
 
         cap = cv2.VideoCapture(camera_index)
         if not cap.isOpened():
@@ -332,137 +318,16 @@ class FaceAuthEngine:
         )
 
 
-# ── Unix socket server ────────────────────────────────────────────────────────
-
-class FaceAuthServer:
-    """
-    Unix domain socket server that handles PAM authentication requests.
-
-    The C PAM module connects to SOCKET_PATH, sends a JSON request,
-    and waits for a JSON response. This server handles the request,
-    runs face authentication, and sends the result back.
-
-    Protocol:
-        Request:  {"action": "authenticate", "user": "ubuntu"}
-        Response: {"success": true, "reason": "Authentication successful ..."}
-                  {"success": false, "reason": "Face not recognised ..."}
-    """
-
-    def __init__(self):
-        self.engine = FaceAuthEngine()
-        self.running = False
-
-    def _handle_client(self, conn: socket.socket):
-        """Handle one PAM authentication request."""
-        try:
-            # Read length-prefixed message
-            raw_len = conn.recv(4)
-            if not raw_len:
-                return
-            msg_len = struct.unpack(">I", raw_len)[0]
-            data = conn.recv(msg_len).decode("utf-8")
-            request = json.loads(data)
-
-            action = request.get("action", "")
-            logger.info(f"PAM request: action={action}, user={request.get('user', '?')}")
-
-            if action == "authenticate":
-                success, reason = self.engine.authenticate()
-                response = {"success": success, "reason": reason}
-                logger.info(f"Auth result: {'GRANTED' if success else 'DENIED'} — {reason}")
-            else:
-                response = {"success": False, "reason": f"Unknown action: {action}"}
-
-            # Send length-prefixed response
-            response_bytes = json.dumps(response).encode("utf-8")
-            conn.sendall(struct.pack(">I", len(response_bytes)) + response_bytes)
-
-        except Exception as e:
-            logger.error(f"Error handling PAM request: {e}")
-            try:
-                response = {"success": False, "reason": str(e)}
-                response_bytes = json.dumps(response).encode("utf-8")
-                conn.sendall(struct.pack(">I", len(response_bytes)) + response_bytes)
-            except Exception:
-                pass
-        finally:
-            conn.close()
-
-    def start(self):
-        """Start the Unix socket server."""
-        # Remove stale socket
-        if os.path.exists(SOCKET_PATH):
-            os.unlink(SOCKET_PATH)
-
-        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        server.bind(SOCKET_PATH)
-        os.chmod(SOCKET_PATH, 0o666)  # allow PAM module (root) to connect
-        server.listen(5)
-        server.settimeout(1.0)
-
-        self.running = True
-        logger.info(f"FaceAuthServer listening on {SOCKET_PATH}")
-        print(f"[FaceAuth] Server running on {SOCKET_PATH}")
-        print(f"[FaceAuth] Waiting for PAM authentication requests...")
-
-        try:
-            while self.running:
-                try:
-                    conn, _ = server.accept()
-                    thread = threading.Thread(
-                        target=self._handle_client,
-                        args=(conn,),
-                        daemon=True
-                    )
-                    thread.start()
-                except socket.timeout:
-                    continue
-        except KeyboardInterrupt:
-            print("\n[FaceAuth] Server stopping...")
-        finally:
-            server.close()
-            if os.path.exists(SOCKET_PATH):
-                os.unlink(SOCKET_PATH)
-            logger.info("FaceAuthServer stopped.")
-
-    def stop(self):
-        self.running = False
-
-
-# ── Programmatic client (used by ExecutionController) ────────────────────────
+# Legacy PAM socket server and client: retired 6 Dec 2026.
+# The C PAM module trusted a world-writable socket in /tmp (mode 0666) and decided success by a
+# substring search, while install_pam.sh made it `auth sufficient` for sudo: any local user who
+# bound the socket first could approve sudo. Face authorization now lives in security/face.py
+# (root daemon, account-bound, broker-verified). The engine above is still used by
+# security/face_capture.py.
 
 def request_face_auth(timeout_s: float = 10.0) -> Tuple[bool, str]:
-    """
-    Client function — sends an auth request to the FaceAuthServer.
-    Called by ExecutionController when a command requires_sudo=True.
-
-    Returns (success, reason).
-    """
-    try:
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(timeout_s)
-        sock.connect(SOCKET_PATH)
-
-        request = json.dumps({
-            "action": "authenticate",
-            "user": os.environ.get("USER", "ubuntu")
-        }).encode("utf-8")
-
-        sock.sendall(struct.pack(">I", len(request)) + request)
-
-        raw_len = sock.recv(4)
-        msg_len = struct.unpack(">I", raw_len)[0]
-        response = json.loads(sock.recv(msg_len).decode("utf-8"))
-        sock.close()
-
-        return response.get("success", False), response.get("reason", "No reason")
-
-    except FileNotFoundError:
-        return False, (
-            "Face auth server not running. "
-            "Start with: python3 executor/face_auth.py --server"
-        )
-    except socket.timeout:
-        return False, "Face auth server did not respond within timeout."
-    except Exception as e:
-        return False, f"Face auth connection error: {e}"
+    """Legacy entry point kept so the June controller fails closed instead of crashing."""
+    return False, (
+        "Legacy face authentication server was retired; "
+        "use the broker's face authorization (security/face.py)."
+    )

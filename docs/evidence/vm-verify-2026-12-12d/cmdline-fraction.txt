@@ -1,0 +1,44 @@
+stored events 2000 oldest 16:14:47 unit start 16:14:42
+process_exec since restart: 1862 with cmdline: 1344 fraction 0.7218
+by source/resolution: Counter({('kernel', 'kernel', True): 1344, ('kernel', 'kernel', False): 338, ('kernel', None, False): 180})
+  none: /usr/local/sbin/grep egrep kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash 97-overlayroot kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/local/sbin/python3 timeout kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/local/bin/grep egrep kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash 97-overlayroot kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/local/sbin/who landscape-sysin kernel
+  none: /usr/local/bin/run-parts env kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/local/sbin/run-parts env kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/local/bin/grep timeout kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/local/bin/grep egrep kernel
+  none: /usr/bin/python3.12 50-landscape-sy kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/local/sbin/grep timeout kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/local/sbin/run-parts env kernel
+  none: /usr/bin/dash run-parts kernel
+  none: /usr/bin/dash run-parts kernel
+now 16:16:24 updated 0 s ago epoch 56ae9da7-4709-4300-8a08-c501367dde7b state degraded
+health {'state': 'ready', 'kernel_lost': 13360, 'queue_dropped': 0, 'buffer_evicted': 276676}
+gaps 29666 carry {'kernel_lost': 9129, 'queue_dropped': 0, 'buffer_evicted': 276676}
+loss {'sensor_restarts': 7, 'last': '16:11:37', 'total': 43026, 'recent': True, 'last_events': '16:11:37', 'last_restart': '16:10:13', 'epoch_started': '16:10:13'}
