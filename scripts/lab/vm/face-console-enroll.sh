@@ -35,6 +35,7 @@ prop() { printf '%s\n' "$PROPS" | sed -n "s/^$1=//p"; }
 
 H="$(cd "$(dirname "$0")" && pwd)"
 SRC="${LINXAI_SRC:-$HOME/linxai-lab/666e429-user/src}"
+export LINXAI_SRC="$SRC"   # the helper tool imports the application from here, whatever the current folder is
 PY="$SRC/.venv/bin/python"
 TOOL="$H/face-agent-tool.py"
 UNIT=linxai-agent-lab
