@@ -124,7 +124,7 @@ against a real server (or `--fake`) and saves screenshots (see section 7).
 * **Not covered:** a compromised Windows account can use the saved key like the user can; the key file's
   protection is the owner's. Host-key trust is only as good as the fingerprint comparison.
 
-Version two is section 9 (built 12 December 2026; first real trial 13 December 2026, five cases passed on the lab VM, read-only action only): approval through SSH's
+Version two is section 9 (built 12 December 2026; first real trial 13 December 2026, five cases passed on the lab VM, read-only action only; a second trial the same day covered state-changing actions without the window's own clicks, see below): approval through SSH's
 own login, a helper on the server and one optional polkit rule the owner installs on purpose. Without that
 rule everything in this section stays exactly as described.
 
@@ -243,8 +243,8 @@ The VM stall may be unrelated; it began about ten minutes after that agent and o
 window refused as designed, wrong password refused (twice), correct password approved and executed (twice), `no` cancelled, a
 finished job refused without a password prompt, and an expired preview refused without a password prompt; the rule was installed and
 removed cleanly (`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`, server records in `server-records-2026-12-13.txt`).
-**Not covered:** only the read-only firewall action (`firewall.inspect`) was approved, so no state-changing action (service stop or
-restart) has gone through this path; no graphical polkit prompt (the lab VM has no desktop session); the "button present before the rule,
+**Not covered by this first trial:** only the read-only firewall action (`firewall.inspect`) was approved (state-changing actions
+were approved in the second trial, below); no graphical polkit prompt (the lab VM has no desktop session); the "button present before the rule,
 absent after removal" check was made through `approval-check.sh`, not by looking at a card; and the trial was not repeated end to end after
 the last of its three console fixes (host-key read on stock Windows OpenSSH, the Servers dialog's Close button, the expiry wording).
 
@@ -252,7 +252,7 @@ the last of its three console fixes (host-key read on stock Windows OpenSSH, the
 operations ask polkit (service start/stop/restart, firewall read, network block and its removal, process-priority restore, face enroll/revoke). Every one has a polkit action
 in the shipped file (all `auth_admin`); the rule covers all but the two face actions, which need the server's own camera, so the console now shows a reason instead of an
 Approve button for them and the helper refuses them. The wrong card text for the priority restore and the block removal was corrected, the helper shows the card's notes and no
-longer prints raw exception names. Only the firewall read has been approved end to end; the rest is unit-tested (`test_approval_coverage.py`) and awaits `OWNER_TRIAL.md`.
+longer prints raw exception names. A second trial on 13 December, the owner typing every password, approved `service.restart` and `service.stop` on the test unit linxai-lab-acceptance, `firewall.inspect`, and `process.priority.lower` then `process.priority.restore` through the helper and polkit, refused a face request without a password prompt, and refused an expired preview with the plain sentence; the rule was installed before and removed after (`TRIAL_RESULTS.md`). **Limit:** in that trial the requests were created on the server through the agent and the approval window was opened with the exact command the console issues, so the Windows window's own clicks were not used. `response.network.block` and `response.policy.revoke` have not been approved end to end; they are unit-tested (`test_approval_coverage.py`).
 
 ### 9.1 What the person sees
 

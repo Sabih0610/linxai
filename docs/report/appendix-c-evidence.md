@@ -10,6 +10,11 @@ Counts: 23 README files, 120 JSON files (38 described by a README,
 82 summarized from their fields), 335 other files (logs, scripts,
 patches, environment records, compressed soak samples).
 
+Added after these counts were taken (13 December 2026): `atomic-red-team-2026-12-13/run-d-cf4f49d/` and
+`atomic-red-team-2026-12-13/rerun-after-cf4f49d/` (full Atomic run d, 23 of 67, and the cf4f49d root deploy),
+`rules-owner-run-2026-12-13/` (the four owner-run rules) and `approval-coverage-2026-12-13/` (the audit of 43
+operations and the second approval trial). They are not in the tables below.
+
 ## C.1 README files
 
 | File | Heading |
@@ -35,7 +40,7 @@ patches, environment records, compressed soak samples).
 | `vm-verify-2026-12-12d/README.md` | VM verification 2026-12-12d (commit 0f60f7f, ordinary user, no sudo) |
 | `vm-verify-2026-12-13/README.md` | VM verification of b1a8a39 user code (13 December 2026) |
 | `vm-verify-2026-12-13b/README.md` | VM verification 13 Dec 2026 (second run): new user build 0a0b459, sensor ccf475a |
-| `vm-verify-2026-12-13c/README.md` | VM verification 13 Dec 2026 (third run): user build cf4f49d, root side still ccf475a |
+| `vm-verify-2026-12-13c/README.md` | VM verification 13 Dec 2026 (third run): user build cf4f49d, root side still ccf475a at that time (cf4f49d was deployed later the same day) |
 | `windows-console/README.md` | Windows console evidence (11 December 2026) |
 
 ## C.2 JSON result files

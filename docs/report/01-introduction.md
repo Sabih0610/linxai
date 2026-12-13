@@ -149,14 +149,17 @@ are stated here so that later chapters are read correctly.
   after the fix and a root redeploy on 12 December
   (`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`). The red-team block with the
   new modes and the restart and reboot checks have not been rerun. The sensor was redeployed
-  again as ccf475a on 13 December; its probe checks passed (section 6.3.9).
+  again as ccf475a and then cf4f49d (256-byte argument slots) on 13 December; its probe checks passed (section 6.3.9).
 - The 24-hour soak (requirement 72) has not been run. The longest integrated run was 13.05
   hours, accepted by the owner as a shortened run (`docs/evidence/soak-2026-12-12/README.md`).
 - Approving an administrator action from the Windows console ("Approve on the server…") had its
   first real trial on 13 December: five cases passed on the lab VM and three console defects
   were found and fixed (`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`). Only a
-  read-only firewall action was approved this way, no graphical polkit prompt was tried, and the
-  trial was not repeated end to end after the last fix.
+  read-only firewall action was approved in that trial and no graphical polkit prompt was tried. A
+  second trial approved service restart and stop, a firewall inspection and a priority lower and restore,
+  but the requests were created on the server and the Windows window's own clicks were not used
+  (`docs/evidence/approval-coverage-2026-12-13/TRIAL_RESULTS.md`); network block and policy revoke were
+  not trialled.
 - The priority policy has not been measured under load: two attempts on the 2-vCPU VM ended in a
   guest stall (`docs/evidence/priority-load-2026-12-13/README.md`).
 

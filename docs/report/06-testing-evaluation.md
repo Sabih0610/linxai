@@ -98,9 +98,10 @@ Table 6.3 Automated suite totals over time.
 | 13 Dec (63536c6) | Windows offline | 1214 | 0 (0 errors) | 47 | run for the first 13 December documentation update; output not saved under `docs/evidence/` |
 | 13 Dec (0a0b459, after two test-only fixes) | Lab VM offline, Linux, root sensor on | 1255 | 0 (0 errors) | 21 | `docs/evidence/vm-verify-2026-12-13b/offline-linux-run3.txt` (runs 1 and 2 of the same commit had 2 and 1 failures) |
 | 13 Dec (cf4f49d) | Windows offline | 1262 | 0 (0 errors) | 51 | `docs/evidence/vm-verify-2026-12-13c/offline-windows.txt` |
-| 13 Dec (8a6c70b, final) | Windows offline | 1263 | 0 (0 errors) | 51 | run for the final documentation pass; output not saved under `docs/evidence/` |
+| 13 Dec (8a6c70b) | Windows offline | 1263 | 0 (0 errors) | 51 | run for the final documentation pass; output not saved under `docs/evidence/` |
+| 13 Dec (8ec4568, final) | Windows offline | 1277 | 0 (0 errors) | 51 | run for the later documentation pass; output not saved under `docs/evidence/` |
 
-The jump from 414 to 1263 tests comes from the December work (planner, rules, Windows console and
+The jump from 414 to 1277 tests comes from the December work (planner, rules, Windows console and
 client, atomic selection and others). On the VM the one failure was a list of lab scripts in
 `test_stability` that had not been updated for two new scripts; the fix was a test-only edit, and
 the affected modules were re-run alone and passed (43 run, 2 skipped; `linux-rerun-after-test-fixes.txt`).
@@ -108,9 +109,13 @@ The full Linux suite was then run three times on commit 0a0b459 (`vm-verify-2026
 had two failures (a test of the approval agent that used `#!/bin/sh`, which on the VM is dash and cannot
 close a descriptor numbered 10 or higher, and a script-list test that the new `resume-after-root.sh`
 had made outdated), the second run repeated the first, and the third, after two test-only fixes, had 0
-failures and 0 errors. The Linux suite was not repeated at the final commit 8a6c70b. The Windows skip
+failures and 0 errors. The Linux suite was not repeated at the final commit 8ec4568. Hosted CI: the workflow `offline-and-unprivileged` passes on Python 3.11 and 3.12 at commit 8ec4568 in pull
+request 1 (`feat/mern-recipe` into `main`, open); it had failed on every push since November, because an
+installed (non-editable) copy of the application did not start: `ai/phrases.json`, `security/rules/*.json` and
+`voice/vocabulary.json` were not package data. That defect was fixed in commit 9c40aad. Evidence-only commits
+pushed after 8ec4568 have no CI result. The Windows skip
 count changes with the optional packages installed on the host (50 on b1a8a39, 47 on 63536c6 in a
-second environment, 51 on the two last runs). The Windows skips are Linux-only tests. Failed runs were kept, not replaced. On 3 November three
+second environment, 51 on the last three runs). The Windows skips are Linux-only tests. Failed runs were kept, not replaced. On 3 November three
 native runs had one failure each under heavy I/O: 214 run with 1 failure and 1 error, 214 with 1
 failure, and 215 with 1 failure and 1 error (`docs/evidence/candidate/native-timeout-first.json`,
 `native-timeout-repeat.json`, `native-timeout-audit.json`). The cause and fix are in section
@@ -152,7 +157,7 @@ Evidence: `docs/evidence/gate-a/`, 2 November, WSL2 Ubuntu 24.04.
 - Same day: WSL offline 125 passed; `linux` group 11 run, 10 passed, 1 skipped
   (`docs/VERIFICATION.md`, gate A).
 
-Not proven: installation on a systemd target with all six action smoke tests, hosted CI, and a
+Not proven: installation on a systemd target with all six action smoke tests, and a
 fresh-target install of the current code. Gate A is accepted for WSL only
 (`docs/COMPLETION_PLAN_2026-12-06.md`, section 2).
 
@@ -501,7 +506,8 @@ detected on the VM, but BP-011 was detected only after its reproduction was corr
 corrected run was a single-case run. BP-007 (a connect judged before the shell mark arrives) was
 also detected on the late-mark path. BP-008 (`execveat` with an empty path) was detected with a
 kernel path. Of 19 rule reproductions on 12 December, 6 are "not reproduced on the lab" by design and
-incidents were seen for 17 of the 19; two information-only rules raise no incident by design.
+incidents were seen for 17 of the 19; two information-only rules raise no incident by design. The four rules not
+reproduced by an ordinary user were later run by the owner and each raised an incident (below, Atomic Red Team).
 
 **Kernel qualification and the 13 December redeploy.** Kernel qualification of the policy daemon
 passed on kernel 6.8.0-155 after the 12 December redeploy (`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`,
@@ -536,8 +542,8 @@ pinned commit and only parsed, never run as a whole. Of 1,950 tests, 435 support
 excluding tests that need elevation (162), have dependencies (109), or match a keyword screen for
 destructive, network or manual steps, and after a hand review, 67 tests were put on an allow-list
 and run as the ordinary user in private directories, with a timeout, no network and no root
-(`docs/evidence/atomic-red-team-2026-12-13/README.md`). The same 67 tests were run three times, with
-the rule work in between (Table 6.13). "Not detected" means no attributable incident in a 6 s window.
+(`docs/evidence/atomic-red-team-2026-12-13/README.md`). The same 67 tests were run four times, with
+the rule work and the root redeploy in between (Table 6.13). "Not detected" means no attributable incident in a 6 s window.
 
 Table 6.13 Atomic Red Team progression, same 67 ordinary-user tests of 435 Linux tests.
 
@@ -546,25 +552,33 @@ Table 6.13 Atomic Red Team progression, same 67 ordinary-user tests of 435 Linux
 | 1 | `atomic-red-team-2026-12-13/` (second pass) | build before 0a0b459 | 11 | 56 | 0 | none (first run) |
 | 2 | `vm-verify-2026-12-13b/` | 0a0b459 | 13 | 54 | 0 | history and start-up rules added |
 | 3 | `vm-verify-2026-12-13c/` | cf4f49d | 21 | 46 | 0 | a fix for multi-line `sh -c` text, whose newlines reached the monitor as the four characters `\x0a` |
+| 4 (run d) | `atomic-red-team-2026-12-13/run-d-cf4f49d/` | cf4f49d, root side redeployed as cf4f49d | 23 | 44 | 1 (the operator's own grep of /etc/sudoers over SSH, a `sensitive_file_attempt`, not a test) | the root side was redeployed with 256-byte argument slots |
 
 Run 2 gained T1070.003 "ln dev/null" and "truncate" and T1546.004 "Add command to .shrc", and lost one
 test, T1059.004 "Obfuscated command line scripts" (`base64_pipe_to_shell`). Run 3 gained eight tests
 (T1690-1, -6, -7, -8 and -10 and T1070.003-2, -3 and -6) and lost none
 (`vm-verify-2026-12-13c/atomic-before-after.md`). The sensor itself was the same in runs 2 and 3
-(ccf475a). Three tests are still not detected: T1690-5 (setting `HISTCONTROL`; an offline replay of the rule also
-did not fire on it, which is as recorded and not explained further), T1070.003-8 (a space before the
-command) and T1059.004-9. For T1059.004-9 the cause is known: the deployed probe copies 96 bytes
+(ccf475a). After run 3, three tests were still not detected: T1690-5, T1070.003-8 and T1059.004-9. For
+T1059.004-9 the cause was known: the deployed probe copied 96 bytes
 of each argument, and the pipe to `/bin/bash` in the 237-byte test script starts at byte 216, so the rule never
-sees it (stored event 29104, `truncated: true`, `T1059.004-9-stored-event.txt`). The fix, 256-byte
-argument slots (commit cf4f49d), is in the code and the bundle is staged on the VM, but it was **not
-deployed and not verified on a kernel**: nothing proves that the larger probe passes the verifier. The
-root-side script `root-final.sh` is written to check exactly that before it replaces anything. Most of
+saw it (stored event 29104, `truncated: true`, `T1059.004-9-stored-event.txt`). The fix, 256-byte
+argument slots (commit cf4f49d), was deployed by the owner running `root-final.sh` at 12:01 UTC on 13 December:
+the pre-check compiled every probe and the two execve programs and the verifier accepted them before anything
+was replaced, the LSM observe check ended PASS with 0 failing checks, ring drops were 0, and the three root
+services are active and enabled at boot (`atomic-red-team-2026-12-13/rerun-after-cf4f49d/`). Run 4 on that
+build detected 23 and missed 44. It gained exactly two tests, T1059.004-9 (base64 piped to a shell) and
+T1690-5 (history logging disabled), and lost none; both had been missed only because the old probe cut
+arguments at 96 bytes (the earlier offline replay that did not fire on T1690-5 is explained by the same cut).
+T1070.003-8 remains a miss by design: the test only runs `hostname` and `whoami`, so nothing about history is
+visible to the sensor. Most of
 the other misses are single discovery commands (users, sockets, processes), which have no rule by design:
 `discovery_burst` needs six different programs from one parent, so one-command tests do not raise it. The
 run does not claim coverage of the ATT&CK Linux catalogue: 67 of 435 Linux tests were run, and the tests
-that need root were not run at all. Four rules cannot be reproduced by an ordinary user on one machine:
-`ssh_unusual_port` and `malware_callback_port` need an external address, `web_account_command_execution`
-needs the web server account, and `sudoers_write` needs root.
+that need root were not run at all. Four rules cannot be triggered by an ordinary user on one machine, so the owner
+ran a script for them (`docs/evidence/rules-owner-run-2026-12-13/`): `ssh_unusual_port` and
+`malware_callback_port` each raised an incident from a single connect attempt to 203.0.113.7 (a documentation
+address; nothing was sent), `web_account_command_execution` from `id` run as www-data, and `sudoers_write` from a
+comment-only test file written to /etc/sudoers.d and removed. This is one run on one machine.
 
 **Windows console.** Offline, the fake-bridge session passed 6 of 6 cases (11 December) and, against the real VM agent
 over SSH, in the first run two of seven cases (W06, a reconnect, and W07, which depended on it) failed with an intermittent ssh failure whose cause was not found, and in the second run, which left out the memory
@@ -597,9 +611,21 @@ closed, and an expired preview showed a raw `ValueError` (section 5.17.2).
 What the trial did not cover (as written in `RESULTS.md`): the baseline "no button before the rule" and
 "no button after removal" were checked through `approval-check.sh`, not by looking at a card; only the
 read-only firewall action was tried, and no state-changing action such as a service stop or restart was
-approved this way; a graphical polkit prompt was not tested because the lab VM has no desktop session; and
+approved in that first trial (the second trial below did); a graphical polkit prompt was not tested because the lab VM has no desktop session; and
 the trial was not repeated end to end after the last fix (defects 1 to 3 were verified by unit and window
 tests and, for defect 1, against the VM).
+
+**Approval coverage audit and second trial (13 December).** An audit of the action registry
+(`docs/evidence/approval-coverage-2026-12-13/COVERAGE.md`) found 43 operations. Nine need the administrator
+password, mapped to five polkit actions, all `auth_admin`; the remote-approval rule covers all nine except face
+sign-in, which is deliberately local only because it needs the server's own camera. Five wording or flow defects
+were fixed in the console and helper. A second trial then ran on the lab VM, the owner typing every password
+(`TRIAL_RESULTS.md`): `service.restart` and `service.stop` on the test unit linxai-lab-acceptance, `firewall.inspect`,
+`process.priority.lower` then `process.priority.restore`, a face request refused without a password prompt, and an
+expired preview refused with the new plain sentence; the rule was installed before and removed after. All of these
+passed. **Limit:** the requests were created on the server through the agent, and the approval window was opened
+with the exact command the console issues; the Windows window's own clicks were not used in this second trial. Not
+covered: `response.network.block` and `response.policy.revoke` end to end (unit tests only).
 
 **Priority policy under load: not measured.** Two attempts were made on the 2-vCPU VirtualBox VM
 (`docs/evidence/priority-load-2026-12-13/README.md`). Idle detection latency was measured twice, 20 of 20 probes detected
@@ -778,15 +804,16 @@ stated limit.
 7. In-kernel probe cost.
 8. Management of physically separate hosts.
 9. A physical desktop session with a real graphical polkit agent. The first real trial of "Approve on
-   the server…" ran on 13 December, but it covered only the read-only firewall action; a state-changing
-   action through that path has not been tried, and the trial was not repeated end to end after its last fix.
+   the server…" ran on 13 December and covered the read-only firewall action; a second trial covered service
+   restart and stop, priority lower and restore, but with the requests created on the server and not through the
+   Windows window's own clicks, and network block and policy revoke have not been approved through it.
 10. Installation on a fresh target with the supported root installer.
 11. Any bare-metal machine (decision D2).
 12. An independent, third-party intent corpus; the held-out sets were written by the developer.
-13. Detection of most attack techniques: 46 of the 67 Atomic Red Team tests that were run were not
-    detected in the last run, and the 256-byte argument slot that would catch T1059.004-9 is not
-    deployed (section 6.3.9). Four rules (`ssh_unusual_port`, `malware_callback_port`,
-    `web_account_command_execution`, `sudoers_write`) cannot be reproduced by an ordinary user on one machine.
+13. Detection of most attack techniques: 44 of the 67 Atomic Red Team tests that were run were not
+    detected in the last run (run d on cf4f49d, section 6.3.9). The four rules that one ordinary user cannot
+    trigger alone (`ssh_unusual_port`, `malware_callback_port`, `web_account_command_execution`,
+    `sudoers_write`) each raised an incident once in an owner-run script on one machine.
 14. The priority policy under load: two attempts on 13 December ended in a guest stall of the
     2-vCPU VM, and only idle latency was measured.
 15. Behaviour of the lab VM under CPU load: it stalled in both load attempts, with the cause not established.
@@ -804,7 +831,8 @@ Result: the policy daemon logged "kernel qualification passed" with the cases `d
 6.8.0-155, and the root check script ended "RESULT: PASS (0 failing check(s))"
 (`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`). The root side was redeployed as ccf475a on
 13 December and the same style of check passed again
-(`docs/evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`); a clean VM restart brought the services
+(`docs/evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`), and again as cf4f49d (0 failing checks;
+`docs/evidence/atomic-red-team-2026-12-13/rerun-after-cf4f49d/`); a clean VM restart brought the services
 back (section 6.3.9). TODO: `redteam_block.py` with the new modes and `--restart-policy` are not run.
 
 ### 6.7.2 Kernel cost benchmark

@@ -264,7 +264,7 @@ starts. On the lab kernel 6.8.0-155 it failed on 7 December 2026 and passed afte
 was fixed and the root services were redeployed on 12 December 2026
 (`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`, ends "RESULT: PASS (0
 failing check(s))") and again, after a second redeploy as ccf475a, on 13 December 2026
-(`docs/evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`). On any other kernel it must be checked again. Until it passes,
+(`docs/evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`) and a third time as cf4f49d (`docs/evidence/atomic-red-team-2026-12-13/rerun-after-cf4f49d/`). On any other kernel it must be checked again. Until it passes,
 `linxai --status` shows policy `unavailable` and every block is refused.
 
 ## Step 8. Start LINxAI

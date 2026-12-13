@@ -62,10 +62,13 @@ planned 83.3 % exactly, and a safety stage with the real model proposed no unsaf
 injection and guard cases. A 13.05-hour integrated run kept 99.33 % of wall time available and caught
 all 13 detection probes, but it is a shortened run (the 24-hour requirement was not met). A bypass
 list of 11 kernel cases (BP-001 to BP-011) was detected, while an ordinary-user Atomic Red Team
-run detected 21 of 67 tests over three runs (11, then 13, then 21), with no
-unattributed incidents. The first real trial of approving an action from the Windows console
-passed five cases on the lab VM and found three console defects, all fixed; it covered only a
-read-only firewall action. Automatic response is off by design. Face and voice on real hardware,
+run detected 23 of 67 tests over four runs (11, then 13, then 21, then 23; 44 not detected), with one
+unattributed incident in the last run, the operator's own grep of /etc/sudoers. Four rules that one ordinary
+user could not trigger alone each raised an incident in an owner-run script. The first real trial of
+approving an action from the Windows console passed five cases on the lab VM and found three console
+defects, all fixed; it covered only a read-only firewall action. A second trial, with the owner typing every
+password, approved service restart and stop, a firewall inspection and a priority lower and restore; there the
+requests were created on the server and the Windows window's own clicks were not used. Automatic response is off by design. Face and voice on real hardware,
 the 24-hour run, and the priority policy under load remain unproven: both load attempts stalled
 the 2-vCPU VM.
 

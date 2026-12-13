@@ -77,8 +77,11 @@ The ordinary-user run (`docs/evidence/atomic-red-team-2026-12-13/`) left these g
 only after the owner redeploys the monitor and sensor** (the monitor and `events.py` run as the ordinary user but are part of the
 deployed package; `admit()` also runs in the root sensor). Evidence added later on 13 Dec 2026: the rules were reproduced on the lab VM as
 the ordinary user and each fired as listed here (`docs/evidence/vm-verify-2026-12-13b/README.md`); BP-011 and BP-007's late mark were detected;
-the Atomic Red Team count went from 11 to 13 and then 21 of 67 tests (`docs/evidence/vm-verify-2026-12-13c/atomic-before-after.md`), with no
-unattributed incident and no false positive from these rules seen in those runs. The root side was redeployed as ccf475a on the same day.
+the Atomic Red Team count went from 11 to 13, then 21, then 23 of 67 tests (`docs/evidence/vm-verify-2026-12-13c/atomic-before-after.md`; run d in
+`docs/evidence/atomic-red-team-2026-12-13/run-d-cf4f49d/`), with no unattributed incident from these rules (run d had one, the operator's own grep of /etc/sudoers) and no false
+positive from them seen in those runs. The root side was redeployed as ccf475a and later the same day as cf4f49d. Four rules that one user could not trigger alone
+(`ssh_unusual_port`, `malware_callback_port`, `web_account_command_execution`, `sudoers_write`) each raised an incident in an owner-run script
+(`docs/evidence/rules-owner-run-2026-12-13/`).
 Auto-response stays off; all of these are detection only.
 
 | Rule | Severity | Fires when | Does NOT cover |
@@ -108,9 +111,9 @@ Twelve more adapted rules (`download_exec_from_temp`, `credential_file_copy_from
 are detection only: no response, no blocking. A rule that needs the command line does nothing for an
 event that has none, so with capture off or unavailable these twelve are silent and the other rules are unchanged.
 
-**How it is captured.** In the code (commit cf4f49d) the execve probe copies the first 6 arguments, 256 bytes each. **The probe deployed on the
-lab VM (ccf475a) still copies 96 bytes per argument;** the 256-byte probe is staged there but was not deployed or verified on a kernel, so a
-long `sh -c` line (Atomic T1059.004-9) is still cut before its pipe. The probe copies the first 6 arguments beside the
+**How it is captured.** The execve probe copies the first 6 arguments, 256 bytes each (commit cf4f49d, **deployed on the lab VM on 13 December**; the
+verifier accepted both execve programs, `docs/evidence/atomic-red-team-2026-12-13/rerun-after-cf4f49d/`). With the earlier 96-byte slots a
+long `sh -c` line was cut before its pipe; Atomic T1059.004-9 and T1690-5 were missed for that reason and are detected on cf4f49d (run d). The probe copies the first 6 arguments beside the
 file name (unrolled, constant sizes, no loop; an argument that filled its slot, or an argument past the
 sixth, is marked truncated). The copy is off in the kernel until the loader sets `execve_args_on[0]`,
 which it does only while capture is allowed. If the verifier refuses the current probe, the loader falls

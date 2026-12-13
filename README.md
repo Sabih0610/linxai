@@ -30,20 +30,35 @@ Unknown source requirements remain unknown. No measured detection/overhead,
 biometric assurance or universal threat-prevention claim is made.
 
 Status on 13 December 2026 (each figure is from the evidence folder named): the offline suite
-ran 1263 tests with 0 failures and 0 errors on Windows (49 skipped in the main checkout, 51 in a fresh worktree; commit 8a6c70b, output in docs/evidence/offline-suite-2026-12-13/), and 1255
+ran 1,277 tests with 0 failures and 0 errors on Windows (51 skipped; commit 8ec4568; an earlier run of 1263 tests at 8a6c70b is in docs/evidence/offline-suite-2026-12-13/), and 1255
 tests with 0 failures on the lab VM (21 skipped, commit 0a0b459 after two test-only fixes,
 `docs/evidence/vm-verify-2026-12-13b/`); the Linux suite was not repeated at the final commit. The
+GitHub workflow `offline-and-unprivileged` passes on Python 3.11 and 3.12 at 8ec4568 in pull request 1
+(`feat/mern-recipe` into `main`, still open); it had failed on every push since November because an
+installed copy of the application did not start (three data files were missing from the package; fixed in
+9c40aad). Later evidence-only commits have no CI result. The
 longest integrated soak ran 13.05 hours, not 24 (`docs/evidence/soak-2026-12-12/`; the script's
 verdict was FAIL on the pause rule only, and the owner accepted it as shortened). Planner accuracy
 and safety are in `docs/evidence/planner-eval-2026-12-12/`. Of 67 ordinary-user Atomic Red Team
-tests (out of 435 Linux tests), 11, then 13, then 21 were detected over three runs with new rules,
-with no unattributed incidents (`docs/evidence/atomic-red-team-2026-12-13/`,
-`docs/evidence/vm-verify-2026-12-13c/`); one known miss waits for a probe fix (256-byte argument
-slots) that is in the code but not deployed or verified on a kernel. All eleven kernel bypass cases
+tests (out of 435 Linux tests), 11, then 13, then 21, then 23 were detected over four runs with new rules
+and the root-side code cf4f49d, which the owner deployed on the VM on 13 December (256-byte argument
+slots; verifier and LSM checks passed). The last run found 23 detected and 44 not detected, with one
+unattributed incident (the operator's own grep of /etc/sudoers over SSH, not a test)
+(`docs/evidence/atomic-red-team-2026-12-13/`, runs c and d). The two newly detected tests
+(T1059.004-9, T1690-5) had been missed only because the old probe cut arguments at 96 bytes;
+T1070.003-8 is a miss by design. Four rules that one ordinary user could not trigger
+(`ssh_unusual_port`, `malware_callback_port`, `web_account_command_execution`, `sudoers_write`) each raised an
+incident in an owner-run script (`docs/evidence/rules-owner-run-2026-12-13/`). All eleven kernel bypass cases
 (BP-001 to BP-011) were detected on the VM. The first real trial of approving an action from the
 Windows console (`python -m ui.console`) passed five cases on the lab VM and found three console
 defects, all fixed; only a read-only firewall action was approved this way
-(`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`). The priority policy under load was
+(`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`). An audit then found 43 registry operations,
+9 of which need the administrator password (5 polkit actions, all `auth_admin`); five wording or flow
+defects were fixed. A second trial, with the owner typing every password, approved service restart and stop
+on a test unit, a firewall inspection and a priority lower and restore, refused a face request without a
+password prompt and refused an expired preview; there the requests were created on the server and the
+approval window was opened with the console's exact command, so the Windows window's own clicks were not
+used (`docs/evidence/approval-coverage-2026-12-13/`). Network block and policy revoke were not trialled. The priority policy under load was
 not measured: both load attempts stalled the 2-vCPU VM (`docs/evidence/priority-load-2026-12-13/`).
 Automatic response is off by design: LINxAI detects, proposes bounded actions and requires
 approval. Face and voice sign-in have not been tested on real hardware, and the 24-hour soak has
