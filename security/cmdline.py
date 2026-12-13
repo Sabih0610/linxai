@@ -21,7 +21,7 @@ What is masked (each replaced by MASK, the name or flag kept):
 
 What it does NOT catch (stated, not hidden): a short or ordinary-looking secret with no flag, name or
 URL around it (`mytool hunter2`); a secret in a program's standard input, environment or a file it
-reads; a secret split across arguments; a secret in an argument past the sixth or beyond 96 bytes
+reads; a secret split across arguments; a secret in an argument past the sixth or beyond 256 bytes
 (those bytes are never captured at all); high-entropy strings shorter than 24 characters or that
 start with '/'; and a secret behind a flag this list does not know. The text that remains is still
 untrusted evidence: it is bounded, printable and never interpreted.

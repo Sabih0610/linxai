@@ -22,7 +22,10 @@ struct execve_event_t {
  * An argument that filled its slot was cut (bit i of argflags). The text is raw here, in a root-only
  * ring: ebpf/daemon.py masks it before it is stored, logged or sent anywhere. */
 #define ARGS_MAX 6
-#define ARG_LEN 96
+/* 14 Dec 2026: ARG_LEN was 96, which cut `sh -c '<one-liner>'` before its pipe; 256 equals security.cmdline.MAX_ARG.
+ * Only this constant (and ebpf/daemon.py ARG_BYTES) changed: same unrolled copy, same constant sizes, same per-CPU
+ * map record (about 1.7 KB, not on the BPF stack). */
+#define ARG_LEN 256
 struct execve_event_t {
     u64 monotonic_ns;
     u64 start_ns;
@@ -47,7 +50,7 @@ struct execve_event_t {
 #ifdef LINXAI_BASELINE
 BPF_RINGBUF_OUTPUT(execve_events, 64);
 #else
-BPF_RINGBUF_OUTPUT(execve_events, 128);
+BPF_RINGBUF_OUTPUT(execve_events, 256);   /* pages; was 128 for ~0.9 KB records, doubled for ~1.7 KB ones */
 /* One scratch record per CPU: the record is larger than the 512-byte BPF stack. execve_args_on[0] is
  * set by the loader when the owner allows command-line capture; while it is 0 no argument is read. */
 BPF_PERCPU_ARRAY(execve_scratch, struct execve_event_t, 1);

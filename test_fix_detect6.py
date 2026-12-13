@@ -140,7 +140,7 @@ class HistoryLoggingTests(unittest.TestCase):
         self.assertEqual(self.rule("/usr/bin/env", "HISTSIZE=0", "bash"), "history_logging_disabled")
 
     def test_multi_line_script_as_the_sensor_captures_it(self):
-        # The captured vector writes a newline as the four characters \x0a, and the kernel copy stops at 96 bytes (13 Dec 2026, VM).
+        # The captured vector writes a newline as the four characters \x0a, and the kernel copy used to stop at 96 bytes, now 256 (13 Dec 2026, VM).
         bad = "echo $HISTSIZE\\x0aexport HISTSIZE=0\\x0aecho \"runnning some commands to populate the history\"\\x0awhoami\\x0ag"
         self.assertEqual(self.rule("/bin/sh", "-c", bad), "history_logging_disabled")
         self.assertEqual(self.rule("/bin/sh", "-c", "export HISTCONTROL=ignoreboth\\x0a#x"), "history_logging_disabled")

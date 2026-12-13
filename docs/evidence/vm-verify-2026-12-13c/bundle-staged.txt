@@ -1,0 +1,49 @@
+syntax ok atomic-run.sh
+syntax ok bypass-run.sh
+syntax ok console-run.sh
+syntax ok deploy.sh
+syntax ok lsm-observe-check.sh
+syntax ok priority-run.sh
+syntax ok probe-compile-check.sh
+syntax ok qualify.sh
+syntax ok resume-after-root.sh
+syntax ok root-final.sh
+syntax ok rules-run.sh
+syntax ok status.sh
+syntax ok uninstall.sh
+total 26860
+-rw-r--r-- 1 linxai linxai     1489 Dec 13 03:09 atomic-run.sh
+-rw-r--r-- 1 linxai linxai     1599 Dec 13 03:09 BUNDLE.json
+-rw-r--r-- 1 linxai linxai     1664 Dec 13 03:09 bypass-run.sh
+-rw-r--r-- 1 linxai linxai     1788 Dec 13 03:09 console-run.sh
+-rw-r--r-- 1 linxai linxai     5731 Dec 13 03:09 deploy.sh
+-rw-r--r-- 1 linxai linxai 26460160 Dec 13 03:09 linxai-src.tar
+-rw-r--r-- 1 linxai linxai   962560 Dec 13 03:09 linxai-trusted.tar
+-rw-r--r-- 1 linxai linxai    10346 Dec 13 03:09 lsm-observe-check.sh
+-rw-r--r-- 1 linxai linxai     4965 Dec 13 03:09 priority-run.sh
+-rw-r--r-- 1 linxai linxai     1829 Dec 13 03:09 probe-compile-check.sh
+-rw-r--r-- 1 linxai linxai     1058 Dec 13 03:09 qualify.sh
+-rw-r--r-- 1 linxai linxai     3111 Dec 13 03:09 resume-after-root.sh
+-rw-r--r-- 1 linxai linxai     4073 Dec 13 03:09 root-final.sh
+-rw-r--r-- 1 linxai linxai     9212 Dec 13 03:09 rules-run.sh
+-rw-r--r-- 1 linxai linxai     1354 Dec 13 03:09 status.sh
+-rw-r--r-- 1 linxai linxai     1088 Dec 13 03:09 uninstall.sh
+755 linxai .
+755 linxai ..
+atomic-run.sh: OK
+bypass-run.sh: OK
+console-run.sh: OK
+deploy.sh: OK
+linxai-src.tar: OK
+linxai-trusted.tar: OK
+lsm-observe-check.sh: OK
+priority-run.sh: OK
+probe-compile-check.sh: OK
+qualify.sh: OK
+resume-after-root.sh: OK
+root-final.sh: OK
+rules-run.sh: OK
+status.sh: OK
+uninstall.sh: OK
+crlf-check-done
+     13 644 atomic-run.sh

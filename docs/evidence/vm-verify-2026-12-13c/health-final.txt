@@ -1,0 +1,35 @@
+== Sun Dec 13 03:30:44 UTC 2026
+Sun Dec 13 03:30:45 AM UTC 2026
+ 03:30:45 up 30 min,  1 user,  load average: 0.25, 0.49, 0.61
+linxai-broker active NRestarts=0
+linxai-sensor active NRestarts=0
+linxai-policy active NRestarts=0
+NRestarts=0
+MemoryCurrent=46153728
+ActiveState=active
+
+NRestarts=0
+MemoryCurrent=23187456
+ActiveState=active
+-- leftovers
+ls: cannot access '/home/linxai/.linxai/priority_policy.json': No such file or directory
+/home/linxai/linxai-lab/cf4f49d-user/runs:
+atomic-run-20261213-032900.json
+atomic-run-20261213-032900.md
+atomic-run-stdout.txt
+only
+prio
+prio2
+prio-run.txt
+
+/home/linxai/linxai-lab/cf4f49d-user/runs/only:
+atomic-run-20261213-033001.json
+atomic-run-20261213-033001.md
+== monitor status
+state "ready"
+reason ""
+capture_stale null
+health {"state": "ready", "kernel_lost": 24555, "queue_dropped": 0, "buffer_evicted": 279542, "invalid": 0, "filtered": 263187, "store_errors": 0, "clients_dropped": 0, "hooks": ["execve", "connect", "openat", "execve_args", "lsm_exec", "lsm_open", "lsm_rename", "lsm_inode", "inode_attempt"], "source": "kernel", "last_poll": 1842.535880774, "delivery": "ringbuf-timed", "capture_stale": false, "recent_loss": false}
+loss {"sensor_restarts": 10, "last": 1797130952.2671416, "total": 57055, "recent": false, "last_events": 1797130952.2671416, "last_restart": 1797130857.0574477, "epoch_started": 1797130857.0574477, "last_startup": 1797117789.7858331, "startup_lost": 6026}
+age_s 0.3
+keys ['age_s', 'anomalies', 'carry', 'cursor', 'epoch', 'events', 'gaps', 'health', 'incidents', 'invalid', 'loss', 'reason', 'state', 'trusted_source', 'updated']
