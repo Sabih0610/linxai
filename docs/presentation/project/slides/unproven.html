@@ -2,16 +2,16 @@
 <p class="eyebrow">Honest limits</p>
 <h2>Not yet proven on real targets.</h2>
 <div class="grid2" style="gap:24px 72px">
-<ul class="points"><li>The current kernel enforcement program (IPv4-mapped IPv6, MPTCP, TCP Fast Open cases)</li>
-<li>Automatic, model-free policy reuse on a real kernel</li>
-<li>Policy and sensor behaviour across restart and reboot</li>
-<li>Face authorization and spoof resistance on a camera</li></ul>
-<ul class="points"><li>Voice word error rate on a microphone (target 15%)</li>
-<li>24 hours at 99% availability (stopped at 8.91 h, 98.42%)</li>
+<ul class="points"><li>Face sign-in and voice input on real hardware (not tested)</li>
+<li>“Approve on the server…” from the Windows console: built and unit-tested, first real trial not run</li>
+<li>Local polkit wrong-password and cancel cases (not run)</li>
+<li>Priority policy under load (inconclusive)</li></ul>
+<ul class="points"><li>24 hours of operation: the longest run was 13.05 h</li>
+<li>Most attack techniques: 56 of 67 Atomic Red Team tests were not detected</li>
 <li>In-kernel probe cost, physically separate hosts and bare metal</li>
 <li>An independent intent corpus (held-out sets were written by me)</li></ul>
 </div>
 <div class="spacer"></div>
-<p class="lead" style="font-size:32px">Code and offline tests exist for each; the runs are scheduled in one combined lab session.</p>
-<aside>Say this before the examiners ask. These come from section 6.6 of the report. Being explicit about limits is part of the evaluation, not a weakness.</aside>
+<p class="lead" style="font-size:32px">Automatic response is off by design: LINxAI detects, proposes a bounded action and waits for approval. Observation is not prevention.</p>
+<aside>Say this before the examiners ask. These come from section 6.6 of the report. Kernel qualification of the current program did pass on the lab kernel on 12 December; what has not been rerun is the red-team block with the new modes and the restart and reboot checks. Being explicit about limits is part of the evaluation, not a weakness.</aside>
 </section>

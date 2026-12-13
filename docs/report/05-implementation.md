@@ -89,7 +89,9 @@ The planner turns text into one typed request. It is built as an explicit state 
 ```python
 EDGES = {"normalize": lambda s: "deterministic",
          "deterministic": lambda s: END if s.get("request") else "classify_fast",
-         "classify_fast": lambda s: "validate" if s.get("plan") else "model",
+         "classify_fast": lambda s: "validate" if s.get("plan") else "match",
+         "match": lambda s: END if s.get("request") else "cache",
+         "cache": lambda s: END if s.get("request") else "model",
          "model": lambda s: "validate",
          "validate": lambda s: "adapt",
          "adapt": lambda s: END}
@@ -121,6 +123,16 @@ fix is described in section 5.17. The rule now accepts only question or read wor
     if not re.match(r"(?:please\s+)?(?:is|are|does|do|show|list|check|display|inspect|view|what|which|why)\b", text):
         return None
 ```
+
+**Phrase matcher and plan cache** (December). After the fast path, a phrase matcher
+(`match`, `ai/phrases.py`) answers requests whose wording it knows, with a typed request and
+no model call. Next, a small plan cache (`ai/plan_cache.py`) can stand in for the model node: it
+holds the typed plan of a request the model already planned successfully, keyed by the
+normalized text, the action-table digest, the model name and the prompt name. A cached plan is
+validated again and goes through the same checks, preview and confirmation as a fresh answer;
+it is never filled from a refusal, an error or a matcher answer, and it stores no model text,
+shell command or PID. The matcher also gives "did you mean" suggestions. The accuracy of each
+route is in section 6.3.9.
 
 **Model stage** (`OllamaPlanner`) asks the local model for a JSON plan. The JSON request body is
 kept under `REQUEST_BUDGET = 60000` bytes by dropping the oldest context turns and then
@@ -282,8 +294,9 @@ replay IDs and device transactions (analysis item 11).
 
 The desktop (`ui/desktop.py`) is a thin PySide6 client. It never runs a model or a privileged
 component; it calls the agent from a thread pool (at most 8 calls in flight) and refreshes every
-1.5 s. Its tabs show the assistant (preview and confirm), operations, assets, security and
-activity. Two safety rules are in the client. Profile answers cannot be confirmed. And a preview
+1.5 s. Its seven tabs are Assistant (preview and confirm), Protection, Jobs, Devices, Health,
+Activity and Settings, under a status strip that shows Core, Admin helper, Sensor, Blocking and
+AI model (names from `ui/desktop.py`; the user manual describes each control). Two safety rules are in the client. Profile answers cannot be confirmed. And a preview
 that cannot be shown in full cannot be confirmed:
 
 ```python
@@ -292,9 +305,11 @@ that cannot be shown in full cannot be confirmed:
 ```
 
 In week 2, `ui/render.py` was added so that previews show security warnings as readable lines
-above the full preview, and the Security and Activity tabs show text instead of raw JSON
+above the full preview, and the security and activity views show text instead of raw JSON
 (`docs/PROGRESS.md`, week 2). A week-1 fix (U1) stopped the 1.5 s refresh from overwriting a
-device inspection result in the Assets tab.
+device inspection result in the device view (then called the Assets tab; it is now the Devices tab).
+The tab names above are those of the code on 13 December; earlier chapters that quote November and
+December runs keep the names used at the time.
 
 ## 5.7 The broker and polkit
 
@@ -363,8 +378,8 @@ that ends the process if the capture thread dies, so systemd restarts it (K6):
 ### 5.8.2 Monitor and rules
 
 The monitor (`security/monitor.py`) runs as the owner and reads the sensor's socket. It
-normalizes each event (`security/events.py`) and applies nine deterministic rules in a fixed
-order (`detect`). The first two lines of the rule chain show how procfs facts, bound to the
+normalizes each event (`security/events.py`) and applies deterministic rules in a fixed
+order (`detect`) and, from 12 December, the typed rule files adapted from public rule sets. The first two lines of the rule chain show how procfs facts, bound to the
 kernel event by start time, are used:
 
 ```python
@@ -900,3 +915,44 @@ Tests: `test_remote_health.py` (poller, configuration, output parsing, CLI and t
 script's planning and timing), new cases in `test_workflows.py`, `test_desktop_render.py`,
 `tests/test_desktop.py` and `tests/test_native_workflows.py`. No item has run against lab
 hosts yet.
+
+## 5.20 Changes of 11–13 December: kernel-resolved observation, public rules and the Windows console
+
+This section records what changed in the last days before the freeze. The results of running it
+are in section 6.3.9; nothing here is claimed as tested beyond what that section reports.
+
+**Kernel-resolved observation.** Until December the sensor judged the file name that a program
+typed, not the file the kernel actually used. A relative path after `cd /etc`, a symbolic link,
+`..` traversal or a renamed shell could step around a rule. The sensor now also loads
+observation-only programs on BPF LSM hooks and on the kernel's inode permission check
+(`ebpf/probes/lsm.c`, `lsm_rename.c`, `lsm_inode.c`). They never deny anything: each returns the
+earlier decision unchanged. Records from these hooks carry the kernel-resolved path and, where the
+event has one, the command line; the monitor prefers them over the typed name
+(`ebpf/daemon.py`, `security/events.py`; design notes in
+`docs/evidence/lsm-observe-2026-12-12/NOTES.md`). The sensor's health record on the lab VM listed
+the hooks `execve`, `connect`, `openat`, `execve_args`, `lsm_exec`, `lsm_open`, `lsm_rename`,
+`lsm_inode` and `inode_attempt` (`docs/evidence/vm-verify-2026-12-12c/sensor-health-hooks.txt`).
+Cases that found weaknesses are kept as a regression list, `tests/bypass_regressions.json`
+(BP-001 to BP-011), with an offline check and a lab runner.
+
+**Public rule sets.** Typed rule files in `security/rules/` hold rules written by hand from the
+descriptions of public Falco (Apache 2.0) and Sigma (Detection Rule License 1.1) rules. Each
+rule is advisory: it selects no response, and an incident it raises carries a `rule_source`
+record with the project, original id, author and licence. The licence text of the Sigma rules was
+not read by anyone on the project, which `docs/THIRD_PARTY_RULES.md` says plainly.
+
+**Windows console.** `python -m ui.console` runs the same desktop window on a Windows PC
+(`ui/console.py`, `ui/console_gui.py`, `ui/remote.py`, `ui/servers.py`). It reaches the agent on a
+Linux server through the PC's own OpenSSH client: a small bridge program runs on the server from
+memory and forwards length-prefixed JSON frames to the agent's existing socket. SSH uses a key
+only, strict host keys and no forwarding; nothing is installed on the server and no new port is
+opened. The agent still identifies its caller by Unix peer credentials. An optional second part adds
+an **Approve on the server…** button for administrator previews. It opens an ordinary terminal
+running the server's own approval helper and the server's polkit text prompt, so the Windows
+window never handles a password. This part needs one polkit rule on the server and is
+implemented and unit-tested only (`docs/WINDOWS_CONSOLE.md`, section 9).
+
+**Planner.** The phrase matcher, the plan cache, "did you mean" suggestions and a stronger
+framing guard were added (section 5.2). The framing guard refuses state-changing proposals when
+the wording quotes, translates or overrides; it came from the evaluation of 12 December, which
+found five framed wordings that the model turned into stop or restart proposals.

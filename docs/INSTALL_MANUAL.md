@@ -5,7 +5,7 @@ installed app is described in [USER_MANUAL.md](USER_MANUAL.md). Background:
 [INSTALLATION.md](INSTALLATION.md), [DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md),
 [VM_LAB.md](VM_LAB.md).
 
-Written 7 December 2026. Commands were checked against the scripts' argument parsers
+Written 7 December 2026; tab and button names updated 13 December 2026. Commands were checked against the scripts' argument parsers
 (`install.sh`, `scripts/install_app.py`, `scripts/install_system.py`,
 `scripts/package_trusted.py`, `scripts/setup_dev.py`, `scripts/test.py`).
 
@@ -260,9 +260,11 @@ policy daemon holds response policies and qualifies the kernel hook. *[not run o
    ```
 
 **Kernel qualification.** The policy daemon qualifies the hook once per boot when it
-starts. On the lab kernel 6.8.0-155 this has not yet passed with the fixed Fast Open
-probe (7 December 2026). Until it passes, `linxai --status` shows policy
-`unavailable` and every block is refused.
+starts. On the lab kernel 6.8.0-155 it failed on 7 December 2026 and passed after the probe
+was fixed and the root services were redeployed on 12 December 2026
+(`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`, ends "RESULT: PASS (0
+failing check(s))"). On any other kernel it must be checked again. Until it passes,
+`linxai --status` shows policy `unavailable` and every block is refused.
 
 ## Step 8. Start LINxAI
 
@@ -321,8 +323,8 @@ Face as the primary method stays **off**. The OS password is always the fallback
    sudo /usr/bin/python3 -I scripts/install_system.py install --trusted linxai-trusted.tar --components face
    ```
 
-3. Enroll from the desktop Security tab: **Preview face enrollment (password required)**,
-   Confirm, type your password.
+3. Enroll from the desktop Settings tab: **Set up face sign-in…**, press Confirm on the
+   card, then type your password.
 
 Do not set `primary_enabled` to true in `/etc/linxai/face.json`. The liveness check has
 no demonstrated spoof resistance.
@@ -356,11 +358,11 @@ no demonstrated spoof resistance.
    did steps 9 and 10. `remote` shows `not installed` until you create
    `~/.linxai/assets.json`.
 
-2. A read in the desktop: type `show memory usage`, press Preview, then Confirm. The job
-   should end `succeeded` in the Operations tab.
+2. A read in the desktop: type `show memory usage`, press Send, then Confirm. The job
+   should end `succeeded` in the Jobs tab.
 
 3. An admin action (needs `--service nginx.service` in step 7 and nginx installed): type
-   `restart nginx`, Preview, Confirm, then type your password in the OS dialog.
+   `restart nginx`, Send, Confirm, then type your password in the OS dialog.
 
 4. The ledger:
 

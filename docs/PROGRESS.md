@@ -1,3 +1,7 @@
+> **Status note, 13 December 2026.** This log is dated; its early entries are history. The soak figures
+> it quotes (8.9 h) were superseded by a 13.05-hour run (`evidence/soak-2026-12-12/README.md`, shortened,
+> not 24 hours). Current totals and limits: the last section of [VERIFICATION.md](VERIFICATION.md).
+
 # Integrated candidate progress — 3 November 2026
 
 Branch codex/cloud-handoff-2026-11-02. Preserve all existing work. Local commits only;

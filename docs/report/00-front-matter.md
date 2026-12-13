@@ -1,6 +1,6 @@
 # LINxAI: An Offline, Policy-Bound Linux Operations Assistant with Kernel-Level Monitoring and Bounded Response
 
-Draft front matter, 7 December 2026. Placeholders are marked TODO. No university template was
+Draft front matter, 7 December 2026; abstract and figures updated 13 December 2026. Placeholders are marked TODO. No university template was
 available (decision D7, `docs/COMPLETION_PLAN_2026-12-06.md` section 8); adjust the layout if one
 appears. TODO: confirm the title with the supervisor.
 
@@ -57,9 +57,13 @@ broker verified bounded service changes and failed closed without an authenticat
 Red-team detection found 14 of 14 expected techniques with no false alarms, and a reverse shell
 was blocked in the kernel, with the block expiring by itself, while the model was unavailable.
 NETCONF, agentless Linux, Windows and IoT acceptance runs passed 11 of 11, 9 of 9, 8 of 8 and
-19 of 19 checks. The local model reached 83.8 % per-label intent accuracy. Face and voice lack
-hardware evidence, the revised kernel program awaits requalification, and a soak test stopped at
-8.91 hours with 98.42 % availability.
+19 of 19 checks. On a held-out set of 126 requests, the rule matcher and the local model together
+planned 83.3 % exactly, and a safety stage with the real model proposed no unsafe action in 68
+injection and guard cases. A 13.05-hour integrated run kept 99.33 % of wall time available and caught
+all 13 detection probes, but it is a shortened run (the 24-hour requirement was not met). A bypass
+list of 10 kernel cases was detected, while an ordinary-user Atomic Red Team run detected 11 of 67
+tests. Automatic response is off by design. Face and voice, and the first real trial of approving
+an action from the Windows console, have no hardware or real-server evidence.
 
 Sources of the figures (all in chapter 6; remove this list from the submitted abstract if the
 department requires): integrated run, section 6.3.3 (`integrated-acceptance.json`); broker,
@@ -69,9 +73,10 @@ red team, section 6.3.4 (`qa-redteam-detect-widened.json`); kernel block, sectio
 (`netconf-acceptance.json`, `agentless-acceptance.json`, `windows-agentless-acceptance.json`,
 `iot-lab-2026-12-07/iot-acceptance.json`); intent accuracy, Table 6.8
 (`labels-qwen2.5-1.5b-after-fix.json`); soak, section 6.3.8
-(`soak-integrated-8.9h.summary.json`).
+(`soak-integrated-8.9h.summary.json`); December results, section 6.3.9 (`soak-2026-12-12`,
+`planner-eval-2026-12-12`, `vm-verify-2026-12-13`, `atomic-red-team-2026-12-13`).
 
-TODO: update the abstract after the pending lab session (section 6.7) and at code freeze.
+TODO: update the abstract at code freeze.
 
 Keywords: Linux administration, local language models, typed actions, polkit, eBPF, BPF LSM,
 intrusion detection, incident response, NETCONF.

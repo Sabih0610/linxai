@@ -23,8 +23,11 @@ remote Linux and Windows hosts, NETCONF network devices and IoT points.
 The evaluation (chapter 6) separates three levels of evidence: code with offline tests, runs on
 a real target, and hardware runs. Most of the system has real-target evidence from one Ubuntu
 24.04 VM and from WSL2. Face and voice have no hardware evidence. The kernel enforcement program
-as changed in December has not yet been qualified on the current kernel. The 24-hour soak has not
-been completed. These gaps are stated in each section below and are not counted as achieved.
+as changed in December passed qualification on the current kernel on 12 December, but its
+red-team block, restart and reboot checks have not been rerun. The 24-hour soak has not been
+run: the longest integrated run was 13.05 hours, accepted by the owner as shortened. Automatic
+response is off by design, and the first real trial of approving an administrator action from the
+Windows console has not been run. These gaps are stated in each section below and are not counted as achieved.
 
 ## 7.2 Objectives revisited
 
@@ -41,10 +44,10 @@ Table 7.1 Objectives O1–O8 against the evidence.
 | O2 | Validate against live state; approve, warn or block with alternatives | Met for services and ports; firewall read not run on a target | Conflict decision `warn` in the integrated run (section 6.3.3); typed alternative `sshh.service` → `ssh.service` on the VM (Appendix A, ID 21) | `firewall.inspect` on the VM (section 6.3.2) |
 | O3 | Typed execution with digest binding; administrative work through the root broker and polkit | Met for the bounded service route and the priority restore | Broker run 2: start, restart and stop `succeeded`, `verified: true`; run 1 denied with nothing executed when no polkit agent was found (`broker-acceptance-run*.json`, section 6.3.2). Priority restore through the broker (`restore-acceptance.json`) | Wrong-password and cancel cases; a desktop polkit agent; broker restart and reboot |
 | O4 | Optional account-bound face authorization, never replacing the password | Not met (implemented, not demonstrated) | Offline tests only (`test_auth_voice`, `test_face_liveness`; section 6.3.7). The custom PAM module was removed (decision D1) | Enrollment and genuine, impostor, photo, video and no-camera trials on a camera |
-| O5 | eBPF monitoring, deterministic detection, warnings in later previews | Met on the VM's 6.8 kernels, with stated gaps | Monitor acceptance rerun passed (`accept-monitor-run2-pass.json`); network fixtures 4 of 4 (`detection-network.json`); widened red team 14 of 14 expected techniques with 0 false alarms (`qa-redteam-detect-widened.json`); 5 warnings on the next preview in the integrated run (section 6.3.4) | In-kernel probe cost against the 2 % target (requirement 44); sensor restart and reboot; a false-positive rate over a long, varied workload; a rerun with the week-1 sensor |
-| O6 | Scoped, expiring, revocable kernel block chosen from evidence, with verified denial | Met in November for the program of that time; pending for the current program | Qualification passed with seven cases on kernel 6.8.0-147 (`gate-e-qualify.json`, `qa-gate-e-qualify.json`); detect, block and retry 8 of 8, with the target taken from evidence while the model was unavailable (`qa-redteam-block.json`, section 6.3.5) | Qualification of the December `enforce.c` on kernel 6.8.0-155; IPv4-mapped IPv6, MPTCP and TCP Fast Open denial on a real kernel; model-free reuse of a validated policy on a real kernel; restart and reboot |
+| O5 | eBPF monitoring, deterministic detection, warnings in later previews | Met on the VM's 6.8 kernels, with stated gaps | Monitor acceptance rerun passed (`accept-monitor-run2-pass.json`); network fixtures 4 of 4 (`detection-network.json`); widened red team 14 of 14 expected techniques with 0 false alarms (`qa-redteam-detect-widened.json`); 5 warnings on the next preview in the integrated run (section 6.3.4) | In-kernel probe cost against the 2 % target (requirement 44); sensor restart and reboot; a false-positive rate over a long, varied workload. December update (section 6.3.9): kernel bypass list BP-001 to BP-010 detected (BP-011 skipped); in an ordinary-user Atomic Red Team run 11 of 67 tests were detected and 56 were not, mostly discovery commands with no rule |
+| O6 | Scoped, expiring, revocable kernel block chosen from evidence, with verified denial | Met in November for the program of that time; pending for the current program | Qualification passed with seven cases on kernel 6.8.0-147 (`gate-e-qualify.json`, `qa-gate-e-qualify.json`); detect, block and retry 8 of 8, with the target taken from evidence while the model was unavailable (`qa-redteam-block.json`, section 6.3.5) | Qualification of the December `enforce.c` passed on kernel 6.8.0-155 on 12 December (`lsm-observe-2026-12-12/root-final-0f60f7f.txt`), including the IPv4-mapped IPv6, MPTCP and TCP Fast Open cases. Still missing: the red-team block with the new modes; model-free reuse of a validated policy on a real kernel; restart and reboot |
 | O7 | Resources, remote hosts, network devices and IoT through the same typed path | Met per area, with stated limits | Agentless Linux 9 of 9, Windows 8 of 8, NETCONF on SR Linux 11 of 11, IoT 19 of 19 (rerun 19 of 19 on 7 December), Go, C++ and Docker recipes 9 of 9 (Table 6.6); lowering background load improved the foreground CPU task by 26.7–79.0 % across five scenarios on WSL2 and the VM (section 6.4.5) | Physically separate hosts (requirement 57); commit and restore on a second vendor; the automatic priority policy on the VM; reruns with the current code |
-| O8 | Audit, explanation, ordinary-user install, measured end-to-end demonstration | Partly met | Cross-module timeline and explanation in the integrated run (section 6.3.3); root launch refused with exit code 2 (`gate-a/root-denial-and-os.json`); packaged candidate 5 of 5 artifact steps (`artifact-0cb5a90.json`); integrated soak 98.42 % available over 8.91 h (`soak-integrated-8.9h.summary.json`) | 24 hours at 99 % availability (requirement 72); a fresh-target install of the current code with the root installer; installation on a systemd target (gate A) |
+| O8 | Audit, explanation, ordinary-user install, measured end-to-end demonstration | Partly met | Cross-module timeline and explanation in the integrated run (section 6.3.3); root launch refused with exit code 2 (`gate-a/root-denial-and-os.json`); packaged candidate 5 of 5 artifact steps (`artifact-0cb5a90.json`); integrated soak 98.42 % available over 8.91 h (`soak-integrated-8.9h.summary.json`) and 99.33 % of wall time over 13.05 h (`soak-2026-12-12`, FAIL on the pause rule only, accepted by the owner as shortened) | 24 hours at 99 % availability (requirement 72; the longest run is 13.05 hours); a fresh-target install of the current code with the root installer; installation on a systemd target (gate A) |
 
 ## 7.3 Acceptance gates
 
@@ -52,18 +55,18 @@ Table 7.2 repeats the gate results of section 6.3 in one place. TODO: update thi
 pending lab session (section 6.7) and at code freeze. Do not change a row without a saved
 result file.
 
-Table 7.2 Gates A–H on 7 December 2026.
+Table 7.2 Gates A–H on 7 December 2026 (rows D, E and H updated 13 December).
 
-| Gate | Result on 7 December | Source |
+| Gate | Result on 7 December (rows D, E and H updated 13 December) | Source |
 | --- | --- | --- |
 | A Runnable Linux baseline | Accepted for WSL only; not on a systemd target, not in hosted CI | Section 6.3.1; `docs/evidence/gate-a/` |
 | B Privileged operations | Passed for the bounded service route and the priority restore; wrong-password, cancel and lifecycle cases pending | Section 6.3.2 |
 | C First complete workflow | Passed 13 of 13 on the VM on 9 November; the desktop tested offscreen only; rerun with the current code pending | Section 6.3.3 |
-| D Independent security monitoring | Passed on the VM's 6.8 kernels; rerun with the December sensor pending | Section 6.3.4 |
-| E Adaptive prevention loop | Passed in November for the then-current program; not yet passed for the current program on kernel 6.8.0-155 | Section 6.3.5 |
+| D Independent security monitoring | Passed on the VM's 6.8 kernels. 13 December: bypass list BP-001 to BP-010 detected with the December sensor; Atomic Red Team 11 of 67 detected | Sections 6.3.4, 6.3.9 |
+| E Adaptive prevention loop | Passed in November for the then-current program. 12 December: kernel qualification of the current program passed on 6.8.0-155; red-team block with the new modes, restart and reboot not rerun | Sections 6.3.5, 6.7.1 |
 | F DevOps and network breadth | Passed per listed area; physically separate hosts and a second committing vendor not shown | Section 6.3.6 |
 | G Face and voice | Pending: no hardware evidence | Section 6.3.7 |
-| H Release and academic evidence | Partial: artifact and reproducibility checks passed; the soak stopped at 8.91 of 24 hours | Section 6.3.8 |
+| H Release and academic evidence | Partial: artifact and reproducibility checks passed; the longest soak ran 13.05 of 24 hours (FAIL on the pause rule only, accepted as shortened) | Section 6.3.8 |
 
 Of the 72 original requirements, the completion-plan audit of 6 December counted 42 as done with
 real-target evidence, 7 as unit-tested only and 23 as partial (section 6.5). Requirement 29 has
@@ -101,10 +104,10 @@ that has not been run.
    authorization, its liveness and spoof resistance, voice capture and the word error rate against
    the 15 % target are unproven (section 6.3.7). The parallax liveness check has a provisional
    threshold that has not been calibrated (`docs/PROGRESS.md`, week 3).
-2. **Kernel enforcement needs requalification.** The `enforce.c` changed in week 1 compiled and
-   attached on kernel 6.8.0-155, but the qualification failed on a probe defect, which was fixed
-   offline. Until it is requalified, the IPv4-mapped IPv6, MPTCP and TCP Fast Open cases and the
-   current program as a whole have no real-kernel evidence (sections 6.3.5 and 6.7.1).
+2. **Kernel enforcement is only partly re-tested.** The `enforce.c` changed in week 1 failed
+   qualification on a probe defect on 7 December and passed on kernel 6.8.0-155 on 12 December,
+   including the IPv4-mapped IPv6, MPTCP and TCP Fast Open cases (sections 6.3.9 and 6.7.1). The
+   red-team block with the new modes, a policy-daemon restart and a reboot have not been rerun.
 3. **Enforcement scope is narrow by design.** Blocks cover outbound IPv4 TCP, including
    IPv4-mapped IPv6 addresses, for the owner account only. Native IPv6, UDP and inbound
    connections are not blocked, and other accounts are not protected (section 4.13).
@@ -128,13 +131,21 @@ that has not been run.
    it, because an ordinary account cannot lower a nice value and a background loop must not raise
    a polkit prompt; the owner authorizes the restore (Appendix A, ID 49; `docs/PRIORITY_POLICY.md`).
    The policy itself has run offline only.
-10. **Availability not shown for 24 hours.** The integrated soak stopped at 8.91 hours with
-    98.42 % availability, all downtime inside an unattended-upgrade window; the 8.9-hour run does
-    not rule out a slow monitor memory leak (section 6.3.8).
-11. **Detection blind spots.** Detection sees syscall entry, not outcome, and does not cover
-    `execveat`, `open`, `openat2`, `creat`, rename-based writes, or `bind`, `listen` and
-    `accept`. Short-lived processes can exit before their ancestry is read
-    (`docs/PROJECT_ANALYSIS_2026-12-06.md`, section 6; section 4.13).
+10. **Availability not shown for 24 hours.** The longest integrated soak ran 13.05 hours (1,555
+    cycles, 99.33 % of wall time available, 13 of 13 probes detected). The script's verdict was
+    FAIL on the pause rule only (two pauses over 90 s), and the owner accepted it as shortened.
+    An earlier run stopped at 8.91 hours with 98.42 % availability. Neither run rules out a slow
+    memory leak, and the 13-hour run did not exercise the local model (section 6.3.8).
+11. **Detection blind spots.** Detection sees syscall entry, not outcome. Since 12 December,
+    kernel observation programs also resolve paths for `execve`, `execveat`, file opens and
+    renames (bypass cases BP-001 to BP-010 were detected), but a listener that only binds
+    and never connects raised no incident, 32-bit and `io_uring` paths are not hooked, and
+    BP-011 (memory-file execution) has no rule yet. Short-lived processes can exit before their
+    ancestry is read (`docs/PROJECT_ANALYSIS_2026-12-06.md`, section 6;
+    `docs/evidence/lsm-observe-2026-12-12/NOTES.md`; section 4.13). Coverage of attack
+    techniques is low outside the rules: in the Atomic Red Team run 11 of 67 tests were detected
+    (section 6.3.9). Automatic response is off, so a detected attack is reported and a block needs
+    the owner's approval. Observation is not prevention.
 12. **User-owned records.** The ordinary-user audit ledger and the monitor's store can be changed
     by the owner account, so they are not tamper-proof (section 4.13).
 13. **Single host design.** The agent, model and root services run on one machine.
@@ -217,7 +228,7 @@ The first priority is the pending lab session (section 6.7), in the order the co
 gives: requalify the current `enforce.c` on kernel 6.8.0-155 and rerun the red-team block with the
 new modes, restart and reboot checks; run the in-kernel cost benchmark; rerun the NETCONF
 regression and the agentless and Windows acceptance with the current code; make the voice and face
-hardware runs; and finish with a 24-hour soak. Table 7.3 groups the remaining acceptance work
+hardware runs; run the first real Windows-console approval trial; and finish with a 24-hour soak. Table 7.3 groups the remaining acceptance work
 that the traceability matrix records for each requirement (full text in Appendix A, last column).
 
 Table 7.3 Requirement-level future work from the traceability matrix (7 December 2026).
@@ -308,7 +319,7 @@ that the model never decides what runs as root: requests become typed operations
 bound preview, explicit confirmation, OS authorization and verification. It also shows that a
 kernel sensor, deterministic rules and a BPF LSM block can detect and contain a simple reverse
 shell without the model. The claims stop where the evidence stops. Face and voice, the current
-enforcement program on the current kernel, and 24-hour availability remain to be demonstrated,
-and the report says so.
+enforcement program's restart behaviour, the Windows console's approval path and 24-hour availability remain to be
+demonstrated, and the report says so.
 
 TODO: revise sections 7.2, 7.3 and 7.8 after the pending lab session and at code freeze.
