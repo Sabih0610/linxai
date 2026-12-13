@@ -151,7 +151,7 @@ baseline probe returned EINPROGRESS. The probe was fixed the same day (7 Dec 202
 Qualification with the fixed fast-open probe passed on the lab VM kernel 6.8.0-155 after the
 12 December 2026 redeploy (`evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`), and the probe
 checks passed again after the 13 December redeploy as ccf475a
-(`evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`). Red-team blocks
+(`evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`) and as cf4f49d (LSM observe check PASS, 0 failing, ring drops 0; `evidence/atomic-red-team-2026-12-13/rerun-after-cf4f49d/`). Red-team blocks
 with the new bypass modes, the policy-daemon restart check and the automatic path on a real kernel
 are not yet run (PROGRESS.md; `evidence/auto-response-status-2026-12-13.md`). Original requirements 36, 40–45, 58–60 and expanded
 adaptive-policy scope advance partially; all other original requirements remain in

@@ -416,10 +416,10 @@ list of `persistence_write_attempt` is wider. These rules have stated limits. Sh
 typed into an interactive shell, a script file, a `~/.bashrc` line or a `HISTFILE=/dev/null bash`
 prefix assignment produce no exec event, so they are not observable. A shell's own history writes
 are never judged, so `echo > ~/.bash_history` typed into a shell is not detected. Only six
-arguments are captured, 96 bytes each in the deployed probe (256 in the code, not yet deployed). A single discovery command is never reported, by design.
+arguments are captured, 256 bytes each (96 until the cf4f49d deploy on 13 December). A single discovery command is never reported, by design.
 The monitor also re-judges a connect of a copied shell when the kernel's shell mark arrives in
-a later batch (BP-007, `late_mark: true`). The 256-byte argument slot is in the code (commit
-cf4f49d) but is not deployed on the sensor (section 6.3.9).
+a later batch (BP-007, `late_mark: true`). The 256-byte argument slot (commit cf4f49d) was deployed on
+the sensor on 13 December and the verifier accepted it (section 6.3.9).
 
 ### 5.8.3 Lake
 
@@ -984,7 +984,8 @@ running the server's own approval helper and the server's polkit text prompt, so
 window never handles a password. This part needs one polkit rule on the server and is
 was run for the first time on 13 December against the lab VM: five cases passed, three console
 defects were found and fixed, and only a read-only firewall action was approved this way
-(`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`, section 6.3.9;
+(`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`, section 6.3.9; an audit of all 43
+operations and a second trial are in `docs/evidence/approval-coverage-2026-12-13/`;
 `docs/WINDOWS_CONSOLE.md`, section 9).
 
 **Planner.** The phrase matcher, the plan cache, "did you mean" suggestions and a stronger

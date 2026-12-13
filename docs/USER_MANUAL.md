@@ -719,7 +719,8 @@ connection before it accepts any block, once for each boot. On the lab VM (kerne
 6.8.0-155) this check passed after the 12 December redeploy
 (`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`, ends "RESULT: PASS (0 failing
 check(s))"); the root side was redeployed as ccf475a on 13 December and passed again
-(`docs/evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`). Automatic reuse was off during those runs. On your own kernel the check may
+(`docs/evidence/lsm-observe-2026-12-13/root-final-ccf475a.txt`), and as cf4f49d later that day, again with 0 failing checks
+(`docs/evidence/atomic-red-team-2026-12-13/rerun-after-cf4f49d/`). Automatic reuse was off during those runs. On your own kernel the check may
 fail; then every block is refused and the Protection tab says blocking is not available.
 
 ## 11. Automatic priority policy (opt-in)
@@ -852,25 +853,32 @@ real camera or spoof test has been completed. Keep `primary_enabled` false in
 - Windows console: "Approve on the server…" had its first real trial on 13 December 2026. Five
   cases passed on the lab VM (confirm without the window refused, wrong password refused,
   correct password approved, `no` cancelled, expired preview refused) and three console defects
-  were found and fixed. Only the read-only firewall action was approved this way: no
-  state-changing action, no graphical polkit prompt, and the trial was not repeated end to end
-  after the last fix (`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`).
+  were found and fixed. In that trial only the read-only firewall action was approved, with no
+  graphical polkit prompt (`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`). A second
+  trial, with the owner typing every password, approved service restart and stop on a test unit,
+  a firewall inspection and a priority lower and restore, refused a face request without a
+  password prompt and refused an expired preview. In that second trial the requests were created
+  on the server and the approval window was opened with the exact command the console issues, so
+  the Windows window's own clicks were not used. Network block and policy revoke were not
+  trialled (`docs/evidence/approval-coverage-2026-12-13/TRIAL_RESULTS.md`).
 - Kernel enforcement: qualification passed on the lab kernel 6.8.0-155 on 12 December (see
-  section 10.5), and the root side was redeployed as ccf475a on 13 December with all probe
+  section 10.5), and the root side was redeployed as ccf475a and then cf4f49d on 13 December with all probe
   checks passing. Red-team blocks with the new bypass modes and the policy-daemon restart
   check have not been rerun since the probe fix.
 - Automatic response is off by design. LINxAI detects, proposes a bounded action and waits
   for your approval. Detection is not prevention.
 - Detection coverage is limited. In the Atomic Red Team run, 67 ordinary-user Linux tests
-  were run out of 435 Linux tests. After new rules, 11, then 13, then 21 were detected, with no
-  unattributed incidents (`docs/evidence/atomic-red-team-2026-12-13/`,
-  `docs/evidence/vm-verify-2026-12-13c/atomic-before-after.md`). Most of the rest are single
-  discovery commands that have no rule by design. One known miss, T1059.004-9, is cut by the
-  96-byte argument slot of the deployed probe; the 256-byte fix is in the code and staged on the
-  VM but not deployed or verified on a kernel. All eleven kernel bypass cases (BP-001 to
-  BP-011) were detected on the VM. Four rules cannot be reproduced by an ordinary user on one
-  machine: `ssh_unusual_port` and `malware_callback_port` need an external address,
-  `web_account_command_execution` needs the web account, `sudoers_write` needs root. Shell
+  were run out of 435 Linux tests. After new rules and the 256-byte argument slots, 11, then 13,
+  then 21, then 23 were detected (44 not), with one unattributed incident in the last run, which
+  was the operator's own grep of /etc/sudoers
+  (`docs/evidence/atomic-red-team-2026-12-13/`, `docs/evidence/vm-verify-2026-12-13c/atomic-before-after.md`).
+  Most of the rest are single discovery commands that have no rule by design; T1070.003-8 is a
+  miss by design (the test runs only `hostname` and `whoami`). The two tests that went from missed to
+  detected (T1059.004-9, T1690-5) had been cut by the old 96-byte argument slot. All eleven kernel
+  bypass cases (BP-001 to BP-011) were detected on the VM. Four rules that one ordinary user could
+  not trigger alone (`ssh_unusual_port`, `malware_callback_port`, `web_account_command_execution`,
+  `sudoers_write`) each raised an incident in an owner-run script
+  (`docs/evidence/rules-owner-run-2026-12-13/`). Shell
   built-ins typed into an interactive shell are not observable (`docs/MONITORING.md`).
 - The priority policy under load was not measured: two attempts on 13 December ended in a stall of
   the 2-vCPU lab VM (`docs/evidence/priority-load-2026-12-13/README.md`); only idle detection
@@ -903,6 +911,8 @@ server and no new port is opened. Start it with `python -m ui.console` (or the p
 
 Requests and previews work as on the server. The "Approve on the server…" button for
 administrator actions needs one extra polkit rule on the server. Its first real trial, on 13
-December 2026, passed five cases with a read-only action; a state-changing action has not been
-approved this way yet, so check the result in the Jobs tab. The
+December 2026, passed five cases with a read-only action; a second trial approved service restart and stop, a
+priority lower and restore and a firewall inspection (the requests were created on the server, so the
+window's own clicks were not used), and network block and policy revoke have not been approved this
+way yet. Check the result in the Jobs tab. The
 legacy terminal entry point (`main.py`) remains only for compatibility.

@@ -29,17 +29,21 @@ Keep the full original 1–72 inventory and expanded desktop/network/adaptive sc
 ## Current evidence and next milestone (13 December 2026)
 
 Totals and limits are in the last section of [VERIFICATION.md](VERIFICATION.md); each figure there
-names its evidence file. In short: Windows offline suite 1263 run, 49 skipped (51 in a fresh worktree), 0 failures (commit
-8a6c70b); Linux lab VM 1255 run, 21 skipped, 0 failures (commit 0a0b459, not repeated at the final
-commit); kernel bypass list BP-001 to BP-011 detected; Atomic Red Team 21 of 67 ordinary-user tests
-detected after new rules (11, then 13, then 21); the first real trial of the Windows "Approve on the
-server…" path passed five cases with a read-only action; root side redeployed as ccf475a and enabled
-at boot. Not measured or not done: the priority policy under load (both attempts stalled the 2-vCPU
-VM, cause not established), face and voice on real hardware, the 24-hour soak (longest 13.05 h),
-the 256-byte argument slot on a kernel, state-changing actions through the Windows approval path,
-and automatic response (off by design). The next milestone is the combined lab session listed at the
-end of [PROGRESS.md](PROGRESS.md), starting with deploying and verifying the 256-byte probe and a
-load measurement on a VM with more than two vCPUs or on other hardware.
+names its evidence file. In short: Windows offline suite 1,277 run, 51 skipped, 0 failures (commit
+8ec4568); Linux lab VM 1255 run, 21 skipped, 0 failures (commit 0a0b459, not repeated at the final
+commit); kernel bypass list BP-001 to BP-011 detected; Atomic Red Team 23 of 67 ordinary-user tests
+detected (44 not) on the root side cf4f49d, deployed on the VM with 256-byte argument slots (11, 13, 21,
+then 23 over four runs); the four rules one user could not trigger alone each raised an incident in an
+owner-run script; an audit of 43 registry operations (9 need the administrator password) and two
+trials of the Windows "Approve on the server…" path, the second covering service restart and stop,
+firewall inspection, priority lower and restore, a refused face request and an expired preview, with the
+requests created on the server (the Windows window's own clicks were not used in that second trial); a
+pull request is open and its workflow passes on Python 3.11 and 3.12 at 8ec4568. Not measured or not
+done: the priority policy under load (both attempts stalled the 2-vCPU VM, cause not established), face and
+voice on real hardware, the 24-hour soak (longest 13.05 h), response block and unblock through approval,
+the Linux suite at the final commit, and automatic response (off by design). The next milestone is the
+combined lab session listed at the end of [PROGRESS.md](PROGRESS.md), starting with a load measurement
+on a VM with more than two vCPUs or on other hardware.
 
 # LINxAI implementation plan
 
