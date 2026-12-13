@@ -15,6 +15,7 @@ from operations.broker import RootAudit
 from operations.service import Identity
 from operations.store import Store
 from operations.supervised import SupervisedLinuxAdapter
+from security import face_preview
 
 REQUIRED_CASES={'owner_live','wrong_user','photo_replay','video_replay','missing_camera'}
 
@@ -32,7 +33,9 @@ class CameraProcess:
         payload={'mode':mode,'uid':uid,'camera':self.camera,'nonce':nonce,'sequence':sequence}
         argv=('/usr/bin/python3','-I','-B','/usr/lib/linxai-trusted/broker_entry.py','face-capture')
         result=Runner()._run(str(uuid4()),argv,json.dumps(payload).encode(),15)
-        if result.error or result.returncode!=0 or len(result.stdout)>8192:raise RuntimeError('Camera/provider unavailable or deadline exceeded')
+        if result.error or result.returncode!=0 or len(result.stdout)>8192:
+            code,good=face_preview.classify_capture_error(result.error,result.stderr)   # only fixed markers; never shown raw
+            raise face_preview.CaptureFailed(code,good)
         return json.loads(result.stdout)
 
 
@@ -44,6 +47,9 @@ class FaceAuthority:
         self.capture_lock,self.state_lock=threading.Lock(),threading.RLock()
         self.pending=None
         self.next_attempt=0.0
+        # Display-only live preview (security/face_preview.py). Nothing below reads it to decide a result.
+        self.preview=face_preview.PreviewSlot()
+        self.preview_peer=lambda pid,uid:False     # fail closed until the service installs the session check
     def profile(self):return self.store.get('face_profile',str(self.config['owner_uid']))
     def qualified(self,profile):
         qualification=self.store.get('face_qualification',str(self.config['owner_uid']))
@@ -58,16 +64,30 @@ class FaceAuthority:
         return {'uid':self.config['owner_uid'],'enrolled':bool(profile and profile.get('enrolled')),
                 'qualified':self.qualified(profile),'primary_enabled':self.config['primary_enabled'],
                 'profile':profile,'pending':self.pending,'password_fallback':'trusted polkit; credentials never enter this process'}
+    def frame(self,after,pid,uid):
+        """The owner's window reads the display preview. Only the configured owner, only from an active local
+        session, and what is returned is the latest frame plus plain guidance; no score, threshold or template."""
+        if uid!=self.config['owner_uid'] or not self.preview_peer(pid,uid):raise PermissionError('Preview is for the account owner at the local screen')
+        reply=self.preview.snapshot(after)
+        profile=self.profile()
+        reply.update({'enrolled':bool(profile and profile.get('enrolled')),'qualified':self.qualified(profile),'primary_enabled':self.config['primary_enabled']})
+        return reply
     def enroll(self,uid,operation_id):
         if uid!=self.config['owner_uid']:raise PermissionError('Wrong enrollment account')
         ipc.request_id(operation_id)
         with self.capture_lock:
-            result=self.camera.run('enroll',str(uuid4()),[])
-            if result.get('enrolled') is not True or result.get('uid')!=uid:raise RuntimeError('Enrollment not captured for requested OS account')
+            self.preview.begin('enroll')
+            try:
+                result=self.camera.run('enroll',str(uuid4()),[])
+                if result.get('enrolled') is not True or result.get('uid')!=uid:raise RuntimeError('Enrollment not captured for requested OS account')
+            except Exception as exc:
+                self.preview.end(face_preview.exception_outcome(exc));raise
+            finally:self.preview.end()      # no picture outlives the capture, whatever happened
             profile={'uid':uid,'enrolled':True,'template_sha256':result['template_sha256'],'provider':result['provider'],
                      'operation_id':operation_id,'origin':'actual_camera' if self.camera.real else 'simulated'}
             self.store.put('face_qualification',str(uid),{'origin':'invalidated_by_enrollment_or_revocation'})
             self.store.put('face_profile',str(uid),profile)
+            self.preview.end({'kind':'enrolled','reason':None,'good':None,'total':face_preview.FRAMES,'text':'Face recorded.'})
             return profile
     def revoke(self,uid,operation_id):
         if uid!=self.config['owner_uid']:raise PermissionError('Wrong revocation account')
@@ -76,6 +96,7 @@ class FaceAuthority:
             profile={'uid':uid,'enrolled':False,'operation_id':ipc.request_id(operation_id),'origin':'actual_camera' if self.camera.real else 'simulated'}
             self.store.put('face_qualification',str(uid),{'origin':'invalidated_by_enrollment_or_revocation'})
             self.store.put('face_profile',str(uid),profile)
+            self.preview.note({'kind':'deleted','reason':None,'good':None,'total':face_preview.FRAMES,'text':'Your recorded face was deleted.'})
             return profile
     def authenticate(self,uid,operation_id,digest,nonce,label):
         if uid!=self.config['owner_uid'] or not re.fullmatch('[0-9a-f]{64}',digest):raise PermissionError('Wrong account or operation digest')
@@ -93,15 +114,22 @@ class FaceAuthority:
         try:
             import secrets
             sequence=[secrets.choice(('left','right')) for _ in range(2)]
-            self.pending={'uid':uid,'operation_id':operation_id,'label':label[:256],'nonce':nonce,'sequence':sequence,'expires':time.time()+15}
-            result=self.camera.run('authenticate',nonce,sequence)
+            self.pending={'uid':uid,'operation_id':operation_id,'label':label[:256],'nonce':nonce,'sequence':sequence,'expires':time.time()+15,
+                          'you_turn':[face_preview.person_side(turn) for turn in sequence]}   # the person's own sides, for the screen
+            self.preview.begin('authenticate',sequence,label)
+            try:result=self.camera.run('authenticate',nonce,sequence)
+            except Exception as exc:
+                self.preview.end(face_preview.exception_outcome(exc));raise
             authorized=(self.camera.real and result.get('uid')==uid and result.get('nonce')==nonce
                         and result.get('match') is True and result.get('live') is True and result.get('challenge') is True
                         and result.get('template_sha256')==profile['template_sha256'] and result.get('provider')==profile['provider'])
+            why=None if authorized else face_preview.reason_from_result(result,profile) if self.camera.real else 'unavailable'
+            self.preview.end({'kind':'approved','reason':None,'good':None,'total':face_preview.FRAMES,'text':'Face accepted.'} if authorized
+                             else face_preview.failure(why or 'unavailable'))
             return {'authorized':bool(authorized),'uid':uid,'operation_id':operation_id,'digest':digest,'nonce':nonce,
                     'expires_ns':time.monotonic_ns()+2_000_000_000,'origin':'actual_camera' if self.camera.real else 'simulated'}
         finally:
-            self.pending=None;self.capture_lock.release()
+            self.pending=None;self.preview.end();self.capture_lock.release()
 
 
 class FaceClient:
@@ -156,13 +184,40 @@ def local_active_session(peer,runner,operation_id,cgroup=None):
     except Exception:return False
 
 
-def handle(authority,uid,request,audit):
-    fields={'status':set(),'preview':{'actor_uid'},'enroll':{'actor_uid','parameters','operation_id'},
+def session_gate(ttl=5.0,clock=time.monotonic):
+    """preview_peer for the service: the caller must be in an active, local login session of its own account
+    (or its user manager), the rule the password prompt and the face check already follow. An SSH login of the
+    owner is refused, so the camera picture is not streamed to a remote session. Cached briefly per process
+    and cgroup, because each check asks logind."""
+    import types
+    cache={}
+    def allowed(pid,uid):
+        try:cgroup=Path(f'/proc/{int(pid)}/cgroup').read_text()
+        except Exception:return False
+        key,now=(int(pid),int(uid),cgroup),clock()
+        hit=cache.get(key)
+        if hit and now-hit[0]<ttl:return hit[1]
+        class Runner(SupervisedLinuxAdapter):
+            def resolve_identity(self):
+                import pwd
+                return Identity(uid,uid,pwd.getpwuid(uid).pw_name)
+        value=local_active_session(types.SimpleNamespace(pid=pid,uid=uid),Runner(),str(uuid4()),cgroup=cgroup)
+        if len(cache)>=64:cache.clear()
+        cache[key]=(now,value)
+        return value
+    return allowed
+
+
+def handle(authority,uid,request,audit,pid=None):
+    fields={'status':set(),'frame':{'after'},'preview':{'actor_uid'},'enroll':{'actor_uid','parameters','operation_id'},
             'revoke':{'actor_uid','parameters','operation_id'},'authenticate':{'actor_uid','operation_id','digest','nonce','label'}}
     method=request.get('method')
     if type(request.get('version')) is not int or request['version']!=1 or method not in fields or set(request)!={'version','method'}|fields[method]:raise ValueError('Unsupported face request')
     if uid not in {0,authority.config['owner_uid']}:raise PermissionError('Wrong face peer')
     if method=='status':return authority.status()
+    if method=='frame':
+        if type(request['after']) is not int or request['after']<0:raise ValueError('Invalid preview position')
+        return authority.frame(request['after'],pid,uid)     # owner uid only (root is refused inside), never audited
     if uid!=0 or request['actor_uid']!=authority.config['owner_uid']:raise PermissionError('Only authenticated root mechanism may request account operations')
     if method=='preview':return authority.status()
     if method=='authenticate':return authority.authenticate(request['actor_uid'],request['operation_id'],request['digest'],request['nonce'],request['label'])
@@ -182,7 +237,7 @@ def serve(conn,authority,audit,refusals):
             conn.settimeout(3);seen=ipc.credentials(conn);uid=seen[1]
             if uid not in {0,authority.config['owner_uid']}:raise PermissionError('Wrong face peer')
             stage='request'
-            value=handle(authority,uid,ipc.receive(conn,timeout=3),audit)
+            value=handle(authority,uid,ipc.receive(conn,timeout=3),audit,seen[0])
             stage='reply'
             ipc.send(conn,{'status':'ok','result':value})
         except Exception as exc:
@@ -200,6 +255,7 @@ def main():
     if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or info.st_mode&0o022:raise PermissionError('Unsafe face configuration')
     config=json.loads(path.read_text());store=Store('/var/lib/linxai-face/state.sqlite',uid=0)
     authority=FaceAuthority(config,store,CameraProcess(config['owner_uid'],config['camera_index']))
+    authority.preview_peer=session_gate()
     audit=RootAudit('/var/lib/linxai-face/audit.jsonl',module='face');slots=threading.BoundedSemaphore(4)
     refusals=Refusals(audit)
     socket_path=Path('/run/linxai-face/control.sock');system._directories(socket_path.parent,0)
@@ -209,6 +265,8 @@ def main():
         info=socket_path.lstat()
         if not stat.S_ISSOCK(info.st_mode) or info.st_uid!=0:raise PermissionError('Unknown face socket')
         socket_path.unlink()
+    try:face_preview.listen(authority.preview,str(socket_path.parent))     # root-only datagrams from the capture worker; display only
+    except Exception:pass          # no preview is not a reason to stop the face service; captures run the same without one
     def serve_one(conn):
         try:serve(conn,authority,audit,refusals)
         finally:slots.release()
