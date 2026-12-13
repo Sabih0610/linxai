@@ -1,0 +1,2 @@
+core     ready         agent answering for uid 1000; worker ok; queue 0
+voice    ready         voice packages installed; the desktop needs --voice-model with a local Whisper model

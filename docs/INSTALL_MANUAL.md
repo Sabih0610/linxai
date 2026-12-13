@@ -332,9 +332,10 @@ no demonstrated spoof resistance.
 
 ## Step 10. Optional: voice input
 
-*[not run on hardware]*
+*[packages and model installed and recognition of three synthesized clips from files checked on the lab VM, 13 December 2026; microphone not run]*
 
-1. Install the app with `--voice` (step 5).
+1. Install the app with `--voice` (step 5). The `voice` extra pins `av==16.1.0`: faster-whisper 1.2.1
+   fails on every transcription with `av` 19.
 2. Place a faster-whisper model directory on disk yourself. LINxAI never downloads
    weights.
 3. Start the desktop with its absolute path:
@@ -343,7 +344,9 @@ no demonstrated spoof resistance.
    linxai-desktop --voice-model /absolute/path/to/whisper-model
    ```
 
-4. `linxai --status` shows voice `ready` when the packages are installed.
+4. `linxai --status` shows voice `ready` when the packages are installed. It does not check the model
+   directory or the microphone. On Linux the user must be able to open `/dev/snd/*` (group `audio`,
+   or a console login); an SSH login cannot (`docs/evidence/voice-2026-12-13/OWNER_STEPS.md`).
 
 ## Step 11. Verify the install
 

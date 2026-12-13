@@ -1,0 +1,43 @@
+Resolved 28 packages in 6.77s
+Downloading onnxruntime (22.7MiB)
+Downloading ctranslate2 (40.7MiB)
+ Downloaded onnxruntime
+Downloading av (33.4MiB)
+ Downloaded ctranslate2
+Downloading numpy (15.8MiB)
+ Downloaded av
+Downloading hf-xet (4.1MiB)
+ Downloaded hf-xet
+Downloading tokenizers (3.2MiB)
+ Downloaded tokenizers
+ Downloaded numpy
+Downloading faster-whisper (1.1MiB)
+ Downloaded faster-whisper
+Prepared 26 packages in 1m 04s
+Installed 26 packages in 212ms
+ + anyio==4.16.0
+ + av==19.0.2
+ + cffi==2.1.1
+ + click==8.5.0
+ + ctranslate2==4.8.4
+ + faster-whisper==1.2.1
+ + filelock==4.2.6
+ + flatbuffers==25.12.19
+ + fsspec==2026.9.0
+ + h11==0.16.0
+ + hf-xet==1.8.0
+ + httpcore2==2.16.0
+ + httpx2==2.16.0
+ + huggingface-hub==2.4.0
+ + idna==3.20
+ + numpy==2.2.6
+ + onnxruntime==1.31.1
+ + packaging==26.3
+ + protobuf==7.36.2
+ + pycparser==3.12
+ + sounddevice==0.5.3
+ + tokenizers==0.23.3
+ + tqdm==4.70.1
+ + truststore==0.10.5
+ + typing-extensions==4.16.0
+ + webrtcvad-wheels==2.0.14

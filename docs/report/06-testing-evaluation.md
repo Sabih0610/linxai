@@ -854,7 +854,14 @@ critical service (completion plan section 6, item 7).
 
 ### 6.7.5 Voice and face hardware runs
 
-TODO: as listed in section 6.3.7.
+Partly done on 13 December 2026 (`docs/evidence/voice-2026-12-13/RESULTS.md`). The `voice` extra and the
+`Systran/faster-whisper-tiny.en` model (75 MB) were installed on the lab VM as the ordinary user. Three
+synthesized clips (Windows speech synthesizer, 16 kHz WAV, read from files; no microphone) went through the
+product's own `select_speech`, `load_model` and `transcribe`: "Show memory usage." (0.91 s), "is port 22
+blocked." (0.60 s) and "restart the ninks service" (0.55 s); the last is a mishearing of nginx, and the planner
+preview blocked it because `ninks.service` is not installed. The check also found that the locked `av` 19.0.2
+made every transcription fail, fixed by pinning `av==16.1.0`. Not done: a real microphone (the ordinary user is
+not in group `audio`; the owner step is written down), a real speaker, noise, and the 25-phrase corpus WER run.
 
 ### 6.7.6 24-hour soak
 

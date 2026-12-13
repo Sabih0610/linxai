@@ -61,8 +61,9 @@ approval window was opened with the console's exact command, so the Windows wind
 used (`docs/evidence/approval-coverage-2026-12-13/`). Network block and policy revoke were not trialled. The priority policy under load was
 not measured: both load attempts stalled the 2-vCPU VM (`docs/evidence/priority-load-2026-12-13/`).
 Automatic response is off by design: LINxAI detects, proposes bounded actions and requires
-approval. Face and voice sign-in have not been tested on real hardware, and the 24-hour soak has
-not been run. The manuals are
+approval. Face sign-in has not been tested on real hardware. Voice: the packages and the tiny English Whisper model are
+installed on the lab VM and three synthesized clips read from files were recognised (`docs/evidence/voice-2026-12-13/`);
+no real microphone, speaker or noise run has been made. The 24-hour soak has not been run. The manuals are
 [docs/USER_MANUAL.md](docs/USER_MANUAL.md) and [docs/INSTALL_MANUAL.md](docs/INSTALL_MANUAL.md); the
 thesis is in `docs/report/` and the slides are in `docs/presentation/`.
 
