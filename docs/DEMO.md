@@ -2,8 +2,8 @@
 
 Plan: COMPLETION_PLAN_2026-12-06.md section 10. Every step names what to type, what the
 audience should see, and the fallback if the VM or model is slow. Record each step once in
-the rehearsal and keep the clips as the backup video. Status (7 Dec 2026): written, **not yet
-rehearsed**; the rehearsal is part of the combined lab session (end of PROGRESS.md).
+the rehearsal and keep the clips as the backup video. Status (13 Dec 2026): written, **not yet
+rehearsed** (tab and button names were corrected against the desktop code on 13 Dec); the rehearsal is part of the combined lab session (end of PROGRESS.md).
 
 ## Before the audience arrives (30 minutes earlier)
 
@@ -29,18 +29,18 @@ rehearsed**; the rehearsal is part of the combined lab session (end of PROGRESS.
 ## 1. Plain English → typed preview → confirm → verified result (2 min)
 
 Desktop, Assistant tab:
-- Type `show memory usage`, press Preview. Point out: the action (`memory.usage`), parameters,
+- Type `show memory usage`, press Send. Point out: the action (`memory.usage`), parameters,
   "Checked again at dispatch", "Verified afterwards", the security line, and that the full
   preview below is exactly what Confirm binds to.
-- Confirm. Operations tab: the job moves to succeeded; the detail pane shows "Result:
-  succeeded, verified" and the output.
+- Press Confirm. Jobs tab: the job moves to succeeded; select it to read the result and the
+  output (tick "Show technical details" for the raw record).
 - Type `is port 443 blocked?`: a read-only `firewall.inspect` preview that needs administrator
   authorization (step 3 shows the prompt).
 Fallback: CLI `linxai --ask "show memory usage"` then `linxai --confirm ID --digest DIGEST`.
 
 ## 2. Follow-up, explain, timeline (2 min)
 
-- Type `restart linxai-lab-acceptance`, Preview, Confirm (the broker asks for the password:
+- Type `restart linxai-lab-acceptance`, Send, Confirm (the broker asks for the password:
   step 3). Then type `restart it` to show the follow-up re-planned and re-previewed.
 - Terminal: `linxai --explain JOB_ID` (plain-English explanation) and `linxai --timeline 20`.
 - `linxai --logs 20 --summary`, then `linxai --logs 10 --module broker` (standard audit fields).
@@ -49,25 +49,25 @@ Fallback: CLI `linxai --ask "show memory usage"` then `linxai --confirm ID --dig
 
 - The restart in step 2 raises the OS polkit prompt: type the password. Show that a wrong
   password or Cancel leaves the job failed with nothing changed.
-- Face (only if the camera trials passed): Security tab shows the challenge ("turn your head
+- Face (only if the camera trials passed): Settings tab shows the challenge ("turn your head
   left, then right"). Say plainly that face is per operation, never a login, primary is off by
   default and the password fallback always works.
 Fallback: skip face and say why (no qualified camera evidence).
 
 ## 4. Voice to preview (1 min)
 
-- Press "Voice input (local model)", say "show disk usage". The transcript fills the box and a
+- Press "Voice", say "show disk usage". The transcript fills the box and a
   preview appears; nothing runs until Confirm. Mention the model stays loaded between clicks.
 Fallback: play the recorded clip.
 
 ## 5. Security: detect, block, restore (3 min)
 
 - Terminal (owner, VM): `LINXAI_TEST_REDTEAM=1 python3 -B scripts/redteam_block.py --out runs/demo-block.json`
-- Security tab: the incident appears (`shell_network_connection` or `unusual_connection_attempt`)
+- Protection tab: the incident appears (`shell_network_connection` or `unusual_connection_attempt`)
   with target, uid and age; a later preview shows the warning line.
 - The bounded response blocks only that uid → address:port for a limited time (BPF LSM). The
   fixture's retries (bash, python, IPv4-mapped IPv6, MPTCP) fail; other ports still connect.
-- Show the block expiring (or revoke it: "Preview policy revocation" with the policy id).
+- Show the block expiring (or revoke it: "Remove block…" next to the block, then Confirm).
 Fallback: show `docs/evidence/vm-lab-2026-11-08/gate-e/` and the rehearsal clip.
 
 ## 6. DevOps recipe (2 min)
@@ -80,13 +80,14 @@ Fallback: show `docs/evidence/vm-lab-2026-11-08/gate-e/` and the rehearsal clip.
 
 - Type `what can srl1 do`: answered from the device profile, nothing to confirm.
 - Type `set the hostname of srl1 to demo-lab`: preview of the NETCONF change, Confirm, verified;
-  then restore it from the Operations tab ("Preview available restoration").
-- Assets tab: asset `plc`, Inspect device: Modbus points read (setpoint, pump, temperature).
+  then restore it from the Jobs tab (select the job, press "Undo…").
+- Devices tab: asset `plc`, "Read its values (smart device)": Modbus points read (setpoint, pump, temperature).
 
 ## 8. Evidence table (1 min)
 
 Close with a slide of gates A–H, the latest suite counts and the lab results (from
-docs/report/06-testing-evaluation.md and PROGRESS.md). Say what is not proven yet.
+docs/report/06-testing-evaluation.md and PROGRESS.md). Say what is not proven yet: the soak ran 13.05 hours, not 24; face and voice were not tested on real hardware; automatic response is off by design.
+(figures: `docs/evidence/soak-2026-12-12/README.md`).
 
 ## If something fails live
 

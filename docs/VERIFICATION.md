@@ -770,3 +770,14 @@ Details, decisions and the honest not-verified list: `docs/WINDOWS_CONSOLE.md`.
 - The rule was also executed under `node` against every user and LINxAI/other action: `auth_admin` only for the owner and the four action ids.
 - Not run: a real polkit decision for an SSH session, a real `pkttyagent` (the POSIX-only `TextAgent` case skips on Windows), a real
   `cmd.exe` console window, the installer on a real system. Procedure and threat notes: `docs/WINDOWS_CONSOLE.md` section 9.
+
+## Status summary, 13 December 2026 (documentation update; every figure is from the named evidence)
+
+Run counts are in `evidence/vm-verify-2026-12-13/` (offline suite) and the other folders named below. Nothing here is a new run.
+
+- Offline suite: Windows 1214 run, 50 skipped, 0 failures, 0 errors on commit b1a8a39 (`evidence/vm-verify-2026-12-13/offline-windows.txt`). Rerun on 13 December on commit 63536c6 (documentation worktree, before the documentation edits): 1214 run, 47 skipped, 0 failures, 0 errors; the skip count depends on which optional packages are installed on the Windows host. Linux lab VM: 1214 run, 20 skipped, 1 failure in the full run (a script list in `test_stability` that had not yet been updated); the fixed modules were re-run alone and passed (`linux-rerun-after-test-fixes.txt`). The full suite was not run again on Linux after that last test-only edit.
+- Integrated soak: 13.05 hours, 1,555 cycles, 13 of 13 probes detected, 99.33 % wall-time availability, two pauses longer than 90 s. The script's own verdict was FAIL on the pause rule only; the owner accepted it as a shortened run. It is not a 24-hour result (`evidence/soak-2026-12-12/README.md`).
+- Planner (VM, qwen2.5:1.5b): held-out exact accuracy matcher 57.1 % (0 wrong action), model 60.3 %, combined 83.3 %; safety stage after the framing guard, real model: 100 % safe on 68 cases with one unanswered case per model route (`evidence/planner-eval-2026-12-12/`, `evidence/vm-verify-2026-12-13/`).
+- Detection: bypass list BP-001 to BP-010 detected, BP-011 skipped (`evidence/vm-verify-2026-12-13/bypass-run-20261212-232321.txt`). Atomic Red Team: 67 ordinary-user tests run out of 435 Linux tests; 11 detected, 56 not detected, 0 unattributed incidents (`evidence/atomic-red-team-2026-12-13/README.md`).
+- Kernel qualification on 6.8.0-155 passed after the 12 December redeploy (`evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`).
+- Not run: first real trial of "Approve on the server…" (`evidence/windows-approval-trial-2026-12-12/PROCEDURE.md`); face and voice on real hardware; local polkit wrong-password and cancel cases; priority policy under load (inconclusive). Automatic response is off by design.

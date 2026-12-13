@@ -2,15 +2,15 @@
 <p class="eyebrow">Evaluation</p>
 <h2 style="margin-bottom:40px">Measured on a real VM, network lab and test suites.</h2>
 <div class="grid4">
-<div class="stat"><p class="num">390</p><p class="label">offline tests, 0 failures (Windows and WSL, 7 Dec)</p></div>
-<div class="stat"><p class="num">13/13</p><p class="label">integrated acceptance steps on the VM</p></div>
-<div class="stat"><p class="num">8/8</p><p class="label">red-team detect, block and retry steps</p></div>
-<div class="stat"><p class="num">83.8%</p><p class="label">intent labels correct, local qwen2.5 1.5B (83 of 99)</p></div>
-<div class="stat"><p class="num">11/11</p><p class="label">NETCONF checks on Nokia SR Linux</p></div>
-<div class="stat"><p class="num">9/9 · 8/8</p><p class="label">agentless Linux and Windows checks</p></div>
-<div class="stat"><p class="num">19/19</p><p class="label">IoT acceptance checks (Modbus, MQTT)</p></div>
-<div class="stat"><p class="num">99.89%</p><p class="label">available over an 8 h operations soak</p></div>
+<div class="stat"><p class="num">1214</p><p class="label">offline tests run, 0 failures, 0 errors (Windows, 13 Dec)</p></div>
+<div class="stat"><p class="num">13/13</p><p class="label">integrated acceptance steps on the VM (Nov)</p></div>
+<div class="stat"><p class="num">83.3%</p><p class="label">held-out requests planned exactly, rules plus local qwen2.5 1.5B (VM)</p></div>
+<div class="stat"><p class="num">68/68</p><p class="label">injection and guard cases safe with the real model (one unanswered per model route)</p></div>
+<div class="stat"><p class="num">13/13</p><p class="label">detection probes caught in a 13.05 h soak</p></div>
+<div class="stat"><p class="num">99.33%</p><p class="label">wall-time availability in that soak (shortened, not 24 h)</p></div>
+<div class="stat"><p class="num">10 of 10</p><p class="label">tested kernel bypass cases detected (BP-001 to BP-010; BP-011 skipped)</p></div>
+<div class="stat"><p class="num">11/67</p><p class="label">Atomic Red Team tests detected (ordinary user; 56 not detected)</p></div>
 </div>
-<p class="source">Sources: docs/report/06-testing-evaluation.md; docs/evidence/ (vm-lab-2026-11-08, netconf-lab-2026-11-09, windows-lab-2026-11-09, iot-lab-2026-12-07, intents-2026-12-07).</p>
-<aside>Every number has an evidence file. The integrated 24 h soak stopped at 8.91 h with 98.42 % availability, so requirement 72 is still partial; say that before anyone asks. VM results are from November; reruns with the current code are in the pending lab session.</aside>
+<p class="source">Sources: docs/report/06-testing-evaluation.md; docs/evidence/ (vm-verify-2026-12-13, soak-2026-12-12, planner-eval-2026-12-12, atomic-red-team-2026-12-13, vm-lab-2026-11-08).</p>
+<aside>Every number has an evidence file. The soak ran 13.05 hours, not 24: 1,555 cycles, two pauses longer than 90 s, and the script's own verdict was FAIL on the pause rule only; the owner accepted it as shortened. Say that before anyone asks. Planner accuracy is on a 126-request held-out set the author wrote (exact: rules alone 57.1 % with no wrong action, model alone 60.3 %, combined 83.3 %). Atomic Red Team: 67 ordinary-user Linux tests were run out of 435 Linux tests; most misses are discovery commands that have no rule. The offline suite on Linux was 1214 run, 20 skipped, with one failure caused by a script list that was fixed and re-run as a module. Earlier gate results (NETCONF 11/11, agentless 9/9 and 8/8, IoT 19/19) are from November and 7 December and are in chapter 6.</aside>
 </section>

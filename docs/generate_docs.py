@@ -7,6 +7,12 @@
 # - PHASE_STATUS.md
 # - README.md
 #
+# NOTE (13 December 2026): this generator only reproduces the May 2026 prototype text of
+# SRS.md, SDS.md, PHASE_STATUS.md and README.md. Running it overwrites the historical-status
+# notes added to the top of those files and the current docs/README.md notes. Do not run it
+# for the current thesis or manuals: the thesis is docs/report/*.md and the slides are
+# docs/presentation/project/.
+#
 # Run:
 #   python3 docs/generate_docs.py
 

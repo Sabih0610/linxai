@@ -145,11 +145,15 @@ are stated here so that later chapters are read correctly.
 
 - Face authorization and voice input have no hardware evidence yet (gate G).
 - The kernel enforcement program was changed in week 1 (IPv4-mapped IPv6, MPTCP, TCP Fast
-  Open). It compiled and attached on the VM kernel 6.8.0-155, but qualification failed on a
-  probe defect, which was then fixed. Requalification on that kernel has not yet run
-  (`docs/PROGRESS.md`, 7 December entry).
-- The 24-hour soak (requirement 72) stopped at 8.9 hours by owner decision and must be
-  repeated.
+  Open). Qualification failed on a probe defect on 7 December and passed on kernel 6.8.0-155
+  after the fix and a root redeploy on 12 December
+  (`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`). The red-team block with the
+  new modes and the restart and reboot checks have not been rerun.
+- The 24-hour soak (requirement 72) has not been run. The longest integrated run was 13.05
+  hours, accepted by the owner as a shortened run (`docs/evidence/soak-2026-12-12/README.md`).
+- Approving an administrator action from the Windows console ("Approve on the server…") is
+  implemented and unit-tested, but its first real trial has not been run
+  (`docs/evidence/windows-approval-trial-2026-12-12/PROCEDURE.md`).
 
 TODO: update this subsection at code freeze.
 

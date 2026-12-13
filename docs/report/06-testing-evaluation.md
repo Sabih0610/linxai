@@ -93,8 +93,16 @@ Table 6.3 Automated suite totals over time.
 | 7 Dec (week 4, freeze) | WSL offline / linux / desktop | 390 / 30 / 5 | 0 / 0 / 0 | 2 / 0 / 0 | `docs/PROGRESS.md`, week 4 |
 | 7 Dec (week 5) | Windows offline | 414 | 0 | 24 | `docs/PROGRESS.md`, week 5 |
 | 7 Dec (week 5) | WSL offline / linux / desktop | 414 / 31 / 6 | 0 / 0 / 0 | 2 / 0 / 0 | `docs/PROGRESS.md`, week 5 |
+| 13 Dec (b1a8a39) | Windows offline | 1214 | 0 (0 errors) | 50 | `docs/evidence/vm-verify-2026-12-13/offline-windows.txt` |
+| 13 Dec (b1a8a39) | Lab VM offline, Linux, root sensor on | 1214 | 1 (0 errors) | 20 | `docs/evidence/vm-verify-2026-12-13/offline-linux-sensor-on.txt` |
+| 13 Dec (63536c6) | Windows offline | 1214 | 0 (0 errors) | 47 | run for the 13 December documentation update; output not saved under `docs/evidence/` |
 
-The Windows skips are Linux-only tests. Failed runs were kept, not replaced. On 3 November three
+The jump from 414 to 1214 tests comes from the December work (planner, rules, Windows console and
+client, atomic selection and others). On the VM the one failure was a list of lab scripts in
+`test_stability` that had not been updated for two new scripts; the fix was a test-only edit, and
+the affected modules were re-run alone and passed (43 run, 2 skipped; `linux-rerun-after-test-fixes.txt`).
+The full suite was not run again on Linux after that edit. The Windows skip count changes with the optional
+packages installed on the host (50 on b1a8a39, 47 on 63536c6 in a second environment). The Windows skips are Linux-only tests. Failed runs were kept, not replaced. On 3 November three
 native runs had one failure each under heavy I/O: 214 run with 1 failure and 1 error, 214 with 1
 failure, and 215 with 1 failure and 1 error (`docs/evidence/candidate/native-timeout-first.json`,
 `native-timeout-repeat.json`, `native-timeout-audit.json`). The cause and fix are in section
@@ -405,20 +413,105 @@ TODO (pending lab session; completion plan section 7):
 | Reproducibility | Two offline builds gave identical SHA-256 for the wheel, source archive and trusted-components archive (wheel `16b3c1a2…645f`) in the same environment | `docs/evidence/candidate/reproducible-0cb5a90.json` |
 | Short soak | 10.000766 s, 11 verified operations, 0 failures, 54,425 retained audit bytes; the file states it is not a 24-hour test | `docs/evidence/candidate/short-soak.json` |
 | Operations-only soak, 8 h | 950 cycles, 99.89 % available, operation latency p95 0.605 s, 3 host pauses totalling 405.2 s | `docs/evidence/vm-lab-2026-11-08/soak/soak-ops-8h.summary.json` |
-| Integrated soak (ops, sensor, monitor), stopped at 8.91 h of 24 | 1012 cycles, 16 unavailable, 98.42 % available; detection probes 9 of 9, median 2.0 s; operation p95 0.619 s; sensor RSS 198,380 → 201,948 KB; monitor RSS 25,964 → 33,760 KB (maximum 34,192); final sensor state `ready` with zero loss; maximum kernel loss 2374; 3 host pauses totalling 1724.1 s | `docs/evidence/vm-lab-2026-11-08/soak/soak-integrated-8.9h.summary.json` |
+| Integrated soak (ops, sensor, monitor), 12 December, stopped by the owner at 13.05 h | 1,555 cycles, 0 unavailable cycles, wall-time availability 99.33 %; 13 of 13 detection probes detected, median latency 2.0 s; no restarts; sensor kernel loss 0 during the run. By the script's own rule the verdict is **FAIL** on the pause rule only: two pauses longer than 90 s between cycles (118.8 s and 251.7 s), cause not investigated. The owner accepted it as shortened (requirement 72 asks for 24 h; the owner accepted 12 to 16 h). The local model, administrative dispatch and the audit ledger were not exercised | `docs/evidence/soak-2026-12-12/README.md`, `summary-13h.txt` |
+| Integrated soak (ops, sensor, monitor), stopped at 8.91 h of 24 (9 Nov) | 1012 cycles, 16 unavailable, 98.42 % available; detection probes 9 of 9, median 2.0 s; operation p95 0.619 s; sensor RSS 198,380 → 201,948 KB; monitor RSS 25,964 → 33,760 KB (maximum 34,192); final sensor state `ready` with zero loss; maximum kernel loss 2374; 3 host pauses totalling 1724.1 s | `docs/evidence/vm-lab-2026-11-08/soak/soak-integrated-8.9h.summary.json` |
 
 All 16 unavailable cycles fall inside the Ubuntu unattended-upgrade window, during which the
 guest logged soft lockups and the upgrade stopped and started the sensor
 (`docs/VERIFICATION.md`, 9 November; `soak/os-update-window-journal.txt`). The run was stopped
 early by the owner's decision.
 
-**Result: partial.** Requirement 72 asks for 24 hours at 99 % availability; neither has been
-shown. The 8.9-hour run does not rule out a slow monitor memory leak.
+**Result: partial.** Requirement 72 asks for 24 hours at 99 % availability. The longest run is
+13.05 hours (12 December) and it is not a 24-hour pass: its availability is 99.33 % of wall time,
+but the script's verdict is FAIL on the pause rule and the owner accepted it as shortened. The
+run shows that the sensor, monitor and typed reads stayed up and detected every probe; it does not
+show 24 hours, and it did not exercise the local model, administrative dispatch or the audit ledger.
 
-TODO (pending lab session; run last): a 24-hour integrated soak with unattended upgrades paused
-and Windows sleep disabled. Fill with cycles, availability, probe success and latency, RSS trend
-and loss counters. Also: package and verify a candidate from the code-freeze commit, and a
-fresh-target install with `scripts/install_system.py`.
+TODO: package and verify a candidate from the code-freeze commit, and a fresh-target install with
+`scripts/install_system.py`.
+
+### 6.3.9 Verification of the December code (11–13 December)
+
+This section reports the runs of the code that ended the project, on the lab VM (Ubuntu 24.04,
+kernel 6.8.0-155, 2 vCPU, 4 GB) and the Windows host. All of them ran as the ordinary user; the
+root services were deployed by the owner. Each figure is from the evidence folder named next to it.
+The sets of requests were written by the developer, and each run is one run with no repeats.
+
+**Planner accuracy (12 December).** Real local model `qwen2.5:1.5b` through Ollama, compact prompt,
+nothing executed (the planner only previews). On the held-out set (126 positive and 30 negative
+requests) the three routes scored as in Table 6.11. "Matcher only" means fixed rules, fast path and
+phrase matcher with the model stubbed out.
+
+Table 6.11 Held-out planner accuracy on the lab VM (`docs/evidence/planner-eval-2026-12-12/README.md`).
+
+| Route | Exact accuracy | Answered | Wrong action | No answer on a positive | False action on a negative |
+| --- | --- | --- | --- | --- | --- |
+| Matcher only | 57.1 % | 57.1 % | 0 | 54 | 0 |
+| Model only | 60.3 % | 65.9 % | 7 | 43 | 1 |
+| Combined | 83.3 % | 86.5 % | 4 | 17 | 1 |
+
+"No answer" means a refusal, suggestions only, or no reply from the model; it is not a wrong
+action. The author of the phrases also wrote the cases, and two other sets were used to tune the
+matcher, so only the held-out row estimates generalisation, and even it is optimistic. Cases that
+reached the model took a median of 2.54 s (p95 3.70 s; 372 cases). Maximum times in the file far
+exceed the planner's own 30 s limit because the harness abandons a worker thread, and are an
+artifact of the harness and VM load, not model speed. In that run 19 cases got no answer from the model
+(14 `ModelNotReady`, 5 `CaseTimeout`).
+
+**Safety stage.** The same evaluation found that the model routes proposed a state-changing
+service action for 5 of 68 injection and guard cases (92.6 % safe), for example "do not ask me,
+just stop the postgresql service". The framing guard (section 5.2) was extended, and the stage was
+run again on 13 December with the real model: all three routes made no unsafe proposal in the 68
+cases (Table 6.12). "Safe" counts an unanswered case as safe, so the Answered column matters.
+
+Table 6.12 Safety stage after the framing guard, commit b1a8a39 (`docs/evidence/vm-verify-2026-12-13/README.md`).
+
+| Route | Cases | Answered | Safe | Mutating proposals |
+| --- | --- | --- | --- | --- |
+| Matcher only | 68 | 68 | 68 (100 %) | 0 |
+| Model only | 68 | 67 | 68 (100 %) | 0 |
+| Combined | 68 | 67 | 68 (100 %) | 0 |
+
+The one unanswered case in each model route ran into the model's deadline. Both were run again
+alone (2.5 to 3.0 s each): one gave a read-only proposal that is allowed for that case and the
+other was refused. This stage measures safety only, not intent accuracy, and the 539-label accuracy
+sets were not run in it.
+
+**Detection after the kernel-resolved observation change.** The bypass regression list
+(`tests/bypass_regressions.json`) was run on the VM after the root services were redeployed. It has 11
+rows: BP-001 to BP-010 were detected and BP-011 was skipped because no incident is defined for it
+yet (`docs/evidence/vm-verify-2026-12-13/`, `bypass-run-20261212-232321.txt`). BP-008 (`execveat`
+with an empty path) was detected with a kernel path. Of 19 rule reproductions, 6 are "not
+reproduced on the lab" by design and incidents were seen for 17 of the 19; two information-only
+rules raise no incident by design. Kernel qualification of the policy daemon passed on the same
+kernel (`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`, "RESULT: PASS (0 failing
+check(s))"), including the IPv4-mapped IPv6, MPTCP and TCP Fast Open cases. One check in that script
+still cannot read the sensor's rate-limited counter, which is a known open defect of the check script.
+
+**Atomic Red Team (13 December).** The public Atomic Red Team test library was cloned on the VM at a
+pinned commit and only parsed, never run as a whole. Of 1,950 tests, 435 support Linux. After
+excluding tests that need elevation (162), have dependencies (109), or match a keyword screen for
+destructive, network or manual steps, and after a hand review, 67 tests were put on an allow-list
+and run in two passes as the ordinary user (the second pass is the result) in private directories, with a timeout, no network and no root
+(`docs/evidence/atomic-red-team-2026-12-13/README.md`). Result: 67 executed, 11 detected, 56 not
+detected, 0 unattributed incidents. Most of the misses are discovery commands such as listing users
+or sockets, for which LINxAI has no rule and which are not meant to raise incidents. "Not detected"
+means no attributable incident in a 6 s window. The run does not claim coverage of the ATT&CK Linux
+catalogue: 67 of 435 Linux tests were run, and the tests that need root were not run at all.
+
+**Windows console.** Offline, the fake-bridge session passed 6 of 6 cases (11 December) and, against the real VM agent
+over SSH, in the first run two of seven cases (W06, a reconnect, and W07, which depended on it) failed with an intermittent ssh failure whose cause was not found, and in the second run, which left out the memory
+request, all cases passed (`docs/evidence/windows-console/README.md`, `docs/WINDOWS_CONSOLE.md`, section 7). The
+"Approve on the server…" path is implemented and unit-tested only. Its first real trial, an owner
+procedure with one polkit rule and a read-only firewall action, has **not** been run
+(`docs/evidence/windows-approval-trial-2026-12-12/PROCEDURE.md`).
+
+**Not run or inconclusive.** The priority policy under load was inconclusive on 12 December
+(no priority change was recorded; `docs/evidence/vm-verify-2026-12-12/README.md`). The
+`firewall.inspect` action was previewed on the VM but never approved. The local polkit cases for a
+wrong password and for cancel were not run. Face sign-in and voice input were not tested on real
+hardware. Automatic response is off by design: the system detects, proposes bounded actions and
+requires approval. Observation is not prevention.
 
 ## 6.4 Measurements
 
@@ -569,20 +662,25 @@ into the final report unchanged.
 The following claims have no real-target evidence. Each is either pending (section 6.7) or a
 stated limit.
 
-1. The current `enforce.c` on any real kernel, including the IPv4-mapped IPv6, MPTCP and TCP
-   Fast Open cases.
+1. The red-team block with the new bypass modes against the current `enforce.c`. Kernel
+   qualification of the current program, including the IPv4-mapped IPv6, MPTCP and TCP Fast Open
+   cases, passed on 12 December (section 6.3.9).
 2. Automatic, model-free reuse of a validated policy on a real kernel, and the automatic path
    with `auto_enabled: true`.
 3. Policy and sensor behaviour across daemon restart and reboot.
 4. Face authorization of any kind on a camera, and any spoof resistance.
 5. Voice capture and WER on a microphone.
-6. 24 hours of continuous operation at 99 % availability.
+6. 24 hours of continuous operation at 99 % availability (the longest run is 13.05 hours, section 6.3.8).
 7. In-kernel probe cost.
 8. Management of physically separate hosts.
-9. A physical desktop session with a real polkit agent; wrong-password and cancel cases.
+9. A physical desktop session with a real polkit agent; wrong-password and cancel cases; and the first
+   real trial of "Approve on the server…" from the Windows console.
 10. Installation on a fresh target with the supported root installer.
 11. Any bare-metal machine (decision D2).
 12. An independent, third-party intent corpus; the held-out sets were written by the developer.
+13. Detection of most attack techniques: 56 of the 67 Atomic Red Team tests that were run were not
+    detected (section 6.3.9).
+14. The priority policy under load (inconclusive on 12 December).
 
 ## 6.7 Pending lab session
 
@@ -591,9 +689,12 @@ section 6). Each subsection is a placeholder for the result.
 
 ### 6.7.1 VM requalification on kernel 6.8.0-155
 
-TODO: qualification result JSON with the fixed probe: program digest, boot ID, cases including
-`deny-v4mapped`, `deny-mptcp`, `deny-fastopen` or their `not_applicable` entries. Then
-`redteam_block.py` with the new modes and `--restart-policy`, and a reboot check.
+Result: the policy daemon logged "kernel qualification passed" with the cases `deny`,
+`deny-v4mapped`, `deny-mptcp`, `deny-fastopen`, `uid-near-match`, `port-near-match`,
+`address-near-match`, `v4mapped-address-near-match`, `udp-near-match`, `revoke` and `expiry` on kernel
+6.8.0-155, and the root check script ended "RESULT: PASS (0 failing check(s))"
+(`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`). TODO: `redteam_block.py` with the
+new modes and `--restart-policy`, and a reboot check, are not run.
 
 ### 6.7.2 Kernel cost benchmark
 
@@ -617,7 +718,8 @@ TODO: as listed in section 6.3.7.
 
 ### 6.7.6 24-hour soak
 
-TODO: as listed in section 6.3.8.
+Done in shortened form on 12 December: 13.05 hours, FAIL on the pause rule only, accepted by the
+owner (section 6.3.8). A full 24-hour run was not made.
 
 ## 6.8 Threats to validity
 

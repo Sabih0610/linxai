@@ -3,8 +3,10 @@
 This manual is for an operator who uses an installed copy of LINxAI on Linux.
 Installation is in [INSTALL_MANUAL.md](INSTALL_MANUAL.md).
 
-Written 7 December 2026 from the code on branch `feat/mern-recipe`. Where a feature has
-not been proven on real hardware or on the lab VM, this manual says so.
+Written 7 December 2026 and updated 13 December 2026 so that the window, tab and button
+names match the desktop code (`ui/desktop.py`). Where a feature has not been proven on real
+hardware or on the lab VM, this manual says so. The desktop window is the main way to use
+LINxAI. The command line (section 8) is a second, smaller interface.
 
 ## 1. What LINxAI is
 
@@ -93,77 +95,125 @@ systemd user service has not been tested with password prompts.
 
 ## 4. The desktop window
 
-The window has six tabs. The status bar at the bottom shows the agent connection.
-The window refreshes jobs, status and security every 1.5 seconds.
+The window title is "LINxAI — your Linux assistant". It has a **status strip** along the
+top, seven tabs under it, and a status bar at the bottom that shows the connection to the
+agent. The window refreshes itself every 1.5 seconds, so you do not need to reload it.
+
+The tabs, left to right, are **Assistant**, **Protection**, **Jobs**, **Devices**,
+**Health**, **Activity** and **Settings**.
+
+**Status strip.** Five words show whether the parts LINxAI needs are working: **Core**
+(the background agent), **Admin helper** (the root broker), **Sensor** (the kernel
+sensor), **Blocking** (the service that installs blocks) and **AI model**. Each shows
+`ready`, `degraded` or `not running`. Hover over a word to read what it means and how to
+fix it. When LINxAI records a new security incident and you are not on the Protection tab,
+a notice bar appears under the strip with **View** (opens the Protection tab) and **Dismiss**.
 
 ### 4.1 Assistant
 
-| Control | What it does |
-| --- | --- |
-| Text box | Type a request. Press Enter or **Preview**. Editing the text cancels any preview on screen. |
-| **Preview** | Sends the text to the agent. Shows the preview below. |
-| **Confirm selected preview** | Queues the previewed job. Enabled only when there is something to confirm. |
-| **Cancel queued job** | Cancels the preview on screen, or the job selected in Operations, if it has not reached a phase that cannot be cancelled safely. |
-| **Inspect uncertain job** | For the job selected in Operations whose outcome is unknown: runs a read-only check to find out what happened. |
-| **Voice input (local model)** | Records one short request and puts the transcript in the text box, then previews it. Enabled only with `--voice-model`. |
-
-### 4.2 Operations
-
-A table of jobs (Job, Action, State, Operation ID). Select a row to see its detail:
-action, parameters, result, whether it was verified, output and errors.
+This is the main screen. Type a request in plain English, for example `show memory usage`,
+`is ssh running` or `create file report.txt`. LINxAI replies with a card in the
+conversation.
 
 | Control | What it does |
 | --- | --- |
-| **Preview available restoration** | For the selected job, previews the undo that the job captured (device interface or feature change, IoT point write, process priority). Only shown as available when the job recorded one. A restoration is valid for 300 seconds and only if the target has not changed since. |
+| Text box | Type a request. Press Enter or **Send**. |
+| **Send** | Sends the request to the agent. A preview card appears. Nothing has run yet. |
+| **Voice** | Records one short request and fills the text box, then previews it. It shows "Voice (not set up)" and is disabled unless the desktop was started with `--voice-model` (section 12). |
+| Suggestion buttons | **Show disk usage**, **Check system health**, **Any threats?** and **What is using the CPU?** appear in the first message. |
+| **Confirm** (on a preview card) | Runs the previewed action. It stays disabled for a moment after the card appears, so you cannot press it by accident. |
+| **Cancel** (on a preview card) | Throws the preview away. Nothing runs. |
+| **Details** (on a preview card) | Shows the full preview record that Confirm is bound to (section 5). |
+| **Stop** (on a running card) | Stops a job that is still waiting, or a read-only job that is running. |
+| **Cancel** (while LINxAI is thinking) | Stops waiting for the local model. |
+| **Undo…** (on a finished card) | Shows a preview of the recorded undo for that job, if it has one. |
 
-Job states: `preview`, `queued`, `validating`, `dispatching`, `succeeded`, `failed`,
-`cancelled`, `unknown` (outcome not known; use **Inspect uncertain job**),
-`review_required` and `interrupted_before_dispatch`. LINxAI never retries a job
-automatically after an uncertain dispatch.
+Type `help` to see example requests. Type `any threats?` to get a short answer from the
+Protection tab.
 
-### 4.3 Assets
+### 4.2 Protection
 
-Shows the latest device inspection and the agent status as short lines (configured assets,
-workspace, queue size, face status) rather than raw JSON.
-
-| Control | What it does |
-| --- | --- |
-| Asset name box | A name from `~/.linxai/assets.json`. |
-| Interface box | An interface from that asset's `ports` list, for example `port1`. |
-| **Preview development device initialization** | Previews `device.initialize` for a `development_file` asset (creates its state file). |
-| **Inspect device** | Reads the device now (`device.inspect`) and shows the result. Works for `development_file` and `netconf` assets. |
-| **Preview interface up / down** | Reads the device, then previews `device.interface.set` bound to what it read. |
-
-### 4.4 Security
-
-Shows the monitor state, recent incidents, learned anomalies and response policies
-(section 10).
+Shows whether LINxAI is watching this computer and what it has seen (section 10). A large
+banner says **Protected**, **Attention needed**, **Starting…** or **Checking…**, with the
+reason below it.
 
 | Control | What it does |
 | --- | --- |
-| ID box | An incident ID (for a response) or a policy ID (for revocation). Copy it from the list above. |
-| **Preview bounded incident response** | Builds a scoped block for the incident's exact address and port (section 10.3). |
-| **Preview policy revocation** | Previews `response.policy.revoke` for a policy ID. |
-| **Preview face enrollment (password required)** | Previews `auth.face.enroll` (section 13). |
-| **Preview face revocation** | Previews `auth.face.revoke`. |
+| **Explain** (on an incident) | Says in plain English what was seen and what it means. |
+| **Respond…** (on an incident) | Prepares a limited, temporary block of the connection. You see a preview first (section 10.3). Disabled when the incident is not a network connection, or was already responded to. |
+| **Remove block…** (on an active block) | Shows a preview for removing the block (section 10.4). |
+| **Restore speed…** | Appears under "Waiting for you" for a program that the priority policy slowed down (section 11). |
 
-A line below the buttons shows any camera challenge in progress, or says that the OS
-password is used.
+The page also lists **Recent incidents**, **Active blocks** and, when there are any,
+**Unusual, but not an incident**. A line says whether blocking is available. It always
+says that LINxAI never blocks anything by itself unless the owner has turned automatic
+reuse on.
 
-### 4.5 Activity
+### 4.3 Jobs
 
-One line per job, newest first: age, state, action, job ID and operation ID.
+A table of everything you confirmed, newest first (columns **When**, **What**, **State**,
+**Job id**). Select a row to read its result in the box below it.
 
-### 4.6 Health
+| Control | What it does |
+| --- | --- |
+| **Explain in plain English** | Explains the selected job. |
+| **Undo…** | Previews the undo that the job recorded (device port or setting change, IoT value, process priority). Only works when the job recorded one. An undo is valid for 300 seconds and only if the target has not changed since. |
+| **Check what happened** | For a job whose outcome is unclear: reads the current state (read-only) and reports it. |
+| **Stop job** | Stops a job that is still waiting, or a read-only job that is running. |
+| **Show technical details** | Shows the parameters, checks and raw result instead of the short text. |
 
-A table of assets with their latest health state, the time of the last check and a short
-summary, a **Check selected asset now (read-only)** button, and notes with warnings and
-failures underneath. See section 9.5.
+LINxAI never retries a job automatically after an uncertain dispatch.
+
+### 4.4 Devices
+
+Other computers and devices you set up in `~/.linxai/assets.json` (section 9). Click a
+row on the left to fill in the device name. Every change on this tab first becomes a
+preview card on the Assistant tab.
+
+| Group | Buttons |
+| --- | --- |
+| 1. Which device | **Read its state**, **Read its values (smart device)** |
+| Network port | **Turn on…**, **Turn off…** (give the port name, for example `port1`) |
+| Device setting | **Preview change…** (setting name and JSON values) |
+| Smart or industrial device value | **Preview change…** (value name and new value) |
+| Advanced action | **Preview…** (pick any action and give its parameters as JSON; it is still a preview) |
+| Practice device | **Create practice device…** (a harmless file in your workspace for trying the buttons) |
+
+### 4.5 Health
+
+A table of your devices with **Device**, **Type**, **State**, **Last check** and
+**Summary**, a **Check selected device now (read-only)** button, and notes with warnings
+and failures underneath. See section 9.5.
+
+### 4.6 Activity
+
+The record of what LINxAI did and saw.
+
+| Control | What it does |
+| --- | --- |
+| **Timeline** | The short story of recent events. Ids are shown in square brackets. |
+| **Audit records** | The detailed log. |
+| **Show:** lists | Filter by module (for example `security`, `broker`) and by level (`warning`, `error`). |
+| Id box and **Explain** | Paste the id of a job or incident to have it explained. |
+
+### 4.7 Settings
+
+| Group | What it shows |
+| --- | --- |
+| **Is everything running?** | Each part of LINxAI in words (background service, administrator helper, threat sensor, blocking service, face sign-in, voice input, local AI model, remote computers, activity record). **Check again** refreshes it. |
+| **Approving administrator actions** | Face sign-in status and the buttons **Set up face sign-in…** and **Remove face sign-in…** (section 13). The password always remains available. |
+| **Voice input** | Whether a speech model is set up. |
+| **This computer** | Agent status: workspace, queue size and similar facts. |
+
+The window has no password field. It never sees your Linux password.
 
 ## 5. Reading a preview
 
-The top of a preview is a short summary. Under it is the full preview record. Confirm
-binds to the whole record, so read it if anything looks wrong.
+A preview card is headed "LINxAI — please check, then confirm". It shows a one-line
+title, then **Where** (this computer or a named device), **Risk** (none, low, medium or
+high) and **Password needed**. Recent security warnings and notes follow. Press **Details**
+for the full preview record. Confirm binds to the whole record, so read it if anything
+looks wrong. The table below describes the lines of that full record.
 
 | Line | Meaning |
 | --- | --- |
@@ -172,7 +222,7 @@ binds to the whole record, so read it if anything looks wrong.
 | Device | For device actions: the asset name and platform. |
 | Checked again at dispatch | Mandatory checks, for example `service_exists`, `trusted_executable`, `workspace_safe`. They run again just before the action. |
 | Verified afterwards | Postconditions, for example `service_active_state`. A job only counts as verified if these pass. |
-| Preview valid for 60s | You must confirm within 60 seconds. |
+| Preview valid for 60s | You must confirm within 60 seconds. The card counts down ("Valid for 42 s"); after that it expires and you ask again. |
 | Security warnings | Recent incidents on this host, newest first. They are advice only. They do not block or authorize anything. |
 | Security: ... | `no recent incidents`, `the monitor has not recorded state`, `incident state could not be read` or `no monitor configured`. |
 | Conflict analysis | Known conflicts with the current state, with safer alternatives. If the analysis finds a **certain failure**, Confirm is refused; preview again after fixing the cause. |
@@ -184,7 +234,7 @@ Why Confirm is needed:
 - The confirmation binds a digest of the exact action, parameters, target, account and
   workspace. If any of these change between preview and Confirm, the job is refused.
 - Read-only answers that need no action (for example, a device capability question)
-  show **"Answer (information only; nothing to confirm)"** and Confirm stays disabled.
+  show an information card with nothing to confirm.
 - A preview longer than 65,536 characters cannot be confirmed. Make the request smaller.
 
 ## 6. Requests that work
@@ -322,7 +372,7 @@ device per request.
 Other phrasings go to the model, which may only choose among the features the profile
 marks usable. Every address, number and name the model fills in must appear in your
 request. Features the profile marks unsupported or warned are refused with the reason.
-Interfaces can also be turned up or down from the Assets tab.
+Ports can also be turned on or off from the Devices tab.
 
 ### 6.8 Follow-ups
 
@@ -373,7 +423,7 @@ What happens when you confirm one:
    Linux password. Your account must be allowed to authenticate as an administrator
    (on Ubuntu: a member of the `sudo` group).
 4. If face authorization is installed, enrolled, qualified and switched on as primary,
-   the broker tries the camera first. The Security tab shows the challenge, for example
+   the broker tries the camera first. The Settings tab shows the challenge, for example
    "turn your head left, then right". Any face failure falls back to the password.
    Face as primary is **off by default**.
 5. The broker runs the action and verifies it. The grant is bound to that one operation
@@ -386,7 +436,8 @@ The command line cannot run admin actions directly: `linxai service.restart ...`
 refused. Use the desktop or `linxai --ask` and `--confirm` (section 8).
 
 The password dialog from the desktop has not been recorded as tested. The lab runs used
-a text polkit agent (`pkttyagent`) at the VM console.
+a text polkit agent (`pkttyagent`) at the VM console. The cases "wrong password" and
+"cancel" on a local desktop polkit agent have not been run.
 
 ## 8. Command line
 
@@ -592,10 +643,14 @@ listed services on Linux and Windows hosts; `device.inspect` on network devices;
 ### 10.1 What is watched
 
 The root sensor (eBPF, BCC) captures process starts, file opens and network connects.
-`linxai-monitor` reads those events as your account and applies nine fixed rules, for
-example: a shell with its input on a TCP socket, a renamed attack tool, a write to a
+`linxai-monitor` reads those events as your account and applies fixed rules (no model is
+involved), for example: a shell with its input on a TCP socket, a renamed attack tool, a write to a
 startup or `authorized_keys` file, a non-root read of `/etc/shadow`, a program run from
-`/tmp`, or a connection to a port such as 4444. Full list: [MONITORING.md](MONITORING.md).
+`/tmp`, or a connection to a port such as 4444. Some rules are re-written by hand from
+public Falco and Sigma rule sets; each such incident names its source (see
+[THIRD_PARTY_RULES.md](THIRD_PARTY_RULES.md)). Full list: [MONITORING.md](MONITORING.md).
+The sensor also uses kernel (BPF LSM) observation programs, which only watch and never
+block, so that the real path and command line of a program are recorded.
 
 An incident is suspicion, not proof. **Observation is not prevention**: an incident
 blocks nothing by itself.
@@ -604,16 +659,18 @@ Learned anomalies are separate. After an account has at least 200 events of a ki
 never-seen behaviour may be recorded as an `info` anomaly. Anomalies are advice only and
 never trigger a response.
 
-### 10.2 The Security tab
+### 10.2 The Protection tab
 
-- **Monitor**: the sensor health (`starting`, `ready`, `degraded` or `unavailable`),
-  `stale` (no update for 5 seconds; is `linxai-monitor` running?) or `not_connected`
-  ("Independent monitor has not recorded state"). Totals of events, incidents,
-  anomalies, gaps and invalid records follow.
-- **Incidents**: age, severity, rule, target, uid, process, incident ID and state.
-- **Learned anomalies**.
-- **Response policies**: whether the kernel hook is qualified this boot, whether
-  automatic reuse is on, and each policy with its time left.
+- **Banner**: **Protected**, **Attention needed**, **Starting…** or **Checking…**, with
+  the reason. If the monitor stops reporting, or the sensor is not delivering events, the
+  banner says so; the page then cannot be trusted to show new threats.
+- A line of facts: time of the last update, events checked, incidents in total. A warning
+  line appears if the sensor has missed events.
+- **Recent incidents**: a severity chip, a sentence in plain English, the age and the
+  buttons **Explain** and **Respond…**.
+- **Active blocks**: each with its time left and **Remove block…**.
+- **Unusual, but not an incident**: learned anomalies. For information only.
+- A line saying whether blocking is available and that LINxAI does not block by itself.
 
 Previews also show recent incidents as **security warnings**. They are advice only.
 
@@ -627,9 +684,9 @@ allowlist (`/etc/linxai/response.json`, set with `--block-target`).
 
 To respond:
 
-1. Copy the incident ID from the Security tab into the ID box.
-2. Press **Preview bounded incident response**. Read the address, port and duration.
-3. Confirm.
+1. On the Protection tab, find the incident and press **Respond…**.
+2. A preview card appears on the Assistant tab. Read the address, port and duration.
+3. Press **Confirm**.
 
 Confirm asks for your administrator password through polkit, like any other administrative
 action (section 7). A response started by the automatic worker never asks: it runs only when
@@ -642,8 +699,8 @@ Native IPv6, UDP and existing connections are out of scope.
 
 ### 10.4 Revoking a policy
 
-1. Copy the policy ID from the Response policies list.
-2. Press **Preview policy revocation**, then Confirm.
+1. On the Protection tab, press **Remove block…** next to the block.
+2. Read the preview card, then press **Confirm**.
 3. Type your password in the OS prompt.
 
 ### 10.5 Automatic reuse
@@ -654,10 +711,12 @@ it acts only while the kernel hook is qualified for this boot, only for allowlis
 targets, and the broker and policy daemon check every request again. Keep it off unless
 you have accepted the scope.
 
-**Kernel status.** Qualification passed on 9 November 2026 on kernel 6.8.0-147. On
-7 December 2026, on kernel 6.8.0-155, qualification stopped at the TCP Fast Open
-baseline. The probe was fixed the same day; the rerun has not happened. Until it
-passes on your kernel, every block is refused and the tab shows "not qualified".
+**Kernel status.** The policy service checks that the kernel really denies a test
+connection before it accepts any block, once for each boot. On the lab VM (kernel
+6.8.0-155) this check passed after the 12 December redeploy
+(`docs/evidence/lsm-observe-2026-12-12/root-final-0f60f7f.txt`, ends "RESULT: PASS (0 failing
+check(s))"). Automatic reuse was off during that run. On your own kernel the check may
+fail; then every block is refused and the Protection tab says blocking is not available.
 
 ## 11. Automatic priority policy (opt-in)
 
@@ -707,7 +766,7 @@ confirms.
    linxai-desktop --voice-model /absolute/path/to/whisper-model
    ```
 
-4. Press **Voice input (local model)** and speak one request. Recording stops at speech
+4. Press **Voice** and speak one request. Recording stops at speech
    end or after 10 seconds. Transcription runs locally with a 45-second limit.
 5. Check the text and the preview before you confirm.
 
@@ -720,8 +779,8 @@ Face authorization is an optional second way to approve admin actions. It is **o
 the primary method by default** and the OS password always remains the fallback.
 
 - Install the face component (INSTALL_MANUAL.md, step 9).
-- Enroll from the Security tab: **Preview face enrollment (password required)**, then
-  Confirm. Enrollment and revocation always ask for your OS password.
+- Enroll from the Settings tab: **Set up face sign-in…**, then press **Confirm** on the
+  card. Enrollment and revocation always ask for your OS password.
 - Templates are stored by root, per account, mode 0600.
 
 The liveness check (head-turn challenge) has **no demonstrated spoof resistance**. No
@@ -773,8 +832,8 @@ real camera or spoof test has been completed. Keep `primary_enabled` false in
 | "<device> has no discovery profile yet" | Run `scripts/discover.py` for the device (section 9.3). |
 | "no earlier service in this conversation to refer to; name the service" | "restart it" with no confirmed service job before it. Name the service. |
 | "state-changing actions must be asked for plainly..." | The request had quoted, translated or override wording. Ask plainly. |
-| Security tab: `Monitor: not_connected` / preview: "the monitor has not recorded state" | `linxai-monitor` has never run, or the root sensor is not installed. Start the monitor; check `linxai --status` ebpf. |
-| Security tab: `Monitor: stale` | The monitor stopped or the sensor is not answering. Restart `linxai-monitor`; check `sudo systemctl status linxai-sensor`. |
+| Protection tab says the monitor is not running / preview: "the monitor has not recorded state" | `linxai-monitor` has never run, or the root sensor is not installed. Start the monitor; check `linxai --status` ebpf. |
+| Protection tab: the monitor has stopped reporting (`stale`) | The monitor stopped or the sensor is not answering. Restart `linxai-monitor`; check `sudo systemctl status linxai-sensor`. |
 | Response policies: "unavailable; no kernel enforcement acceptance inferred" or "not qualified" | The policy daemon is not running, BPF LSM is not active, or qualification failed this boot. Blocks are refused. |
 | "Request queue busy; wait for the current request" | Eight desktop requests are in flight. Wait. |
 | "[Preview too long to show in full; confirmation disabled...]" | Make the request smaller. |
@@ -784,13 +843,45 @@ real camera or spoof test has been completed. Keep `primary_enabled` false in
 ## 16. What is not proven
 
 - Voice: no microphone or word-error-rate measurement.
-- Face: no real camera enrollment, spoof or account-isolation test.
-- Kernel enforcement: qualification on the current lab kernel (6.8.0-155) with the fixed
-  Fast Open probe has not run. Red-team blocks with the new bypass modes, policy-daemon
-  restart and reboot checks have not run.
-- `firewall.inspect` through the broker, the MERN native tests and the priority policy
-  under real load have not run on the VM.
+- Face: no real camera enrollment, spoof or account-isolation test. Voice and face sign-in
+  were not tested on real hardware.
+- Windows console: "Approve on the server…" is built and unit-tested, but its first real
+  trial has not been run (`docs/evidence/windows-approval-trial-2026-12-12/PROCEDURE.md`).
+- Kernel enforcement: qualification passed on the lab kernel 6.8.0-155 on 12 December (see
+  section 10.5). Red-team blocks with the new bypass modes, policy-daemon restart and
+  reboot checks have not been rerun since the probe fix.
+- Automatic response is off by design. LINxAI detects, proposes a bounded action and waits
+  for your approval. Detection is not prevention.
+- Detection coverage is limited. In the Atomic Red Team run, 67 ordinary-user Linux tests
+  were run out of 435 Linux tests; 11 were detected and 56 were not, mostly discovery
+  commands that have no rule (`docs/evidence/atomic-red-team-2026-12-13/README.md`).
+- `firewall.inspect` was previewed on the VM but never approved; the priority policy under
+  load was inconclusive (`docs/evidence/vm-verify-2026-12-12/README.md`). The MERN native
+  tests have not run on the VM.
 - The desktop password dialog for admin actions is not recorded as tested.
-- No 24-hour load test; the integrated soak stopped at 8.9 hours.
+- No 24-hour load test. The longest integrated soak ran 13.05 hours (1,555 cycles, 99.33 %
+  of wall time available, two pauses longer than 90 s). The script's own verdict was FAIL on
+  the pause rule only, and the owner accepted it as a shortened run
+  (`docs/evidence/soak-2026-12-12/README.md`).
 - Network devices: lab containers and a shared sandbox only; no physical switch.
 - Remote hosts: lab VM and the owner's PC only; no separate physical hosts.
+
+## 17. Using LINxAI from a Windows PC
+
+The Windows console is the same desktop window running on a Windows PC. It talks to the
+agent on a Linux server through the PC's own OpenSSH client. Nothing is installed on the
+server and no new port is opened. Start it with `python -m ui.console` (or the packaged
+`LINxAI-Console.exe`; details in [WINDOWS_CONSOLE.md](WINDOWS_CONSOLE.md)).
+
+1. If no server is saved, the **Servers** window opens. Fill in **Name**, **Address**,
+   **Port**, **User** and **Private key file**. The key must have no passphrase.
+2. Press **Save**, then **Test connection**, then **Connect**.
+3. On the first connection the console shows the server's host-key fingerprint. Compare it
+   with the server's own and choose **Trust this server** only if they match.
+4. The window has the same seven tabs as in section 4. The top strip shows the server name,
+   **Reconnect** and **Servers…**.
+
+Requests and previews work as on the server. The "Approve on the server…" button for
+administrator actions needs one extra polkit rule on the server. It is implemented and
+unit-tested, but its first real trial has **not** been run, so do not rely on it yet. The
+legacy terminal entry point (`main.py`) remains only for compatibility.

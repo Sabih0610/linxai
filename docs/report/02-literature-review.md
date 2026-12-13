@@ -59,7 +59,7 @@ when instructions are underspecified **[verify the exact framing]**. The common 
 an agent which can call a general tool, such as a shell, has the full power of that tool.
 
 LINxAI uses a bounded planning graph (normalize, deterministic rules, fast classification,
-model, validate, adapt) built so that it can run on LangGraph or on a small built-in runner
+phrase matcher, plan cache, model, validate, adapt) built so that it can run on LangGraph or on a small built-in runner
 (`ai/workflow.py`). The graph does not loop through tools. Its only output is one typed
 request, which then goes through validation, preview, confirmation and authorization outside the
 model.
@@ -181,7 +181,9 @@ new behaviour but tends to produce false positives and needs clean training data
 (Strom et al., 2018) is a widely used knowledge base of adversary tactics and techniques, which
 helps describe what a rule is meant to catch.
 
-LINxAI uses nine deterministic rules (`security/events.py`), for example sensitive credential
+LINxAI uses fixed deterministic rules (`security/events.py` and the typed rule files in
+`security/rules/`, some adapted by hand from public Falco and Sigma rule sets;
+`docs/THIRD_PARTY_RULES.md`), for example sensitive credential
 file access by a non-root process, execution from temporary directories, known attack tools, a
 shell with a TCP socket on its standard input or output, and writes to persistence locations.
 A separate novelty score (`security/lake.py`) is advisory only and never creates an incident or

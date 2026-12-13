@@ -1,3 +1,5 @@
+> **Historical document (note added 13 December 2026).** This file describes the May 2026 terminal prototype (FYP-I) and its "Complete" phase labels. It is not the current product status. The current product is the offline-first desktop application. Current sources: [README.md](../README.md), [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md), [VERIFICATION.md](VERIFICATION.md), [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) and the evidence folders under `docs/evidence/`. The thesis in `docs/report/` is current.
+
 # LINxAI Software Requirements Specification
 
 ## 1. Introduction
