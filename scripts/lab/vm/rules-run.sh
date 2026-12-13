@@ -119,4 +119,28 @@ case_run discovery_burst discovery_run
 # (Python has no os.execveat: the first version of this case failed with AttributeError and tested nothing; the raw syscall 322 is used, as in BP-008)
 case_run memfd_executable_attempt python3 -c 'import ctypes,os;fd=os.memfd_create("x");os.write(fd,open("/usr/bin/true","rb").read());a=(ctypes.c_char_p*2)(b"x",None);e=(ctypes.c_char_p*1)(None);ctypes.CDLL(None,use_errno=True).syscall(322,fd,b"",a,e,0x1000)'
 
+# --- argument-shape rules added after the second pass over the Atomic Red Team misses (13 Dec 2026; security/events.py argv_shape) ---------
+# Ordinary user, user-level monitor only (no root redeploy). Everything stays inside $WORK; nothing outside it is written or read.
+# rule: credential_store_search (low advisory): a search for KeePass databases in an empty directory, and a search of a cloud-credential directory that does not exist
+case_run credential_store_search find "$WORK/empty" -name '*.kdbx' -print
+case_run credential_store_search find "$WORK/.oci/sessions" -name token -type f
+# rule: database_history_read (low advisory): cat of an empty mysql history file made here
+: > "$WORK/.mysql_history"
+case_run database_history_read cat "$WORK/.mysql_history"
+# rule: shell_spawn_escape (warning): awk starts a bare shell; its stdin is /dev/null so it exits at once
+awk_escape() { awk 'BEGIN {system("/bin/sh &")}' < /dev/null; }
+case_run shell_spawn_escape awk_escape
+# rule: shell_command_logging_trap (warning): a DEBUG trap that appends $BASH_COMMAND to a file inside $WORK
+trap_case() { bash -c "trap 'echo \"\$BASH_COMMAND\" >> $WORK/trap.txt' DEBUG
+true"; }
+case_run shell_command_logging_trap trap_case
+# rule: timestamp_copied_from_system_file (low advisory): touch -r with /bin/sh as the reference, on a file made here
+: > "$WORK/stamp.txt"
+case_run timestamp_copied_from_system_file touch -r /bin/sh "$WORK/stamp.txt"
+# rule: security_software_discovery (low advisory): grep for product names over /dev/null
+case_run security_software_discovery grep -E 'falcond|nessusd|cbagentd|osqueryd' /dev/null
+# rule: script_with_media_name (low advisory): sh runs a one-line script that is called image.png
+printf '#!/bin/sh\n:\n' > "$WORK/image.png"
+case_run script_with_media_name sh "$WORK/image.png"
+
 echo "$ran reproductions ran; compare with: python3 -B -m operations.cli --timeline 60"
