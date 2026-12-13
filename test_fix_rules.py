@@ -595,6 +595,44 @@ class SensorDecodingTests(Base):
         self.assertTrue(make_daemon()._exec_payload(kernel_exec("/bin/sh", "sh", "-c", "x" * 200, cut=0b100))["args_truncated"])
         self.assertTrue(make_daemon()._exec_payload(kernel_exec("/bin/sh", "a", "b", "c", "d", "e", "f", more=True))["args_truncated"])
 
+    # 14 Dec 2026: a `sh -c '<one-liner>'` must be judged on its whole text (Atomic T1059.004-9 regression, slots were 96 bytes).
+    ONE_LINER = ("echo " + "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXo="
+                 + " | base64 -d |/bin/bash")
+
+    def test_a_one_liner_past_96_bytes_is_captured_whole_and_matches_the_base64_rule(self):
+        self.assertGreater(self.ONE_LINER.index("| base64"), 96)
+        self.assertLess(len(self.ONE_LINER), daemon_module.ARG_BYTES - 1)
+        payload = make_daemon()._exec_payload(kernel_exec("/bin/sh", "sh", "-c", self.ONE_LINER))
+        self.assertFalse(payload["args_truncated"])
+        self.assertTrue(payload["args"][2].endswith("| base64 -d |/bin/bash"))
+        event = run("/bin/sh", args=payload["args"])
+        self.assertEqual(detect(event)["rule"], "base64_pipe_to_shell")
+
+    def test_the_old_96_byte_cut_would_have_lost_the_pipe(self):
+        cut = self.ONE_LINER[:95]                                   # what a 96-byte slot kept
+        payload = make_daemon()._exec_payload(kernel_exec("/bin/sh", "sh", "-c", cut, cut=0b100))
+        self.assertTrue(payload["args_truncated"])
+        self.assertIsNone(detect(run("/bin/sh", args=payload["args"])))
+
+    def test_masking_applies_to_the_longer_text(self):
+        text = "x=1; " * 20 + "mysql -pLongSecret77 db; DB_PASSWORD=zz9plural true"
+        self.assertGreater(text.index("LongSecret77"), 96)
+        payload = make_daemon()._exec_payload(kernel_exec("/bin/sh", "sh", "-c", text))
+        joined = json.dumps(payload, default=str)
+        self.assertNotIn("LongSecret77", joined)
+        self.assertNotIn("zz9plural", joined)
+        self.assertIn(cmdline.MASK, joined)
+
+    def test_an_argument_longer_than_the_slot_is_still_flagged_truncated(self):
+        width = daemon_module.ARG_BYTES
+        text = "echo " + "a" * (2 * width)
+        # the kernel keeps width-1 bytes and NUL, and reports the fill by setting the bit
+        event = kernel_exec("/bin/sh", "sh", "-c", text, cut=0b100)
+        self.assertLessEqual(len(bytes(event.args)[2 * width:3 * width].split(b"\0", 1)[0]), width - 1)
+        payload = make_daemon()._exec_payload(event)
+        self.assertTrue(payload["args_truncated"])
+        self.assertLessEqual(len(payload["args"][2]), width)
+
     def test_capture_off_reads_nothing_and_keeps_nothing(self):
         daemon = make_daemon(capture=False)
         with patch.object(cmdline, "proc_cmdline", side_effect=AssertionError("must not read /proc")):
@@ -671,6 +709,17 @@ class ProbeSourceTests(unittest.TestCase):
         self.assertEqual(int(re.search(r"#define ARG_LEN (\d+)", self.source).group(1)), daemon_module.ARG_BYTES)
         self.assertEqual(daemon_module.ARG_MORE, 0x80000000)
         self.assertIn("0x80000000u", self.source)
+
+    def test_the_record_stays_bounded_and_is_not_on_the_bpf_stack(self):
+        import re
+        self.assertEqual(daemon_module.ARG_BYTES, 256)
+        header = 8 + 8 + 4 + 4 + 4 + 16 + 128 + 4 + 4
+        record = header + daemon_module.ARG_SLOTS * daemon_module.ARG_BYTES
+        self.assertLess(record, 4096)                                                                       # far below any map value limit
+        self.assertGreater(record, 512)                                                                     # so it must never be a stack variable
+        code = re.sub(r"/\*.*?\*/", "", self.source, flags=re.S)
+        self.assertIn("BPF_PERCPU_ARRAY(execve_scratch, struct execve_event_t, 1)", code)
+        self.assertEqual(code.count("struct execve_event_t event"), 1)                                      # only the baseline variant keeps one on the stack
 
     def test_the_argument_copy_is_unrolled_and_has_no_data_dependent_loop(self):
         import re

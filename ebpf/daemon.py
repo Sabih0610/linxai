@@ -116,7 +116,7 @@ WATCH_NAMES = {"shadow": F_ANY, "gshadow": F_ANY, "sudoers": F_ANY, "sudoers.d":
 NAME_BYTES = 24
 # Command-line capture (13 Dec 2026): the current execve probe copies ARG_SLOTS arguments of ARG_BYTES bytes
 # (ebpf/probes/execve.c, same numbers). The text is masked (security.cmdline) before it leaves this module.
-ARG_SLOTS, ARG_BYTES = 6, 96
+ARG_SLOTS, ARG_BYTES = 6, 256
 ARG_MORE = 0x80000000           # argflags: more arguments than ARG_SLOTS
 PROC_READS_PER_SECOND = 100     # bound on the /proc/<pid>/cmdline supplement
 

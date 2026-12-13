@@ -111,7 +111,7 @@ class LabKitTests(unittest.TestCase):
         self.assertEqual(set(scripts), {"deploy.sh", "status.sh", "console-run.sh", "qualify.sh", "uninstall.sh",
                                         "sync-src.sh", "netconf-root-prep.sh", "iot-root-prep.sh", "probe-compile-check.sh",
                                         "lsm-observe-check.sh", "bypass-run.sh", "rules-run.sh", "atomic-run.sh", "resume-after-root.sh",
-                                        "priority-run.sh"})
+                                        "priority-run.sh", "root-final.sh"})
         for name, text in scripts.items():
             self.assertNotIn("\r", text, name)
             code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
@@ -131,6 +131,22 @@ class LabKitTests(unittest.TestCase):
         self.assertLess(guard, deploy.index("BUNDLE.json mismatch"))
         self.assertLess(guard, deploy.index("tar -xf"))
 
+
+    def test_root_final_checks_the_probes_before_it_deploys_anything(self):
+        vm = Path(__file__).parent / "scripts" / "lab" / "vm"
+        text = (vm / "root-final.sh").read_text(encoding="utf-8")
+        self.assertIn('H="$(cd "$(dirname "$0")" && pwd)"', text)
+        self.assertNotIn("/home/linxai", text)
+        check, deploy = text.index("probe-compile-check.sh\" \"$PROBES\""), text.index('bash "$H/deploy.sh"')
+        self.assertLess(check, deploy)
+        self.assertLess(text.index("LINXAI_CHECK_LOAD=1"), deploy)
+        self.assertLess(text.index("tar -xf"), deploy)
+        failure = text[check:deploy]
+        self.assertIn("NOTHING DEPLOYED", failure)
+        self.assertIn("exit 2", failure)
+        self.assertNotIn("systemctl", text[:deploy].replace("running services", ""))      # the pre-check never touches a unit
+        self.assertLess(text.index("systemctl enable"), text.index("=== 6 final"))
+        self.assertIn("LINXAI_CHECK_LOAD", (vm / "probe-compile-check.sh").read_text(encoding="utf-8"))
 
 class KernelCostTests(unittest.TestCase):
     # Requirement 44: in-kernel probe cost from bpftool run_cnt/run_time_ns, as a share of CPU.

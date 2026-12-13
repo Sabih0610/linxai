@@ -8,7 +8,7 @@ Each trial copies /bin/true to a new file under a private directory in /tmp and 
     total_s   = incident["created"] (monitor clock, CLOCK_REALTIME)  minus  time.time() taken just before the exec
     kernel_s  = incident["created"] minus the kernel event time (evidence.monotonic_ns converted with a realtime/monotonic offset
                 read in this process), so it excludes the time this script needed to get from time.time() to the exec
-A trial with no incident within WAIT_S after the last probe is recorded as null (not detected in time).
+A trial with no incident within WAIT_S (default 90, argument 5) after the last probe is recorded as null (not detected in time).
 Nothing is written outside the private directory, which is removed at the end. The security database is opened read-only.
 """
 import json, os, shutil, sqlite3, subprocess, sys, tempfile, time
@@ -48,7 +48,7 @@ def main():
             subprocess.run([path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             trials.append({"name": name, "t0": t0, "exec_returned": time.time() - t0})
             time.sleep(spacing)
-        deadline = time.time() + WAIT_S
+        deadline = time.time() + wait_s
         pending = {t["name"]: t for t in trials}
         found = {}
         while pending and time.time() < deadline:
