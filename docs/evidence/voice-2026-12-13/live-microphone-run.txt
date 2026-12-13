@@ -1,0 +1,9 @@
+expected: show memory usage
+{"text": "Show memory usage.", "authorization": "none; preview/confirmation and OS policy still required"}
+
+expected: is port twenty two blocked
+{"text": "is port 22 block.", "authorization": "none; preview/confirmation and OS policy still required"}
+
+expected: restart the nginx service
+{"text": "restart the engine service.", "authorization": "none; preview/confirmation and OS policy still required"}
+
