@@ -68,8 +68,22 @@ def agent_call(method, **fields):
         ipc.send(sock, {"version": 1, "method": method, **fields})
         value = ipc.receive(sock, timeout=30)
     if value.get("status") != "ok":
-        raise Refused(str(value.get("reason") or "The agent refused the request.")[:300])
+        raise Refused(plain_reason(value.get("reason")))
     return value["result"], pid
+
+
+EXPIRED = "This preview has expired or was already used (a preview lasts one minute). Ask again in the LINxAI window."
+
+
+def plain_reason(reason):
+    """The agent's refusal in words: never an exception class name (trial of 13 Dec 2026, case d)."""
+    text = str(reason or "")
+    if "Preview expired, consumed or absent" in text:
+        return EXPIRED
+    if not text:
+        return "The agent refused the request."
+    from ui.plain import plain_failure
+    return plain_failure(text, "job")[:300]
 
 
 def process_start(pid):
@@ -145,9 +159,13 @@ def describe(row):
     view = preview_card(row)
     request = row.get("request") if isinstance(row.get("request"), dict) else {}
     parameters = json.dumps(request.get("parameters"), sort_keys=True)[:400]
+    conflicts = row.get("conflicts") if isinstance(row.get("conflicts"), dict) else {}
+    notes = ["Note:   " + clean(f.get("detail") or f.get("code") or "", 200)
+             for f in (conflicts.get("findings") or [])[:4] if isinstance(f, dict)]
     return [view["title"] + ".",
             "Where:  " + view["where"],
             "Risk:   " + view["risk"],
+            *notes,
             "Action: " + clean(request.get("action", "?"), 60) + "  " + clean(parameters, 400),
             "Digest: " + row["digest"],
             "Code:   " + row["digest"][:12] + "   (the LINxAI window shows the same code)"]
@@ -165,6 +183,9 @@ def check(row, job, digest, now):
         raise Refused("This preview has expired (a preview lasts one minute). Ask again in the LINxAI window.")
     if row.get("privilege") != "authenticated_admin":
         raise Refused("This helper only approves administrator actions.")
+    from ui.plain import local_only
+    if local_only(row):
+        raise Refused(local_only(row))
     if row.get("interactive") is False:
         raise Refused("This request is an automatic one; it cannot be approved by hand.")
 
@@ -216,11 +237,12 @@ def run(job, digest, *, call=agent_call, agent=None, ask=input, out=print, clock
         return report(final, out)
     except Refused as error:
         if "Preview expired, consumed or absent" in str(error):     # the agent's own refusal, in plain words (trial of 13 Dec 2026)
-            error = "This preview has expired or was already used (a preview lasts one minute). Ask again in the LINxAI window."
+            error = EXPIRED
         out(f"{error} {NOT_APPROVED}" if not started else str(error))
         return 1
     except Exception as error:                              # never a traceback in front of the person
-        out(f"{type(error).__name__}: {str(error)[:200]}. " + ("Check the Jobs tab." if started else NOT_APPROVED))
+        from ui.plain import plain_failure
+        out(f"{plain_failure(f'{type(error).__name__}: {error}', 'job')} " + ("Check the Jobs tab." if started else NOT_APPROVED))
         return 1
     finally:
         agent.stop()

@@ -298,12 +298,26 @@ def describe_request(request):
         return (f"Block network connections to {clean(p.get('address', '?'), 64)} port {clean(p.get('port', '?'), 8)} "
                 f"for {_duration(p.get('duration', 0)) if isinstance(p.get('duration'), (int, float)) else 'a limited time'}")
     if action == "response.policy.revoke":
-        return "Remove a network block that LINxAI installed"
+        return "Remove the network block " + (f"(policy {clean(str(p['policy_id'])[:8], 12)}…) " if p.get("policy_id") else "") + "that LINxAI installed"
     if action == "auth.face.enroll":
         return "Record your face so it can approve administrator actions instead of typing the password"
     if action == "auth.face.revoke":
         return "Delete your recorded face; the password is used again"
     return f"Run the action {clean(action or 'unknown', 64)}"
+
+
+LOCAL_ONLY = ("auth.face.enroll", "auth.face.revoke")
+
+
+def local_only(row):
+    """A sentence when this administrator action cannot be approved from a remote console, else None.
+    Face enrollment needs the server's own camera and a local password prompt, and the remote-approval
+    rule deliberately leaves its polkit action out, so offering a button for it would only end in a refusal."""
+    action = str(_dict(_dict(row).get("request")).get("action") or "")
+    if action in LOCAL_ONLY:
+        return ("Face sign-in is set up and removed at the server itself (it needs the camera and a password prompt there). "
+                "This window cannot do it for you.")
+    return None
 
 
 def _where(row):
@@ -326,8 +340,14 @@ def _risk(row):
     if nested in _READS:
         return "none", "None. It only reads information; nothing is changed."
     if row.get("privilege") == "authenticated_admin":
+        if action == "response.policy.revoke":
+            return "high", ("High. It lifts a network block early, so connections to that address and port are allowed again. "
+                            "Nothing else is changed.")
         if action.startswith("response."):
             return "high", "High. It changes what this computer may connect to. The block ends by itself and can be removed."
+        if action == "process.priority.restore":
+            return "high", ("High. It raises one program's processor priority back to what it was; this needs administrator rights. "
+                            "Nothing else is changed.")
         if action.startswith("auth."):
             return "high", "High. It changes how administrator actions are approved on this computer."
         return "high", "High. It changes a system service on this computer. Other programs that depend on it may be interrupted."

@@ -248,6 +248,12 @@ restart) has gone through this path; no graphical polkit prompt (the lab VM has 
 absent after removal" check was made through `approval-check.sh`, not by looking at a card; and the trial was not repeated end to end after
 the last of its three console fixes (host-key read on stock Windows OpenSSH, the Servers dialog's Close button, the expiry wording).
 
+**Coverage audit, 13 December 2026** (`docs/evidence/approval-coverage-2026-12-13/COVERAGE.md`, owner trial sheet `OWNER_TRIAL.md`): nine of the 43 registry
+operations ask polkit (service start/stop/restart, firewall read, network block and its removal, process-priority restore, face enroll/revoke). Every one has a polkit action
+in the shipped file (all `auth_admin`); the rule covers all but the two face actions, which need the server's own camera, so the console now shows a reason instead of an
+Approve button for them and the helper refuses them. The wrong card text for the priority restore and the block removal was corrected, the helper shows the card's notes and no
+longer prints raw exception names. Only the firewall read has been approved end to end; the rest is unit-tested (`test_approval_coverage.py`) and awaits `OWNER_TRIAL.md`.
+
 ### 9.1 What the person sees
 
 On an administrator preview card, **only when the server reports remote approval as enabled** and the saved server names its LINxAI
