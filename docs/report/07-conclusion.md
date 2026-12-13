@@ -105,7 +105,8 @@ that has not been run.
 
 1. **Face and voice are not demonstrated.** No camera or microphone run has been made, so face
    authorization, its liveness and spoof resistance, voice capture and the word error rate against
-   the 15 % target are unproven (section 6.3.7). The parallax liveness check has a provisional
+   the 15 % target are unproven (section 6.3.7). For voice, recognition of three synthesized clips read from
+   files has been shown on the lab VM (section 6.7.5); that is not a person at a microphone. The parallax liveness check has a provisional
    threshold that has not been calibrated (`docs/PROGRESS.md`, week 3).
 2. **Kernel enforcement is only partly re-tested.** The `enforce.c` changed in week 1 failed
    qualification on a probe defect on 7 December and passed on kernel 6.8.0-155 on 12 December,

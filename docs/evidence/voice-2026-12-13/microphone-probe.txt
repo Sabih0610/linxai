@@ -1,0 +1,40 @@
+== sounddevice (as linxai, SSH session)
+portaudio (1246720, 'PortAudio V19.6.0-devel, revision 396fe4b6699ae929d3a685b3ef8a7e97396139a4')
+
+open: PortAudioError Error querying device -1
+== devices
+total 0
+drwxr-xr-x 2 root root       60 Dec 13 14:24 by-path
+crw-rw---- 1 root audio 116,  5 Dec 13 14:24 controlC0
+crw-rw---- 1 root audio 116,  3 Dec 13 14:24 pcmC0D0c
+crw-rw---- 1 root audio 116,  2 Dec 13 14:24 pcmC0D0p
+crw-rw---- 1 root audio 116,  4 Dec 13 14:24 pcmC0D1c
+crw-rw---- 1 root audio 116,  1 Dec 13 14:24 seq
+crw-rw---- 1 root audio 116, 33 Dec 13 14:24 timer
+bash: line 11: getfacl: command not found
+E: TAGS=:uaccess:
+E: CURRENT_TAGS=:uaccess:
+== session
+Seat=
+Remote=yes
+Type=tty
+Class=user
+Active=yes
+SESSION  UID USER   SEAT TTY STATE  IDLE SINCE
+    104 1000 linxai -    -   active no   -
+
+1 sessions listed.
+
+# Sound devices
+SUBSYSTEM=="sound", TAG+="uaccess", \
+  OPTIONS+="static_node=snd/timer", OPTIONS+="static_node=snd/seq"
+
+== groups
+uid=1000(linxai) gid=1000(linxai) groups=1000(linxai),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),101(lxd),988(ollama)
+audio:x:29:
+active
+State=active
+Linger=yes
+ExecMainPID=970
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"

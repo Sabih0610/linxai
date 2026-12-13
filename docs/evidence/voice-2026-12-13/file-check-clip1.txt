@@ -1,0 +1,2 @@
+{"event": "model_loaded", "seconds": 1.05, "load1": 1.88671875}
+{"clip": "clip1-show-memory-usage.wav", "load1_before": 1.89, "audio_seconds": 2.06, "vad_seconds": 0.0, "speech_seconds": 1.89, "error": "TypeError: open() got an unexpected keyword argument 'metadata_errors'", "load1_after": 1.89}

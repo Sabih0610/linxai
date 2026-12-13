@@ -1,0 +1,8 @@
+pip==24.0
+psutil==7.1.3
+pyside6==6.10.0
+pyside6-addons==6.10.0
+pyside6-essentials==6.10.0
+pyyaml==6.0.3
+shiboken6==6.10.0
+uv==0.13.3
