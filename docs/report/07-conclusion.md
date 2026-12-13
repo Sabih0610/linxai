@@ -65,7 +65,7 @@ Table 7.2 Gates A–H on 7 December 2026 (rows D, E and H updated 13 December).
 | A Runnable Linux baseline | Accepted for WSL only; not on a systemd target; the hosted offline and unprivileged workflow passes on Python 3.11 and 3.12 at 8ec4568 | Section 6.3.1; `docs/evidence/gate-a/` |
 | B Privileged operations | Passed for the bounded service route and the priority restore; wrong-password and cancel passed through the text prompt only (13 December); graphical prompt and lifecycle cases pending | Section 6.3.2 |
 | C First complete workflow | Passed 13 of 13 on the VM on 9 November; the desktop tested offscreen only; rerun with the current code pending | Section 6.3.3 |
-| D Independent security monitoring | Passed on the VM's 6.8 kernels. 13 December: bypass list BP-001 to BP-011 detected (BP-011 after its reproduction was corrected); Atomic Red Team 11, then 13, then 21, then 23 of 67 detected | Sections 6.3.4, 6.3.9 |
+| D Independent security monitoring | Passed on the VM's 6.8 kernels. 13 December: bypass list BP-001 to BP-011 detected (BP-011 after its reproduction was corrected); Atomic Red Team 11, then 13, then 21, then 23, then 31 of 67 detected | Sections 6.3.4, 6.3.9 |
 | E Adaptive prevention loop | Passed in November for the then-current program. 12 December: kernel qualification of the current program passed on 6.8.0-155; red-team block with the new modes, restart and reboot not rerun | Sections 6.3.5, 6.7.1 |
 | F DevOps and network breadth | Passed per listed area; physically separate hosts and a second committing vendor not shown | Section 6.3.6 |
 | G Face and voice | Pending: no hardware evidence | Section 6.3.7 |
@@ -151,7 +151,7 @@ that has not been run.
     one machine. Short-lived processes can exit before their
     ancestry is read (`docs/PROJECT_ANALYSIS_2026-12-06.md`, section 6;
     `docs/evidence/lsm-observe-2026-12-12/NOTES.md`; section 4.13). Coverage of attack
-    techniques is low outside the rules: in the last Atomic Red Team run 23 of 67 tests were detected
+    techniques is low outside the rules: in the last Atomic Red Team run (run e) 31 of 67 tests were detected (23 in run d; the 36 misses left are single ordinary commands, unreported by design)
     (section 6.3.9); the 256-byte argument slot is deployed and caught T1059.004-9 and T1690-5, and
     T1070.003-8 is a miss by design. Automatic response is off, so a detected attack is reported and a block needs
     the owner's approval. Observation is not prevention.

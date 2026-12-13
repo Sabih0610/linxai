@@ -407,7 +407,7 @@ Everything below is from the named evidence; the VM was not touched for this not
   and the lsm-observe check passed; that probe copied 96 bytes per argument. The owner then deployed cf4f49d (256-byte slots) with
   `root-final.sh` at 12:01 UTC the same day: the pre-check compiled every probe and the two execve programs and the verifier accepted them
   before anything was replaced, the LSM observe check ended PASS with 0 failing checks, ring drops 0, and the three root services are active and
-  enabled at boot (`evidence/atomic-red-team-2026-12-13/rerun-after-cf4f49d/`). Full Atomic run d on this build: 23 of 67 detected
+  enabled at boot (`evidence/atomic-red-team-2026-12-13/rerun-after-cf4f49d/`). Full Atomic run d on this build: 23 of 67 detected (run e, 666e429-user, user units only: 31 of 67, `evidence/atomic-red-team-2026-12-13/run-e-666e429/`; its `.venv` is a symlink to cf4f49d-user's)
   (`evidence/atomic-red-team-2026-12-13/run-d-cf4f49d/`). The four rules an ordinary user could not trigger alone were run by the owner with
   `scripts/lab/vm/rules-owner-run.sh` and each raised an incident (`evidence/rules-owner-run-2026-12-13/`).
 * **Boot.** The owner enabled the broker, sensor and policy services at boot in that session (`root-final-ccf475a.txt`, step 6). The two user units

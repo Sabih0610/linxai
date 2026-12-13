@@ -542,7 +542,7 @@ pinned commit and only parsed, never run as a whole. Of 1,950 tests, 435 support
 excluding tests that need elevation (162), have dependencies (109), or match a keyword screen for
 destructive, network or manual steps, and after a hand review, 67 tests were put on an allow-list
 and run as the ordinary user in private directories, with a timeout, no network and no root
-(`docs/evidence/atomic-red-team-2026-12-13/README.md`). The same 67 tests were run four times, with
+(`docs/evidence/atomic-red-team-2026-12-13/README.md`). The same 67 tests were run five times, with
 the rule work and the root redeploy in between (Table 6.13). "Not detected" means no attributable incident in a 6 s window.
 
 Table 6.13 Atomic Red Team progression, same 67 ordinary-user tests of 435 Linux tests.
@@ -553,6 +553,7 @@ Table 6.13 Atomic Red Team progression, same 67 ordinary-user tests of 435 Linux
 | 2 | `vm-verify-2026-12-13b/` | 0a0b459 | 13 | 54 | 0 | history and start-up rules added |
 | 3 | `vm-verify-2026-12-13c/` | cf4f49d | 21 | 46 | 0 | a fix for multi-line `sh -c` text, whose newlines reached the monitor as the four characters `\x0a` |
 | 4 (run d) | `atomic-red-team-2026-12-13/run-d-cf4f49d/` | cf4f49d, root side redeployed as cf4f49d | 23 | 44 | 1 (the operator's own grep of /etc/sudoers over SSH, a `sensitive_file_attempt`, not a test) | the root side was redeployed with 256-byte argument slots |
+| 5 (run e) | `atomic-red-team-2026-12-13/run-e-666e429/` | 666e429, user-level monitor only (sensor still cf4f49d) | 31 | 36 | 0 | seven argument-shape rules added; eight tests changed to detected, none the other way |
 
 Run 2 gained T1070.003 "ln dev/null" and "truncate" and T1546.004 "Add command to .shrc", and lost one
 test, T1059.004 "Obfuscated command line scripts" (`base64_pipe_to_shell`). Run 3 gained eight tests
@@ -810,8 +811,8 @@ stated limit.
 10. Installation on a fresh target with the supported root installer.
 11. Any bare-metal machine (decision D2).
 12. An independent, third-party intent corpus; the held-out sets were written by the developer.
-13. Detection of most attack techniques: 44 of the 67 Atomic Red Team tests that were run were not
-    detected in the last run (run d on cf4f49d, section 6.3.9). The four rules that one ordinary user cannot
+13. Detection of most attack techniques: 36 of the 67 Atomic Red Team tests that were run were not
+    detected in the last run (run e on 666e429, section 6.3.9; 44 in run d). The 36 are single ordinary commands left unreported by design (docs/MONITORING.md). The four rules that one ordinary user cannot
     trigger alone (`ssh_unusual_port`, `malware_callback_port`, `web_account_command_execution`,
     `sudoers_write`) each raised an incident once in an owner-run script on one machine.
 14. The priority policy under load: two attempts on 13 December ended in a guest stall of the

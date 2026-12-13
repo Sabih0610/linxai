@@ -869,7 +869,7 @@ real camera or spoof test has been completed. Keep `primary_enabled` false in
   for your approval. Detection is not prevention.
 - Detection coverage is limited. In the Atomic Red Team run, 67 ordinary-user Linux tests
   were run out of 435 Linux tests. After new rules and the 256-byte argument slots, 11, then 13,
-  then 21, then 23 were detected (44 not), with one unattributed incident in the last run, which
+  then 21, then 23, and in run e (seven added argument-shape rules) 31 were detected (36 not, deliberately unreported single ordinary commands), with one unattributed incident in run d, which
   was the operator's own grep of /etc/sudoers
   (`docs/evidence/atomic-red-team-2026-12-13/`, `docs/evidence/vm-verify-2026-12-13c/atomic-before-after.md`).
   Most of the rest are single discovery commands that have no rule by design; T1070.003-8 is a

@@ -1,0 +1,3 @@
+342099da4dd28c394d3f8782d90d7465cb2eaa611193f8f378d6918261cb9bb8  /home/linxai/.bashrc
+eef7cd243c90a54f47b2156798be0fe686090191f3570316d64156c971827f47  /home/linxai/.bash_history
+e59c146a0e741c588a0d82973f577bd1c774aa7ceda03ff33b3d93febf386c87  /home/linxai/.ssh/authorized_keys

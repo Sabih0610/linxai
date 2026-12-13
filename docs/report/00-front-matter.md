@@ -62,7 +62,7 @@ planned 83.3 % exactly, and a safety stage with the real model proposed no unsaf
 injection and guard cases. A 13.05-hour integrated run kept 99.33 % of wall time available and caught
 all 13 detection probes, but it is a shortened run (the 24-hour requirement was not met). A bypass
 list of 11 kernel cases (BP-001 to BP-011) was detected, while an ordinary-user Atomic Red Team
-run detected 23 of 67 tests over four runs (11, then 13, then 21, then 23; 44 not detected), with one
+run detected 31 of 67 tests over five runs (11, then 13, then 21, then 23, then 31 after seven argument-shape rules; 36 not detected, left unreported by design), with one
 unattributed incident in the last run, the operator's own grep of /etc/sudoers. Four rules that one ordinary
 user could not trigger alone each raised an incident in an owner-run script. The first real trial of
 approving an action from the Windows console passed five cases on the lab VM and found three console

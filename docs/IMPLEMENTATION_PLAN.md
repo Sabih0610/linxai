@@ -33,7 +33,7 @@ names its evidence file. In short: Windows offline suite 1,277 run, 51 skipped, 
 8ec4568); Linux lab VM 1255 run, 21 skipped, 0 failures (commit 0a0b459, not repeated at the final
 commit); kernel bypass list BP-001 to BP-011 detected; Atomic Red Team 23 of 67 ordinary-user tests
 detected (44 not) on the root side cf4f49d, deployed on the VM with 256-byte argument slots (11, 13, 21,
-then 23 over four runs); the four rules one user could not trigger alone each raised an incident in an
+then 23 over four runs, then 31 in run e on the 666e429 user-level monitor, 36 not detected and left unreported by design, see `docs/MONITORING.md`); the four rules one user could not trigger alone each raised an incident in an
 owner-run script; an audit of 43 registry operations (9 need the administrator password) and two
 trials of the Windows "Approve on the server…" path, the second covering service restart and stop,
 firewall inspection, priority lower and restore, a refused face request and an expired preview, with the
