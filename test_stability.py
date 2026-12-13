@@ -111,7 +111,7 @@ class LabKitTests(unittest.TestCase):
         self.assertEqual(set(scripts), {"deploy.sh", "status.sh", "console-run.sh", "qualify.sh", "uninstall.sh",
                                         "sync-src.sh", "netconf-root-prep.sh", "iot-root-prep.sh", "probe-compile-check.sh",
                                         "lsm-observe-check.sh", "bypass-run.sh", "rules-run.sh", "atomic-run.sh", "resume-after-root.sh",
-                                        "priority-run.sh", "root-final.sh"})
+                                        "priority-run.sh", "root-final.sh", "rules-owner-run.sh"})
         for name, text in scripts.items():
             self.assertNotIn("\r", text, name)
             code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))

@@ -348,6 +348,24 @@ class LabScriptTests(unittest.TestCase):
         self.assertNotRegex(code, r"\bsudo\b")
         self.assertNotIn("rm -rf", code)
 
+    def test_owner_rules_script_is_root_only_restores_and_never_touches_sudoers_itself(self):
+        from pathlib import Path
+        import re
+        raw = (Path(__file__).resolve().parent / "scripts" / "lab" / "vm" / "rules-owner-run.sh").read_bytes()
+        self.assertNotIn(b"\r", raw)
+        script = raw.decode("utf-8")
+        self.assertIn("set -u", script)
+        self.assertIn('[ "$(id -u)" = 0 ]', script)
+        self.assertIn("trap cleanup EXIT", script)
+        self.assertIn('rm -f -- "$SUDOERS_TEST"', script)
+        code = "\n".join(l for l in script.splitlines() if not l.lstrip().startswith("#"))
+        self.assertIn('SUDOERS_TEST="/etc/sudoers.d/zz-linxai.rule-test"', code)       # a dot in the name: sudo never reads it
+        self.assertNotRegex(code, r"/etc/sudoers(?!\.d/zz-linxai\.rule-test)[\"' ]")        # /etc/sudoers itself is never named
+        self.assertNotRegex(code, r"\b(rm -rf|usermod|useradd|iptables|systemctl (stop|start|restart|enable|disable))\b")
+        self.assertIn("203.0.113.7", code)                                               # TEST-NET-3 only
+        for rule in ("web_account_command_execution", "sudoers_write", "malware_callback_port", "ssh_unusual_port"):
+            self.assertIn(rule, script)
+
     def test_the_script_parses_with_bash_when_bash_exists(self):
         import shutil, subprocess
         bash = shutil.which("bash")
