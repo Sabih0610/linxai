@@ -1,1 +1,3 @@
 *.sh text eol=lf
+# Evidence screenshots stay in the repository but are not part of the packaged candidate source.
+docs/evidence/**/*.png export-ignore
