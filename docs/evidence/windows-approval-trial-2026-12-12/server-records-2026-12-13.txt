@@ -1,0 +1,40 @@
+Dec 13 01:08:10 linxai polkitd[745]: Reloading rules
+Dec 13 01:08:10 linxai polkitd[745]: Collecting garbage unconditionally...
+Dec 13 01:08:10 linxai polkitd[745]: Loading rules from directory /etc/polkit-1/rules.d
+Dec 13 01:08:10 linxai polkitd[745]: Loading rules from directory /usr/share/polkit-1/rules.d
+Dec 13 01:08:10 linxai polkitd[745]: Finished loading, compiling and executing 7 rules
+Dec 13 01:08:10 linxai polkitd[745]: Reloading rules
+Dec 13 01:08:10 linxai polkitd[745]: Collecting garbage unconditionally...
+Dec 13 01:08:10 linxai polkitd[745]: Loading rules from directory /etc/polkit-1/rules.d
+Dec 13 01:08:10 linxai polkitd[745]: Loading rules from directory /usr/share/polkit-1/rules.d
+Dec 13 01:08:10 linxai polkitd[745]: Finished loading, compiling and executing 7 rules
+Dec 13 01:36:38 linxai polkitd[745]: Registered Authentication Agent for unix-process:5427:165628 (system bus name :1.2181 [/usr/bin/pkttyagent --notify-fd 4 --process 5427,165628], object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-
+Dec 13 01:36:38 linxai polkitd[745]: Identity `unix-group:admin' is not valid, ignoring: No UNIX group with name admin: Success
+Dec 13 01:36:42 linxai polkitd[745]: Operator of unix-process:5427:165628 FAILED to authenticate to gain authorization for action org.linxai.firewall.read for unix-process:5427:165628 [/home/linxai/linxai-lab/b1a8a39-user/src/.venv/bin/python -B -m operations.
+Dec 13 01:36:43 linxai polkitd[745]: Unregistered Authentication Agent for unix-process:5427:165628 (system bus name :1.2181, object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8) (disconnected from bus)
+Dec 13 01:37:16 linxai polkitd[745]: Registered Authentication Agent for unix-process:5427:165628 (system bus name :1.2207 [/usr/bin/pkttyagent --notify-fd 4 --process 5427,165628], object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-
+Dec 13 01:37:17 linxai polkitd[745]: Identity `unix-group:admin' is not valid, ignoring: No UNIX group with name admin: Success
+Dec 13 01:37:20 linxai polkitd[745]: Operator of unix-process:5427:165628 FAILED to authenticate to gain authorization for action org.linxai.firewall.read for unix-process:5427:165628 [/home/linxai/linxai-lab/b1a8a39-user/src/.venv/bin/python -B -m operations.
+Dec 13 01:37:21 linxai polkitd[745]: Unregistered Authentication Agent for unix-process:5427:165628 (system bus name :1.2207, object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8) (disconnected from bus)
+Dec 13 01:37:30 linxai polkitd[745]: Registered Authentication Agent for unix-process:5427:165628 (system bus name :1.2214 [/usr/bin/pkttyagent --notify-fd 4 --process 5427,165628], object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-
+Dec 13 01:37:30 linxai polkitd[745]: Identity `unix-group:admin' is not valid, ignoring: No UNIX group with name admin: Success
+Dec 13 01:37:33 linxai polkitd[745]: Operator of unix-process:5427:165628 successfully authenticated as unix-user:linxai to gain ONE-SHOT authorization for action org.linxai.firewall.read for unix-process:5427:165628 [/home/linxai/linxai-lab/b1a8a39-user/src/.
+Dec 13 01:37:38 linxai polkitd[745]: Unregistered Authentication Agent for unix-process:5427:165628 (system bus name :1.2214, object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8) (disconnected from bus)
+Dec 13 01:53:12 linxai polkitd[745]: Registered Authentication Agent for unix-process:5427:165628 (system bus name :1.2545 [/usr/bin/pkttyagent --notify-fd 4 --process 5427,165628], object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-
+Dec 13 01:53:12 linxai polkitd[745]: Identity `unix-group:admin' is not valid, ignoring: No UNIX group with name admin: Success
+Dec 13 01:53:16 linxai polkitd[745]: Operator of unix-process:5427:165628 successfully authenticated as unix-user:linxai to gain ONE-SHOT authorization for action org.linxai.firewall.read for unix-process:5427:165628 [/home/linxai/linxai-lab/b1a8a39-user/src/.
+Dec 13 01:53:17 linxai polkitd[745]: Unregistered Authentication Agent for unix-process:5427:165628 (system bus name :1.2545, object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8) (disconnected from bus)
+Dec 13 01:58:43 linxai polkitd[745]: Registered Authentication Agent for unix-process:5427:165628 (system bus name :1.2651 [/usr/bin/pkttyagent --notify-fd 4 --process 5427,165628], object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-
+Dec 13 01:58:43 linxai polkitd[745]: Unregistered Authentication Agent for unix-process:5427:165628 (system bus name :1.2651, object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8) (disconnected from bus)
+
+== broker records (operations.jsonl, module broker, 13 Dec 01:35-02:00 UTC)
+2026-12-13T01:35:46 dispatch sent e8e182c6-3436-4ec7-8d4b-73f336b01735 firewall.inspect executed= None 
+2026-12-13T01:35:47 result authentication_authorization_required e8e182c6-3436-4ec7-8d4b-73f336b01735 firewall.inspect executed= False OS authorization is required but no authentication agent is available for this session; nothing was changed
+2026-12-13T01:36:38 dispatch sent f66f383b-04e2-4ada-b65b-8e6dd25ff33d firewall.inspect executed= None 
+2026-12-13T01:36:42 result authentication_authorization_required f66f383b-04e2-4ada-b65b-8e6dd25ff33d firewall.inspect executed= False OS authorization was refused (authentication failed, or this session is not allowed to authorize); nothing was changed
+2026-12-13T01:37:17 dispatch sent 5e3c0c75-5098-4eb9-b074-0887268c03c7 firewall.inspect executed= None 
+2026-12-13T01:37:20 result authentication_authorization_required 5e3c0c75-5098-4eb9-b074-0887268c03c7 firewall.inspect executed= False OS authorization was refused (authentication failed, or this session is not allowed to authorize); nothing was changed
+2026-12-13T01:37:30 dispatch sent aae11f8d-9412-4754-9bf9-1828e40fb839 firewall.inspect executed= None 
+2026-12-13T01:37:37 result succeeded aae11f8d-9412-4754-9bf9-1828e40fb839 firewall.inspect executed= True All required postconditions verified
+2026-12-13T01:53:12 dispatch sent 472bedbc-7758-433b-aea8-790ce695eb11 firewall.inspect executed= None 
+2026-12-13T01:53:17 result succeeded 472bedbc-7758-433b-aea8-790ce695eb11 firewall.inspect executed= True All required postconditions verified
