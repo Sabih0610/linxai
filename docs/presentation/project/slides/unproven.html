@@ -3,15 +3,15 @@
 <h2>Not yet proven on real targets.</h2>
 <div class="grid2" style="gap:24px 72px">
 <ul class="points"><li>Face sign-in and voice input on real hardware (not tested)</li>
-<li>“Approve on the server…” from the Windows console: built and unit-tested, first real trial not run</li>
-<li>Local polkit wrong-password and cancel cases (not run)</li>
-<li>Priority policy under load (inconclusive)</li></ul>
+<li>“Approve on the server…” from the Windows console: first trial passed, read-only action only</li>
+<li>Graphical polkit prompt (text prompt only was tried)</li>
+<li>Priority policy under load (not measured; the VM stalled)</li></ul>
 <ul class="points"><li>24 hours of operation: the longest run was 13.05 h</li>
-<li>Most attack techniques: 56 of 67 Atomic Red Team tests were not detected</li>
+<li>Most attack techniques: 46 of 67 Atomic Red Team tests not detected</li>
 <li>In-kernel probe cost, physically separate hosts and bare metal</li>
 <li>An independent intent corpus (held-out sets were written by me)</li></ul>
 </div>
 <div class="spacer"></div>
 <p class="lead" style="font-size:32px">Automatic response is off by design: LINxAI detects, proposes a bounded action and waits for approval. Observation is not prevention.</p>
-<aside>Say this before the examiners ask. These come from section 6.6 of the report. Kernel qualification of the current program did pass on the lab kernel on 12 December; what has not been rerun is the red-team block with the new modes and the restart and reboot checks. Being explicit about limits is part of the evaluation, not a weakness.</aside>
+<aside>Say this before the examiners ask. These come from section 6.6 of the report. Kernel qualification of the current program did pass on the lab kernel on 12 December; what has not been rerun is the red-team block with the new modes and the policy restart check. The Windows approval trial on 13 December found three console defects, fixed; it did not try a state-changing action. Both priority-load attempts stalled the 2-vCPU VM. Being explicit about limits is part of the evaluation, not a weakness.</aside>
 </section>

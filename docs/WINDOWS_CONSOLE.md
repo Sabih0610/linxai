@@ -98,7 +98,10 @@ against a real server (or `--fake`) and saves screenshots (see section 7).
 * **Host keys are strict.** `StrictHostKeyChecking=yes` against LINxAI's own `known_hosts`. An unknown
   host key fails closed; the owner may trust it once, through a dialog that shows each fingerprint
   (`ssh-keyscan` supplies the candidate, `ssh-keygen -l` the fingerprint; the owner compares it
-  out of band). A **changed** host key is refused with an explanation and no "connect anyway" button; to
+  out of band). On a stock Windows PC, OpenSSH 9.5's `ssh-keyscan` stops on an unsupported key-exchange
+  method and prints no key; the console then falls back to `ssh` itself, connecting as nobody and offering
+  no key, agent or password, and shows the key the server offered. Nothing is trusted by scanning
+  (found by the 13 December trial, commit 3abcaf8). A **changed** host key is refused with an explanation and no "connect anyway" button; to
   accept a legitimate change the owner must delete that server's line from the known-hosts file on
   purpose. `StrictHostKeyChecking=no` appears nowhere (tested).
 * **No new listener.** No port is opened on the server (the bridge is a child of sshd, reading stdin) or on the PC
@@ -121,7 +124,7 @@ against a real server (or `--fake`) and saves screenshots (see section 7).
 * **Not covered:** a compromised Windows account can use the saved key like the user can; the key file's
   protection is the owner's. Host-key trust is only as good as the fingerprint comparison.
 
-Version two is section 9 (built 12 December 2026, not yet run on a real server): approval through SSH's
+Version two is section 9 (built 12 December 2026; first real trial 13 December 2026, five cases passed on the lab VM, read-only action only): approval through SSH's
 own login, a helper on the server and one optional polkit rule the owner installs on purpose. Without that
 rule everything in this section stays exactly as described.
 
@@ -235,8 +238,15 @@ The VM stall may be unrelated; it began about ten minutes after that agent and o
 
 ## 9. Administrator actions from the console (version two, optional)
 
-**Status:** implemented and unit-tested offline (`test_windows_approval.py`); **not run against a real polkit,
-`pkttyagent` or console window**. The owner procedure in 9.6 is the first real test.
+**Status:** implemented and unit-tested offline (`test_windows_approval.py`). **First real trial, 13 December 2026**
+(owner, Windows 11 console with OpenSSH_for_Windows 9.5p2, lab VM Ubuntu 24.04 with polkit 124): confirm without the approval
+window refused as designed, wrong password refused (twice), correct password approved and executed (twice), `no` cancelled, a
+finished job refused without a password prompt, and an expired preview refused without a password prompt; the rule was installed and
+removed cleanly (`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`, server records in `server-records-2026-12-13.txt`).
+**Not covered:** only the read-only firewall action (`firewall.inspect`) was approved, so no state-changing action (service stop or
+restart) has gone through this path; no graphical polkit prompt (the lab VM has no desktop session); the "button present before the rule,
+absent after removal" check was made through `approval-check.sh`, not by looking at a card; and the trial was not repeated end to end after
+the last of its three console fixes (host-key read on stock Windows OpenSSH, the Servers dialog's Close button, the expiry wording).
 
 ### 9.1 What the person sees
 
@@ -246,7 +256,7 @@ the PC's OpenSSH client (`ssh -t`, same key, same strict host keys, password and
 password). On the server that window runs the helper, which shows the action, target, risk and the confirmation digest, and asks the person to
 type `yes`. Then the **server's own polkit text prompt** asks for the administrator password in that same window. The LINxAI window waits
 for the job's result through its normal connection and shows the verified outcome. A `no`, a cancelled prompt, a wrong password or an expired
-preview all end as **"Not approved. Nothing was changed."**. The LINxAI window has no password field, never reads, stores, logs or forwards the
+preview all end as **"Not approved. Nothing was changed."**. An expired preview says first: "This preview has expired or was already used (a preview lasts one minute). Ask again in the LINxAI window.". The LINxAI window has no password field, never reads, stores, logs or forwards the
 password, and never reads from or writes to that terminal (it hands over a command line and is done: `ui.remote.open_terminal`).
 Without the rule the card shows today's plain message.
 
@@ -293,7 +303,9 @@ authentication agent to ask by that subject's session. So the helper registers `
 the one the kernel reports on the helper's own connection to the agent socket, `SO_PEERCRED`, never text), which is exactly the session polkit will
 look up. If polkit refuses to register an agent for another process, the helper falls back to registering for its own process, which only matches
 when polkit judges both processes to be in the same session (the agent, a user-manager process with no session of its own, is judged by the account's
-display session). **Neither registration has been observed on a real polkit.** If neither is accepted, or the prompt never reaches the terminal, the
+display session). **Answered by the 13 December trial:** polkit 124 on the lab VM accepts `pkttyagent` registered for the agent's process
+(`--process <pid>,<start time>`), and the authorization it grants is one-shot and for the named action only (polkitd: "ONE-SHOT authorization for
+action org.linxai.firewall.read"); the polkitd log shows the agent registered for the agent process. Other polkit versions were not tried. If neither is accepted, or the prompt never reaches the terminal, the
 result is a refusal ("no authentication agent … nothing was changed"), never an approval.
 
 ### 9.5 Threat notes
@@ -336,7 +348,7 @@ digest detail. The helper writes no log of its own and never records anything ty
 the console window, and anything about the polkit versions other than the lab's (124). The rule must be reviewed by the owner before installing: it is the
 only new authority on the server and is a file of 15 lines (five of them comments).
 
-### 9.6 Owner procedure to enable and try it (needs the owner's password; not run by the build)
+### 9.6 Owner procedure to enable and try it (needs the owner's password; the build does not run it; first run by the owner on 13 December 2026, see 9 Status)
 
 On the **server**, as the owner's administrator account (the same steps as the existing system install; `--allow-remote-approval` is the only addition):
 

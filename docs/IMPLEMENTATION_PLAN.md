@@ -26,6 +26,21 @@ A gate is PASS only with all required acceptance evidence; code plus mocks is no
 Current checkpoint: B–G supported paths and H installed development candidate verified. Package/review the committed candidate; continue typed recipe/resource and legacy gaps listed in RELEASE_CANDIDATE.md. Full release status remains PARTIAL; target acceptance remains separate. F recipe/resource breadth and G biometric assurance remain partial.
 Keep the full original 1–72 inventory and expanded desktop/network/adaptive scope.
 
+## Current evidence and next milestone (13 December 2026)
+
+Totals and limits are in the last section of [VERIFICATION.md](VERIFICATION.md); each figure there
+names its evidence file. In short: Windows offline suite 1263 run, 51 skipped, 0 failures (commit
+8a6c70b); Linux lab VM 1255 run, 21 skipped, 0 failures (commit 0a0b459, not repeated at the final
+commit); kernel bypass list BP-001 to BP-011 detected; Atomic Red Team 21 of 67 ordinary-user tests
+detected after new rules (11, then 13, then 21); the first real trial of the Windows "Approve on the
+server…" path passed five cases with a read-only action; root side redeployed as ccf475a and enabled
+at boot. Not measured or not done: the priority policy under load (both attempts stalled the 2-vCPU
+VM, cause not established), face and voice on real hardware, the 24-hour soak (longest 13.05 h),
+the 256-byte argument slot on a kernel, state-changing actions through the Windows approval path,
+and automatic response (off by design). The next milestone is the combined lab session listed at the
+end of [PROGRESS.md](PROGRESS.md), starting with deploying and verifying the 256-byte probe and a
+load measurement on a VM with more than two vCPUs or on other hardware.
+
 # LINxAI implementation plan
 
 Updated 1 November 2026 after the owner clarified the complete product scope.
@@ -67,7 +82,7 @@ that inventory and require additional acceptance criteria.
 | Linux operations | CIE checks, deterministic builders, executor and output analysis | Typed registry, independent privilege policy, final-operation validation, safe recovery |
 | DevOps | Repository installation, MERN/Python setup recipes and capability checks | Shared operation service, isolated environments, idempotency, real acceptance evidence |
 | Kernel monitoring | execve/connect/openat probes, filtering and lost-event counts | Readiness, ownership, event identity/return status, actual-kernel testing, latency/loss measurement |
-| Threat response | Scoped IPv4 TCP block (uid + address + port) built from kernel evidence; the model sets only its duration (30–300 s), never commands or the target. Native BPF LSM enforcement (security/enforce.c), active only after the per-boot qualification passes. Automatic response off by default (`auto_enabled`). The old process-termination responder is deleted | Run qualification with the fixed fast-open probe on the lab VM kernel 6.8.0-155 (not yet run, so no current kernel prevention evidence); native first-incident, recurrence, restart and reboot evidence; measured latency and false positives (H) |
+| Threat response | Scoped IPv4 TCP block (uid + address + port) built from kernel evidence; the model sets only its duration (30–300 s), never commands or the target. Native BPF LSM enforcement (security/enforce.c), active only after the per-boot qualification passes. Automatic response off by default (`auto_enabled`). The old process-termination responder is deleted | Qualification with the fixed fast-open probe passed on the lab VM kernel 6.8.0-155 on 12 December and the probe checks passed again after the 13 December redeploy (`evidence/lsm-observe-2026-12-12/`, `evidence/lsm-observe-2026-12-13/`); still missing: the automatic path on a real kernel (`evidence/auto-response-status-2026-12-13.md`); native first-incident, recurrence, restart and reboot evidence; measured latency and false positives (H) |
 | SOC workflows | Security alerts, JSONL records, explanations and some context feedback | Incident lifecycle, evidence collection, triage, operator controls and scoped response playbooks |
 | Networking | Local ports, interfaces, firewall-oriented intents; generic SSH module | Explicit Linux network actions, inventory and vendor/device adapters, configuration diff/rollback/verification |
 | VPS | Standalone Paramiko manager | Main routing, host identity verification, unified policy/configuration and output/deadline repair |

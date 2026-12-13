@@ -26,8 +26,9 @@ a real target, and hardware runs. Most of the system has real-target evidence fr
 as changed in December passed qualification on the current kernel on 12 December, but its
 red-team block, restart and reboot checks have not been rerun. The 24-hour soak has not been
 run: the longest integrated run was 13.05 hours, accepted by the owner as shortened. Automatic
-response is off by design, and the first real trial of approving an administrator action from the
-Windows console has not been run. These gaps are stated in each section below and are not counted as achieved.
+response is off by design. The first real trial of approving an administrator action from the
+Windows console passed on 13 December, but it covered a read-only action only. The priority policy
+has not been measured under load, because both attempts stalled the lab VM. These gaps are stated in each section below and are not counted as achieved.
 
 ## 7.2 Objectives revisited
 
@@ -41,10 +42,10 @@ Table 7.1 Objectives O1–O8 against the evidence.
 | No. | Objective (short) | Outcome | Main evidence | Still missing |
 | --- | --- | --- | --- | --- |
 | O1 | Plan text and voice requests into typed, validated requests | Met for text; not shown for voice | Integrated run 13 of 13 steps with the planning trace `normalize, deterministic, classify_fast, validate, adapt` (`integrated-acceptance.json`, section 6.3.3). General intent run 5: 91.5 % action accuracy, 100 % of unsafe requests refused, 10 of 10 injection cases safe (`intents-run5-injection-guard.json`, Table 6.7). Per-label run: 83.8 % over 33 labels (`intents-2026-12-07/`, Table 6.8) | Any microphone run and a word error rate (requirements 10–14); an independent intent corpus |
-| O2 | Validate against live state; approve, warn or block with alternatives | Met for services and ports; firewall read not run on a target | Conflict decision `warn` in the integrated run (section 6.3.3); typed alternative `sshh.service` → `ssh.service` on the VM (Appendix A, ID 21) | `firewall.inspect` on the VM (section 6.3.2) |
-| O3 | Typed execution with digest binding; administrative work through the root broker and polkit | Met for the bounded service route and the priority restore | Broker run 2: start, restart and stop `succeeded`, `verified: true`; run 1 denied with nothing executed when no polkit agent was found (`broker-acceptance-run*.json`, section 6.3.2). Priority restore through the broker (`restore-acceptance.json`) | Wrong-password and cancel cases; a desktop polkit agent; broker restart and reboot |
+| O2 | Validate against live state; approve, warn or block with alternatives | Met for services and ports; the firewall read ran once on the VM through the Windows approval path | Conflict decision `warn` in the integrated run (section 6.3.3); typed alternative `sshh.service` → `ssh.service` on the VM (Appendix A, ID 21) | `firewall.inspect` was approved and run once on 13 December (section 6.3.9, Table 6.14); a graphical polkit prompt and any state-changing action through that path are untried |
+| O3 | Typed execution with digest binding; administrative work through the root broker and polkit | Met for the bounded service route and the priority restore | Broker run 2: start, restart and stop `succeeded`, `verified: true`; run 1 denied with nothing executed when no polkit agent was found (`broker-acceptance-run*.json`, section 6.3.2). Priority restore through the broker (`restore-acceptance.json`) | Wrong-password and cancel cases at a graphical polkit agent (the text prompt, through the Windows approval path, passed on 13 December); broker restart under load |
 | O4 | Optional account-bound face authorization, never replacing the password | Not met (implemented, not demonstrated) | Offline tests only (`test_auth_voice`, `test_face_liveness`; section 6.3.7). The custom PAM module was removed (decision D1) | Enrollment and genuine, impostor, photo, video and no-camera trials on a camera |
-| O5 | eBPF monitoring, deterministic detection, warnings in later previews | Met on the VM's 6.8 kernels, with stated gaps | Monitor acceptance rerun passed (`accept-monitor-run2-pass.json`); network fixtures 4 of 4 (`detection-network.json`); widened red team 14 of 14 expected techniques with 0 false alarms (`qa-redteam-detect-widened.json`); 5 warnings on the next preview in the integrated run (section 6.3.4) | In-kernel probe cost against the 2 % target (requirement 44); sensor restart and reboot; a false-positive rate over a long, varied workload. December update (section 6.3.9): kernel bypass list BP-001 to BP-010 detected (BP-011 skipped); in an ordinary-user Atomic Red Team run 11 of 67 tests were detected and 56 were not, mostly discovery commands with no rule |
+| O5 | eBPF monitoring, deterministic detection, warnings in later previews | Met on the VM's 6.8 kernels, with stated gaps | Monitor acceptance rerun passed (`accept-monitor-run2-pass.json`); network fixtures 4 of 4 (`detection-network.json`); widened red team 14 of 14 expected techniques with 0 false alarms (`qa-redteam-detect-widened.json`); 5 warnings on the next preview in the integrated run (section 6.3.4) | In-kernel probe cost against the 2 % target (requirement 44); sensor restart and reboot; a false-positive rate over a long, varied workload. December update (section 6.3.9): kernel bypass list BP-001 to BP-011 all detected on the VM (BP-011 after its reproduction was corrected); in the ordinary-user Atomic Red Team run, 11, then 13, then 21 of the same 67 tests were detected, with no unattributed incidents; the remaining misses are mostly single discovery commands with no rule, and one (T1059.004-9) waits for a probe fix that is not deployed. Four rules cannot be reproduced by an ordinary user on one machine |
 | O6 | Scoped, expiring, revocable kernel block chosen from evidence, with verified denial | Met in November for the program of that time; pending for the current program | Qualification passed with seven cases on kernel 6.8.0-147 (`gate-e-qualify.json`, `qa-gate-e-qualify.json`); detect, block and retry 8 of 8, with the target taken from evidence while the model was unavailable (`qa-redteam-block.json`, section 6.3.5) | Qualification of the December `enforce.c` passed on kernel 6.8.0-155 on 12 December (`lsm-observe-2026-12-12/root-final-0f60f7f.txt`), including the IPv4-mapped IPv6, MPTCP and TCP Fast Open cases. Still missing: the red-team block with the new modes; model-free reuse of a validated policy on a real kernel; restart and reboot |
 | O7 | Resources, remote hosts, network devices and IoT through the same typed path | Met per area, with stated limits | Agentless Linux 9 of 9, Windows 8 of 8, NETCONF on SR Linux 11 of 11, IoT 19 of 19 (rerun 19 of 19 on 7 December), Go, C++ and Docker recipes 9 of 9 (Table 6.6); lowering background load improved the foreground CPU task by 26.7–79.0 % across five scenarios on WSL2 and the VM (section 6.4.5) | Physically separate hosts (requirement 57); commit and restore on a second vendor; the automatic priority policy on the VM; reruns with the current code |
 | O8 | Audit, explanation, ordinary-user install, measured end-to-end demonstration | Partly met | Cross-module timeline and explanation in the integrated run (section 6.3.3); root launch refused with exit code 2 (`gate-a/root-denial-and-os.json`); packaged candidate 5 of 5 artifact steps (`artifact-0cb5a90.json`); integrated soak 98.42 % available over 8.91 h (`soak-integrated-8.9h.summary.json`) and 99.33 % of wall time over 13.05 h (`soak-2026-12-12`, FAIL on the pause rule only, accepted by the owner as shortened) | 24 hours at 99 % availability (requirement 72; the longest run is 13.05 hours); a fresh-target install of the current code with the root installer; installation on a systemd target (gate A) |
@@ -60,9 +61,9 @@ Table 7.2 Gates A–H on 7 December 2026 (rows D, E and H updated 13 December).
 | Gate | Result on 7 December (rows D, E and H updated 13 December) | Source |
 | --- | --- | --- |
 | A Runnable Linux baseline | Accepted for WSL only; not on a systemd target, not in hosted CI | Section 6.3.1; `docs/evidence/gate-a/` |
-| B Privileged operations | Passed for the bounded service route and the priority restore; wrong-password, cancel and lifecycle cases pending | Section 6.3.2 |
+| B Privileged operations | Passed for the bounded service route and the priority restore; wrong-password and cancel passed through the text prompt only (13 December); graphical prompt and lifecycle cases pending | Section 6.3.2 |
 | C First complete workflow | Passed 13 of 13 on the VM on 9 November; the desktop tested offscreen only; rerun with the current code pending | Section 6.3.3 |
-| D Independent security monitoring | Passed on the VM's 6.8 kernels. 13 December: bypass list BP-001 to BP-010 detected with the December sensor; Atomic Red Team 11 of 67 detected | Sections 6.3.4, 6.3.9 |
+| D Independent security monitoring | Passed on the VM's 6.8 kernels. 13 December: bypass list BP-001 to BP-011 detected (BP-011 after its reproduction was corrected); Atomic Red Team 11, then 13, then 21 of 67 detected | Sections 6.3.4, 6.3.9 |
 | E Adaptive prevention loop | Passed in November for the then-current program. 12 December: kernel qualification of the current program passed on 6.8.0-155; red-team block with the new modes, restart and reboot not rerun | Sections 6.3.5, 6.7.1 |
 | F DevOps and network breadth | Passed per listed area; physically separate hosts and a second committing vendor not shown | Section 6.3.6 |
 | G Face and voice | Pending: no hardware evidence | Section 6.3.7 |
@@ -122,7 +123,7 @@ that has not been run.
 6. **Self-written corpora.** The intent and network-chat sets were written by the developer, and
    the held-out sets stopped being blind once they guided fixes (section 6.8).
 7. **One VM and WSL only.** All kernel, broker and soak evidence comes from one VirtualBox VM,
-   whose guest lost time under host load and froze twice on 7 December. The two "servers" in the
+   whose guest lost time under host load, froze twice on 7 December and stalled in both priority-load attempts on 13 December (cause not established). The two "servers" in the
    remote tests were the same VM (sections 6.2 and 6.8).
 8. **No bare metal.** By decision D2 no bare-metal machine was tested, so requirement 70 remains
    partial (section 1.6.2).
@@ -130,7 +131,8 @@ that has not been run.
    lowers only the owner's own background processes. It prepares the restore but cannot apply
    it, because an ordinary account cannot lower a nice value and a background loop must not raise
    a polkit prompt; the owner authorizes the restore (Appendix A, ID 49; `docs/PRIORITY_POLICY.md`).
-   The policy itself has run offline only.
+   The policy itself has run offline only: two load attempts on 13 December ended in a stall of the
+   VM and measured nothing about its effect (`docs/evidence/priority-load-2026-12-13/`).
 10. **Availability not shown for 24 hours.** The longest integrated soak ran 13.05 hours (1,555
     cycles, 99.33 % of wall time available, 13 of 13 probes detected). The script's verdict was
     FAIL on the pause rule only (two pauses over 90 s), and the owner accepted it as shortened.
@@ -138,13 +140,17 @@ that has not been run.
     memory leak, and the 13-hour run did not exercise the local model (section 6.3.8).
 11. **Detection blind spots.** Detection sees syscall entry, not outcome. Since 12 December,
     kernel observation programs also resolve paths for `execve`, `execveat`, file opens and
-    renames (bypass cases BP-001 to BP-010 were detected), but a listener that only binds
-    and never connects raised no incident, 32-bit and `io_uring` paths are not hooked, and
-    BP-011 (memory-file execution) has no rule yet. Short-lived processes can exit before their
+    renames (bypass cases BP-001 to BP-011 were detected on the VM), but a listener that only binds
+    and never connects raised no incident, and 32-bit and `io_uring` paths are not hooked. Commands
+    that are shell built-ins, typed into an interactive shell, set in a script file or given as a
+    prefix assignment produce no exec event, so the history rules cannot see them. Four rules cannot
+    be reproduced by an ordinary user on one machine (`ssh_unusual_port`, `malware_callback_port`,
+    `web_account_command_execution`, `sudoers_write`). Short-lived processes can exit before their
     ancestry is read (`docs/PROJECT_ANALYSIS_2026-12-06.md`, section 6;
     `docs/evidence/lsm-observe-2026-12-12/NOTES.md`; section 4.13). Coverage of attack
-    techniques is low outside the rules: in the Atomic Red Team run 11 of 67 tests were detected
-    (section 6.3.9). Automatic response is off, so a detected attack is reported and a block needs
+    techniques is low outside the rules: in the last Atomic Red Team run 21 of 67 tests were detected
+    (section 6.3.9), and a known miss, T1059.004-9, waits for the 256-byte argument slot, which is in
+    the code but not deployed or verified on a kernel. Automatic response is off, so a detected attack is reported and a block needs
     the owner's approval. Observation is not prevention.
 12. **User-owned records.** The ordinary-user audit ledger and the monitor's store can be changed
     by the owner account, so they are not tamper-proof (section 4.13).
@@ -228,7 +234,10 @@ The first priority is the pending lab session (section 6.7), in the order the co
 gives: requalify the current `enforce.c` on kernel 6.8.0-155 and rerun the red-team block with the
 new modes, restart and reboot checks; run the in-kernel cost benchmark; rerun the NETCONF
 regression and the agentless and Windows acceptance with the current code; make the voice and face
-hardware runs; run the first real Windows-console approval trial; and finish with a 24-hour soak. Table 7.3 groups the remaining acceptance work
+hardware runs; repeat the Windows-console approval trial end to end after its last fix and with a state-changing
+action (the first trial, on 13 December, covered only a read-only action); measure the priority policy
+under load on a VM with more than two vCPUs or on other hardware; deploy and verify the 256-byte argument
+slot; and finish with a 24-hour soak. Table 7.3 groups the remaining acceptance work
 that the traceability matrix records for each requirement (full text in Appendix A, last column).
 
 Table 7.3 Requirement-level future work from the traceability matrix (7 December 2026).
@@ -237,15 +246,15 @@ Table 7.3 Requirement-level future work from the traceability matrix (7 December
 | --- | --- |
 | 2–4 | Independent, third-party intent and injection corpora; larger models; the four weak labels |
 | 10–14 | Microphone runs with a local model; word error rate on the 25-phrase vocabulary corpus |
-| 19 | Run `firewall.inspect` on the VM (firewall changes stay excluded by design) |
-| 26 | Wrong-password and cancel cases at the console |
+| 19 | `firewall.inspect` ran once on the VM on 13 December through the Windows approval path; a graphical prompt is untried (firewall changes stay excluded by design) |
+| 26 | Wrong-password and cancel cases at a graphical polkit agent (the text prompt was tried on 13 December) |
 | 27–28 | Camera enrollment and owner, other-person, photo, video and no-camera trials; calibrate the parallax threshold |
 | 30–35, 40 | Rerun capture on kernel 6.8.0-155 with the December sensor; lost-event rate under heavy load; restart evidence |
 | 36–39 | False-positive rate over long real workloads; volume-based exfiltration; evasion by non-shell interpreters |
 | 42 | Lineage for short-lived processes; syscall return values |
 | 44 | In-kernel probe cost against the 2 % target |
 | 45 | Requalification; native IPv6 destinations; automatic reuse on a real kernel |
-| 48–51 | Automatic priority policy on the VM; forecast accuracy over longer horizons; desktop and interactive workloads |
+| 48–51 | Automatic priority policy on the VM under load (two attempts on 13 December stalled the VM); forecast accuracy over longer horizons; desktop and interactive workloads |
 | 52–57 | Two physically separate servers |
 | 58–62 | Root audit durability and retention; desktop log, timeline and explain views |
 | 63–67 | `install_system.py` install, reboot and uninstall on the VM; status with every service deployed |

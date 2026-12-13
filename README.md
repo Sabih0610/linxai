@@ -30,16 +30,24 @@ Unknown source requirements remain unknown. No measured detection/overhead,
 biometric assurance or universal threat-prevention claim is made.
 
 Status on 13 December 2026 (each figure is from the evidence folder named): the offline suite
-runs 1214 tests with 0 failures on Windows and 1214 on the lab VM (20 skipped, one failure
-caused by an outdated script list that was fixed and re-run as a module;
-`docs/evidence/vm-verify-2026-12-13/`). The longest integrated soak ran 13.05 hours, not 24
-(`docs/evidence/soak-2026-12-12/`; the script's verdict was FAIL on the pause rule only, and the
-owner accepted it as shortened). Planner accuracy and safety are in
-`docs/evidence/planner-eval-2026-12-12/`. Of 67 ordinary-user Atomic Red Team tests, 11 were
-detected and 56 were not (`docs/evidence/atomic-red-team-2026-12-13/`). Automatic response is off
-by design: LINxAI detects, proposes bounded actions and requires approval. Face and voice
-sign-in have not been tested on real hardware, and the first real trial of approving an action
-from the Windows console (`python -m ui.console`) has not been run. The manuals are
+ran 1263 tests with 0 failures and 0 errors on Windows (51 skipped, final commit 8a6c70b), and 1255
+tests with 0 failures on the lab VM (21 skipped, commit 0a0b459 after two test-only fixes,
+`docs/evidence/vm-verify-2026-12-13b/`); the Linux suite was not repeated at the final commit. The
+longest integrated soak ran 13.05 hours, not 24 (`docs/evidence/soak-2026-12-12/`; the script's
+verdict was FAIL on the pause rule only, and the owner accepted it as shortened). Planner accuracy
+and safety are in `docs/evidence/planner-eval-2026-12-12/`. Of 67 ordinary-user Atomic Red Team
+tests (out of 435 Linux tests), 11, then 13, then 21 were detected over three runs with new rules,
+with no unattributed incidents (`docs/evidence/atomic-red-team-2026-12-13/`,
+`docs/evidence/vm-verify-2026-12-13c/`); one known miss waits for a probe fix (256-byte argument
+slots) that is in the code but not deployed or verified on a kernel. All eleven kernel bypass cases
+(BP-001 to BP-011) were detected on the VM. The first real trial of approving an action from the
+Windows console (`python -m ui.console`) passed five cases on the lab VM and found three console
+defects, all fixed; only a read-only firewall action was approved this way
+(`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`). The priority policy under load was
+not measured: both load attempts stalled the 2-vCPU VM (`docs/evidence/priority-load-2026-12-13/`).
+Automatic response is off by design: LINxAI detects, proposes bounded actions and requires
+approval. Face and voice sign-in have not been tested on real hardware, and the 24-hour soak has
+not been run. The manuals are
 [docs/USER_MANUAL.md](docs/USER_MANUAL.md) and [docs/INSTALL_MANUAL.md](docs/INSTALL_MANUAL.md); the
 thesis is in `docs/report/` and the slides are in `docs/presentation/`.
 

@@ -1,6 +1,7 @@
 > **Status note, 13 December 2026.** This log is dated; its early entries are history. The soak figures
 > it quotes (8.9 h) were superseded by a 13.05-hour run (`evidence/soak-2026-12-12/README.md`, shortened,
 > not 24 hours). Current totals and limits: the last section of [VERIFICATION.md](VERIFICATION.md).
+> Later on 13 December: first real Windows approval trial (five cases passed, three console defects fixed), new detection rules, Atomic Red Team 21 of 67, root redeploy ccf475a, and two priority-load attempts that stalled the VM and measured nothing under load. Evidence and limits: the last section of VERIFICATION.md.
 
 # Integrated candidate progress — 3 November 2026
 
@@ -258,7 +259,7 @@ Pending lab session (weeks 1-5, run together; app Terminal tab, owner types pass
 1. VM: recover, copy a fresh bundle, deploy, qualify with the fixed fast-open probe, red-team
    block (v4-mapped, MPTCP, fast open), policy restart and reboot checks.
 2. VM: `bench_ebpf_kernel.py`; `install_system.py` install/status/reboot/uninstall;
-   `firewall.inspect`; `linxai --status` and `--logs`; priority policy under load.
+   `firewall.inspect` (ran once on 13 Dec through the Windows approval path); `linxai --status` and `--logs`; priority policy under load (two attempts on 13 Dec stalled the VM, nothing measured).
 3. VM: agentless and Windows reruns; integrated acceptance.
 4. WSL: `srl-netconf.sh` as root, then the NETCONF regression; live MERN against MongoDB.
 5. Hardware: voice corpus WER run; face enrollment and owner/other/photo/video trials (parallax

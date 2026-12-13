@@ -131,7 +131,12 @@ holds the typed plan of a request the model already planned successfully, keyed 
 normalized text, the action-table digest, the model name and the prompt name. A cached plan is
 validated again and goes through the same checks, preview and confirmation as a fresh answer;
 it is never filled from a refusal, an error or a matcher answer, and it stores no model text,
-shell command or PID. The matcher also gives "did you mean" suggestions. The accuracy of each
+shell command or PID. Service stop and restart plans are cached as well (13 December): they
+carry optional port-check parameters that are empty, and an empty value of a parameter that is
+optional in the registry is now stored as absent instead of making the plan uncacheable. A
+required parameter left empty is still never stored. The cache changes nothing after the plan is
+chosen: the preview, the digest confirmation and the operating-system authentication are
+unchanged (`test_fix_planner5.py`). The matcher also gives "did you mean" suggestions. The accuracy of each
 route is in section 6.3.9.
 
 **Model stage** (`OllamaPlanner`) asks the local model for a JSON plan. The JSON request body is
@@ -398,6 +403,23 @@ The rules were widened on 13 November after the first red-team run (section 6.3.
 ancestry up to eight hops is read from procfs and bound to the first hop's start time
 (`security/lineage.py`). The monitor commits each batch's events, incidents and cursor
 together, and drains the sensor instead of reading a fixed number per tick.
+
+On 13 December five rules and one extension were added from the Atomic Red Team results
+(`security/events.py`, `security/discovery.py`; rule table and limits in `docs/MONITORING.md`):
+`history_file_tampering` (a non-shell program writes a shell history file, or a command line
+overwrites or links it away), `history_logging_disabled` (a one-line `sh -c` or `env` command that
+sets `HISTFILE=/dev/null`, `HISTSIZE=0` and similar, or runs `unset HISTFILE`),
+`memfd_executable_attempt` (a program is executed from a `/memfd:` path), `discovery_burst` (six
+different discovery programs from one non-root parent within 60 seconds; an advisory, low
+severity) and `setuid_file_sweep` (a note on the stored event, no incident). The start-up file
+list of `persistence_write_attempt` is wider. These rules have stated limits. Shell built-ins
+typed into an interactive shell, a script file, a `~/.bashrc` line or a `HISTFILE=/dev/null bash`
+prefix assignment produce no exec event, so they are not observable. A shell's own history writes
+are never judged, so `echo > ~/.bash_history` typed into a shell is not detected. Only six
+arguments are captured, 96 bytes each in the deployed probe (256 in the code, not yet deployed). A single discovery command is never reported, by design.
+The monitor also re-judges a connect of a copied shell when the kernel's shell mark arrives in
+a later batch (BP-007, `late_mark: true`). The 256-byte argument slot is in the code (commit
+cf4f49d) but is not deployed on the sensor (section 6.3.9).
 
 ### 5.8.3 Lake
 
@@ -833,7 +855,7 @@ cause was in the probe, not the kernel program. `settimeout(1)` makes a Python s
 non-blocking, so `sendto` with `MSG_FASTOPEN` returns `EINPROGRESS` while the handshake runs.
 The probe now waits for the socket to become writable and takes the real result from
 `SO_ERROR` (section 5.10.2). A Linux test failed on the old probe first. The fixed bundle was
-built but has not yet been run on the VM.
+built; it was deployed and qualified on 12 December (section 6.3.9).
 
 **Firewall fast-path misroute (7 December).** Week 2 added `firewall.inspect` for requirement 19
 and a fast-path rule so that "is port 443 blocked" plans to it. The new per-label intent
@@ -848,6 +870,16 @@ exists for any answer to map to. The regression test is `test_firewall.FirewallP
 **Lab kit permissions (7 December).** Copying a bundle folder from Windows with `scp` left it
 mode 0707. The deploy script now refuses a bundle folder that others can write
 (`docs/PROGRESS.md`, week 1).
+
+**Defects found by the first Windows approval trial (13 December).** Three console defects were
+found on the real trial and fixed the same day, each with a test that fails without the fix
+(`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`). (1) A server could not be added
+on a stock Windows PC: OpenSSH 9.5 `ssh-keyscan` stops on an unsupported key-exchange method and
+prints no key. The console now falls back to `ssh` itself, connecting as nobody with no key, agent
+or password, and shows the offered key for the owner to compare; nothing is trusted by scanning
+(commit 3abcaf8). (2) The Servers dialog could not be closed, because an attribute named `done`
+hid `QDialog.done` (7ff92be). (3) An expired preview reached the person as a raw
+`ValueError`; the helper now says the preview has expired or was already used (0a0b459).
 
 ## 5.18 Work in progress at the time of writing
 
@@ -950,7 +982,10 @@ opened. The agent still identifies its caller by Unix peer credentials. An optio
 an **Approve on the server…** button for administrator previews. It opens an ordinary terminal
 running the server's own approval helper and the server's polkit text prompt, so the Windows
 window never handles a password. This part needs one polkit rule on the server and is
-implemented and unit-tested only (`docs/WINDOWS_CONSOLE.md`, section 9).
+was run for the first time on 13 December against the lab VM: five cases passed, three console
+defects were found and fixed, and only a read-only firewall action was approved this way
+(`docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`, section 6.3.9;
+`docs/WINDOWS_CONSOLE.md`, section 9).
 
 **Planner.** The phrase matcher, the plan cache, "did you mean" suggestions and a stronger
 framing guard were added (section 5.2). The framing guard refuses state-changing proposals when
