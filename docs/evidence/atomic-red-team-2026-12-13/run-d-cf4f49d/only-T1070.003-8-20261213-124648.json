@@ -1,0 +1,128 @@
+{
+ "meta": {
+  "atomics_commit": "a0e3f9bc69fed2fd711bd1f1aa87a40c33482fe6",
+  "started": 1797165995.6457198,
+  "started_iso": "2026-12-13 12:46:35",
+  "kernel": "6.8.0-155-generic",
+  "settle_s": 6.0,
+  "state_dir": "/home/linxai/.linxai",
+  "monitor_before": {
+   "state": "ready",
+   "age_s": 2.3,
+   "events": 2139426,
+   "incidents": 1156,
+   "invalid": 0,
+   "gaps": 32500,
+   "suppressed": null,
+   "loss": {
+    "total": 61721,
+    "kernel_lost": null,
+    "queue_dropped": null,
+    "buffer_evicted": null
+   },
+   "health": "ready"
+  },
+  "health_before": {
+   "sensor": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "policy": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:20 UTC"
+   },
+   "broker": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "monitor_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:09:20 UTC"
+   },
+   "agent_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:09:20 UTC"
+   }
+  },
+  "dropped": [],
+  "unreadable_atomics_files": [],
+  "monitor_after": {
+   "state": "ready",
+   "age_s": 0.2,
+   "events": 2139989,
+   "incidents": 1156,
+   "invalid": 0,
+   "gaps": 32500,
+   "suppressed": null,
+   "loss": {
+    "total": 61721,
+    "kernel_lost": null,
+    "queue_dropped": null,
+    "buffer_evicted": null
+   },
+   "health": "ready"
+  },
+  "health_after": {
+   "sensor": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "policy": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:20 UTC"
+   },
+   "broker": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:02:17 UTC"
+   },
+   "monitor_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:09:20 UTC"
+   },
+   "agent_unit": {
+    "NRestarts": "0",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Sun 2026-12-13 12:09:20 UTC"
+   }
+  },
+  "finished": 1797166008.168908
+ },
+ "results": [
+  {
+   "id": "T1070.003-8",
+   "technique": "T1070.003",
+   "name": "Use Space Before Command to Avoid Logging to History",
+   "guid": "53b03a54-4529-4992-852d-a00b4b7215a6",
+   "executed": true,
+   "exit_code": 0,
+   "timed_out": false,
+   "setup_exit": null,
+   "cleanup_exit": null,
+   "started": 1797165995.69,
+   "run_seconds": 0.02,
+   "detected": false,
+   "rules": [],
+   "incident_ids": [],
+   "unattributed_in_window": []
+  }
+ ],
+ "summary": {
+  "allowlist": 1,
+  "planned": 1,
+  "executed": 1,
+  "not_executed": 0,
+  "detected": 0,
+  "not_detected": 1,
+  "unattributed_incidents": 0,
+  "unattributed_rules": []
+ }
+}
