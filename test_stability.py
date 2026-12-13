@@ -113,7 +113,7 @@ class LabKitTests(unittest.TestCase):
                                         "lsm-observe-check.sh", "bypass-run.sh", "rules-run.sh", "atomic-run.sh", "resume-after-root.sh",
                                         "priority-run.sh", "root-final.sh", "rules-owner-run.sh", "voice-live-run.sh",
                                         "face-root-setup.sh", "face-console-enroll.sh", "face-qualify.sh", "face-primary.sh",
-                                        "face-rehearse.sh", "desktop-root-setup.sh", "start-desktop.sh"})
+                                        "face-rehearse.sh", "desktop-root-setup.sh", "start-desktop.sh", "user-switch.sh"})
         for name, text in scripts.items():
             self.assertNotIn("\r", text, name)
             code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))

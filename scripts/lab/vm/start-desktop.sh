@@ -15,7 +15,12 @@ SID="${XDG_SESSION_ID:-}"; [ -n "$SID" ] || refuse "no login session; log in on 
 [ "$(loginctl show-session "$SID" -p Remote --value)" = no ] || refuse "this login session is remote."
 [ "$(loginctl show-session "$SID" -p Active --value)" = yes ] || refuse "this login session is not the active one."
 for c in /usr/bin/startx /usr/bin/openbox /usr/bin/lxpolkit; do [ -x "$c" ] || refuse "missing $c: run desktop-root-setup.sh first."; done
-SRC="${LINXAI_SRC:-$HOME/linxai-lab/666e429-user/src}"
+if [ -z "${LINXAI_SRC:-}" ]; then   # default: the user source tree of the bundle named in ~/linxai-lab/face-2026-12-14/LABEL
+  L="${LABEL:-$(tr -d '[:space:]' < "$HOME/linxai-lab/face-2026-12-14/LABEL" 2>/dev/null)}"
+  case "$L" in ''|*[!0-9a-z-]*) refuse "no source tree: set LINXAI_SRC=<folder> or write the bundle label into ~/linxai-lab/face-2026-12-14/LABEL (user-switch.sh does it).";; esac
+  LINXAI_SRC="$HOME/linxai-lab/$L-user/src"
+fi
+SRC="$LINXAI_SRC"
 PY="$SRC/.venv/bin/python"; [ -x "$PY" ] || refuse "missing $PY"
 UNIT=linxai-agent-lab
 RUN="$HOME/linxai-lab/face-2026-12-14/runs"; mkdir -p "$RUN"; STAMP="$(date +%Y%m%d-%H%M%S)"

@@ -34,7 +34,12 @@ prop() { printf '%s\n' "$PROPS" | sed -n "s/^$1=//p"; }
 [ "$(prop Class)" = user ] || refuse "this is not an ordinary user login session."
 
 H="$(cd "$(dirname "$0")" && pwd)"
-SRC="${LINXAI_SRC:-$HOME/linxai-lab/666e429-user/src}"
+if [ -z "${LINXAI_SRC:-}" ]; then   # default: the user source tree of the bundle named in ~/linxai-lab/face-2026-12-14/LABEL
+  L="${LABEL:-$(tr -d '[:space:]' < "$HOME/linxai-lab/face-2026-12-14/LABEL" 2>/dev/null)}"
+  case "$L" in ''|*[!0-9a-z-]*) refuse "no source tree: set LINXAI_SRC=<folder> or write the bundle label into ~/linxai-lab/face-2026-12-14/LABEL (user-switch.sh does it).";; esac
+  LINXAI_SRC="$HOME/linxai-lab/$L-user/src"
+fi
+SRC="$LINXAI_SRC"
 export LINXAI_SRC="$SRC"   # the helper tool imports the application from here, whatever the current folder is
 PY="$SRC/.venv/bin/python"
 TOOL="$H/face-agent-tool.py"

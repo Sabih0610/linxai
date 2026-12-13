@@ -18,7 +18,11 @@ OWNER_UID="${SUDO_UID:-}"
 [ -n "$OWNER_UID" ] && [ "$OWNER_UID" -gt 0 ] 2>/dev/null || die "run via sudo from the owner account (SUDO_UID missing); nothing was changed"
 [ -t 0 ] || die "run in a terminal (ssh -t or the console): the trial asks you questions"
 OWNER_HOME="$(getent passwd "$OWNER_UID" | cut -d: -f6)"
-BUNDLE="${BUNDLE:-$OWNER_HOME/linxai-lab/cf4f49d}"
+if [ -z "${BUNDLE:-}" ]; then      # default: the bundle named in ~/linxai-lab/face-2026-12-14/LABEL (or LABEL=... in the environment)
+  L="${LABEL:-$(tr -d '[:space:]' < "$OWNER_HOME/linxai-lab/face-2026-12-14/LABEL" 2>/dev/null)}"
+  case "$L" in ''|*[!0-9a-z-]*) die "no bundle: set BUNDLE=<folder> or write the bundle label into ~/linxai-lab/face-2026-12-14/LABEL; nothing was changed";; esac
+  BUNDLE="$OWNER_HOME/linxai-lab/$L"
+fi
 RUN="$OWNER_HOME/linxai-lab/face-2026-12-14/runs"
 install -d -o "$OWNER_UID" -m 0700 "$RUN"
 STAMP="$(date +%Y%m%d-%H%M%S)"
