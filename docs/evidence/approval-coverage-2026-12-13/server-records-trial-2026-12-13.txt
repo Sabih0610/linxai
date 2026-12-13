@@ -1,0 +1,24 @@
+agent pid 420477, start 3295727, uid 1000
+pkcheck org.linxai.service.manage -> exit 1
+pkcheck org.linxai.response.manage -> exit 1
+pkcheck org.linxai.process.manage -> exit 1
+pkcheck org.linxai.firewall.read -> exit 1
+status.remote_approval = False
+inactive
+--- polkitd journal (13:15-13:50 UTC)
+Dec 13 13:25:39 linxai polkitd[790]: Registered Authentication Agent for unix-process:420477:3295727 (system bus name :1.14160 [/usr/bin/pkttyagent --notify-fd 4 --process 420477,3295727], object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8)
+Dec 13 13:25:42 linxai polkitd[790]: Operator of unix-process:420477:3295727 successfully authenticated as unix-user:linxai to gain ONE-SHOT authorization for action org.linxai.service.manage for unix-process:420477:3295727 [/home/linxai/linxai-lab/cf4f49d-user/src/.venv/bin/python -B -m operations.agent --workspace /home/linxai
+Dec 13 13:25:43 linxai polkitd[790]: Unregistered Authentication Agent for unix-process:420477:3295727 (system bus name :1.14160, object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8) (disconnected from bus)
+Dec 13 13:27:52 linxai polkitd[790]: Registered Authentication Agent for unix-process:420477:3295727 (system bus name :1.14212 [/usr/bin/pkttyagent --notify-fd 4 --process 420477,3295727], object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8)
+Dec 13 13:27:52 linxai polkitd[790]: Unregistered Authentication Agent for unix-process:420477:3295727 (system bus name :1.14212, object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8) (disconnected from bus)
+Dec 13 13:28:22 linxai polkitd[790]: Registered Authentication Agent for unix-process:420477:3295727 (system bus name :1.14239 [/usr/bin/pkttyagent --notify-fd 4 --process 420477,3295727], object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8)
+Dec 13 13:28:24 linxai polkitd[790]: Operator of unix-process:420477:3295727 successfully authenticated as unix-user:linxai to gain ONE-SHOT authorization for action org.linxai.service.manage for unix-process:420477:3295727 [/home/linxai/linxai-lab/cf4f49d-user/src/.venv/bin/python -B -m operations.agent --workspace /home/linxai
+Dec 13 13:28:25 linxai polkitd[790]: Unregistered Authentication Agent for unix-process:420477:3295727 (system bus name :1.14239, object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8) (disconnected from bus)
+Dec 13 13:28:50 linxai polkitd[790]: Registered Authentication Agent for unix-process:420477:3295727 (system bus name :1.14253 [/usr/bin/pkttyagent --notify-fd 4 --process 420477,3295727], object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8)
+Dec 13 13:28:53 linxai polkitd[790]: Operator of unix-process:420477:3295727 successfully authenticated as unix-user:linxai to gain ONE-SHOT authorization for action org.linxai.firewall.read for unix-process:420477:3295727 [/home/linxai/linxai-lab/cf4f49d-user/src/.venv/bin/python -B -m operations.agent --workspace /home/linxai/
+Dec 13 13:29:00 linxai polkitd[790]: Unregistered Authentication Agent for unix-process:420477:3295727 (system bus name :1.14253, object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8) (disconnected from bus)
+Dec 13 13:29:33 linxai polkitd[790]: Registered Authentication Agent for unix-process:420477:3295727 (system bus name :1.14286 [/usr/bin/pkttyagent --notify-fd 4 --process 420477,3295727], object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8)
+Dec 13 13:29:35 linxai polkitd[790]: Operator of unix-process:420477:3295727 successfully authenticated as unix-user:linxai to gain ONE-SHOT authorization for action org.linxai.process.manage for unix-process:420477:3295727 [/home/linxai/linxai-lab/cf4f49d-user/src/.venv/bin/python -B -m operations.agent --workspace /home/linxai
+Dec 13 13:29:36 linxai polkitd[790]: Unregistered Authentication Agent for unix-process:420477:3295727 (system bus name :1.14286, object path /org/freedesktop/PolicyKit1/AuthenticationAgent, locale en_US.UTF-8) (disconnected from bus)
+--- jobs
+{"jobs": [{"action": "auth.face.enroll", "expires": 1797168643.7057917, "id": "23536fd0-9e01-439b-a501-36279cfe71c0", "operation_id": "", "state": "cancelled", "summary": "Cancelled; nothing further was done.", "text": "
