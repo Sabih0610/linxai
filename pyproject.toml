@@ -47,7 +47,7 @@ executor = ["__init__.py", "command_builder.py", "face_auth.py"]
 vps = ["__init__.py", "server_types.py"]
 
 [tool.setuptools.package-data]
-ai = ["phrases.json"]
+ai = ["phrases.json", "conversation.json"]
 ebpf = ["probes/*.c"]
 security = ["*.c", "rules/*.json"]
 voice = ["vocabulary.json"]

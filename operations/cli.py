@@ -204,6 +204,20 @@ def suggestion_lines(value):
     return lines
 
 
+def conversation_lines(value):
+    """--ask reply that is a chat answer: the text, a label when the local model wrote it, and example requests.
+    Plain text, bounded; nothing was previewed or run."""
+    from ui.render import clean_lines
+    lines = []
+    if value.get("source") == "local_model":
+        lines += ["[local model] An explanation only; LINxAI ran nothing.", ""]
+    lines += clean_lines(value.get("message") or "", 12, 400)
+    choices = [item for item in (value.get("suggestions") or [])[:3] if isinstance(item, dict) and item.get("request")]
+    if choices:
+        lines += ["", "Try:"] + [f"  linxai --ask {shlex.quote(' '.join(str(item['request']).split())[:200])}" for item in choices]
+    return lines
+
+
 def forget_plan_cache(path=None):
     """--forget-plan-cache: delete the remembered model answers (typed plans for requests the model already planned)."""
     from ai.plan_cache import FILE_NAME, PlanCache
@@ -356,6 +370,9 @@ def _main(argv=None):
             value = client.call("preview", text=args.ask) if args.ask is not None else client.call("jobs")
             if isinstance(value, dict) and value.get("kind") == "suggestions":
                 print("\n".join(suggestion_lines(value)))
+                return 0
+            if isinstance(value, dict) and value.get("kind") == "conversation":
+                print("\n".join(conversation_lines(value)))
                 return 0
             print(json.dumps(value, sort_keys=True))
             return 0

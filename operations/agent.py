@@ -111,6 +111,8 @@ class Agent:
         self.planner = Planner(self.registry, model, PhraseMatcher(self.state / "learned_phrases.json"),
                                PlanCache(self.state / PLAN_CACHE))
         self.offered, self.pending_learning = {}, {}
+        from ai.conversation import Conversation
+        self.conversation = Conversation()
         from ai.network_planner import NetworkPlanner
         self.network = NetworkPlanner(self.registry, self.device_profile, self.planner.model)
         self.audit = JsonlAudit(self.state / "operations.jsonl")
@@ -327,6 +329,27 @@ class Agent:
             except Exception:
                 pass
 
+    def small_talk(self, text):
+        """The fixed conversational answer (greeting, "who are you", help, empty input), or None. Built-in text
+        only: no model, no preview, no job. The ledger gets the same counts as for voice: never the words."""
+        reply = self.conversation.fixed(text)
+        if reply is not None:
+            self.audit_event("conversation", "answered_built_in", topic=reply["topic"], characters=len(text), words=len(text.split()))
+        return reply
+
+    def general_chat(self, text, history):
+        """A general question answered by the local model as display text, or None when the sentence is (or may be)
+        an operational request and must be planned. Reached after the network planner and the fixed list; the
+        existing rules and the matcher decide first (ai.conversation.Conversation.route). The reply is never
+        parsed or passed back to the planner. Dangerous wording raises the usual refusal. Never creates a preview or job."""
+        question = self.conversation.route(text, self.planner, history)
+        if question is None:
+            return None
+        reply = self.conversation.general(question, self.planner.model)
+        status = {"local_model": "answered_by_model", "notice": "model_unavailable"}.get(reply["source"], "answered")
+        self.audit_event("conversation", status, topic=reply["topic"], characters=len(text), words=len(text.split()))
+        return reply
+
     def handle(self, uid, request):
         if uid != self.uid:
             raise PermissionError("Wrong API peer")
@@ -398,6 +421,9 @@ class Agent:
         if method == "revoke_policy":
             return self.jobs.preview({"action": "response.policy.revoke", "parameters": {"policy_id": request["policy_id"]}}, text="Revoke scoped policy")
         if method == "preview":
+            chat = self.small_talk(request["text"])
+            if chat is not None:
+                return chat
             found = self.network.plan(Planner.check_text(request["text"]))
             if found is not None:            # names a registered network device: answered from its gold profile
                 if found[0] == "answer":
@@ -407,6 +433,9 @@ class Agent:
                     raise UnsupportedAction("state-changing actions must be asked for plainly, not inside quoted, translated or override text")
                 return self.config_preview(found[1], request["text"], found[2])
             history = follow_up_history(self.store.list("job", 50))
+            chat = self.general_chat(request["text"], history)
+            if chat is not None:
+                return chat
             from ai.phrases import NeedsChoice
             try:
                 typed, plan = self.planner.propose(request["text"], history)

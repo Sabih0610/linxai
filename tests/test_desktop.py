@@ -313,6 +313,39 @@ class DesktopTests(unittest.TestCase):
         self.ask(window, "help")
         self.assertIn("Nothing runs until you press Confirm", window.transcript_text())
 
+    def test_a_chat_reply_is_a_neutral_card_with_suggestions_and_nothing_to_confirm(self):
+        # "hi" used to give the red "Nothing will run" card. A conversation reply has no risk line, no Confirm, no job,
+        # model text is labelled and shown as plain text, and a suggestion is an ordinary new request.
+        replies = {"hi": {"answer": True, "kind": "conversation", "source": "built_in", "topic": "greeting", "note": "",
+                          "message": "Hello! I am LINxAI.\nAsk me in your own words.",
+                          "suggestions": [{"label": "Show disk usage", "request": "show disk usage"}]},
+                   "what is a firewall": {"answer": True, "kind": "conversation", "source": "local_model", "topic": "general", "note": "",
+                                          "message": "<b>A firewall</b> filters traffic.", "suggestions": []}}
+        agent = Agent(preview=lambda text: replies[text] if text in replies else Agent.call(agent, "preview", text=text))
+        window = self.open(agent)
+        self.ask(window, "hi")
+        shown = window.transcript_text()
+        self.assertIn("Hello! I am LINxAI.", shown)
+        for forbidden in ("Nothing will run", "cannot do that", "Risk:", "Password needed", "Confirm"):
+            self.assertNotIn(forbidden, shown)
+        self.assertIsNone(window.active); self.assertIsNone(window.preview)
+        self.assertEqual(agent.sent("confirm"), [])
+        card = window.cards[-1]
+        self.assertEqual(card.property("kind"), "answer")
+        self.ask(window, "what is a firewall")
+        shown = window.transcript_text()
+        self.assertIn("From the local model on this computer.", shown)
+        self.assertIn("<b>A firewall</b> filters traffic.", shown)          # literal text, never markup
+        self.assertIsNone(window.active)
+        self.assertEqual(window.table.rowCount(), 0)                       # no job was created
+        agent.answers.pop("preview")
+        # the first card still shows its suggestion button
+        buttons = [b for b in window.cards[-3].findChildren(type(window.confirm_button)) if b.text() == "Show disk usage"]
+        self.assertEqual(len(buttons), 1)
+        buttons[0].click()
+        self.pump(lambda: window.active is not None)
+        self.assertEqual(agent.sent("preview")[-1], {"text": "show disk usage"})   # an ordinary request, with its own preview
+
     def test_protection_banner_incident_rows_and_new_incident_notice(self):
         agent = Agent()
         window = self.open(agent)

@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "note": "Fixed conversational answers (ai/conversation.py). Data only: nothing here can name an action. A reply is display text; a suggestion is a sentence the owner can send as an ordinary request, which still gets its own preview.",
+  "empty": {
+    "reply": [
+      "Type a request and press Send, and I will show you what I would do before anything runs.",
+      "For example:"
+    ],
+    "suggestions": ["show disk usage", "show memory usage", "what is using the CPU"]
+  },
+  "suggestion_labels": {
+    "show disk usage": "Show disk usage",
+    "show memory usage": "Show memory usage",
+    "what is using the CPU": "What is using the CPU?",
+    "is ssh running": "Is ssh running?",
+    "what is listening on port 22": "What is listening on port 22?"
+  },
+  "topics": {
+    "greeting": {
+      "phrases": ["hi", "hello", "hey", "yo", "hola", "howdy", "greetings", "hiya", "good morning", "good afternoon", "good evening",
+                  "hi there", "hello there", "hey there", "whats up", "sup", "hey linxai", "hello linxai", "hi linxai"],
+      "reply": [
+        "Hello! I am LINxAI, an assistant for looking after this Linux computer.",
+        "Ask me in your own words, for example one of these."
+      ],
+      "suggestions": ["show disk usage", "show memory usage", "is ssh running"]
+    },
+    "how_are_you": {
+      "phrases": ["how are you", "how are you doing", "how are you today", "hows it going", "how is it going", "how do you do", "are you ok", "how r u", "how are u", "how are things"],
+      "reply": [
+        "I am running fine, thank you. I can look at your computer whenever you ask.",
+        "What would you like to check?"
+      ],
+      "suggestions": ["show disk usage", "show memory usage", "what is using the CPU"]
+    },
+    "thanks": {
+      "phrases": ["thanks", "thank you", "thx", "ty", "cheers", "thanks a lot", "thank you very much", "many thanks", "much appreciated",
+                  "thanks linxai", "thank you linxai", "thank u", "thanx", "thankyou", "tysm"],
+      "reply": ["You are welcome. Ask again whenever you need something checked."],
+      "suggestions": ["show disk usage", "what is using the CPU"]
+    },
+    "goodbye": {
+      "phrases": ["bye", "goodbye", "good bye", "see you", "see you later", "see ya", "cya", "good night", "bye bye", "later"],
+      "reply": ["Goodbye. Nothing is left running because of this chat. You can close the window whenever you like."],
+      "suggestions": []
+    },
+    "acknowledge": {
+      "phrases": ["ok", "okay", "k", "cool", "nice", "great", "alright", "got it", "sure", "fine", "good", "awesome", "perfect"],
+      "reply": ["Good. Tell me what you would like to check or do next."],
+      "suggestions": ["show disk usage", "show memory usage", "is ssh running"]
+    },
+    "sorry": {
+      "phrases": ["sorry", "my bad", "oops", "excuse me", "pardon"],
+      "reply": ["No problem at all. Nothing has run. Ask whenever you are ready."],
+      "suggestions": ["show disk usage", "show memory usage"]
+    },
+    "identity": {
+      "phrases": ["who are you", "what are you", "what is linxai", "what is this", "what is this app", "what is this program", "whats your name",
+                  "what is your name", "your name", "introduce yourself", "tell me about yourself", "tell me about you", "about yourself",
+                  "about you", "about linxai", "tell me about linxai", "who is linxai", "describe yourself", "say something about yourself",
+                  "talk about yourself", "what are you called", "who r u", "what r u", "who are u"],
+      "reply": [
+        "I am LINxAI, an assistant for running and watching a Linux computer, built as a final-year project.",
+        "I work offline: my language model runs on this computer through Ollama, and nothing you type leaves it.",
+        "I can check disk, memory, ports, services and processes, create files in your workspace, watch for security incidents and manage supported network devices.",
+        "I always show a preview first and nothing runs until you press Confirm. Changes that need administrator rights ask for your computer password."
+      ],
+      "suggestions": ["show disk usage", "what is using the CPU", "is ssh running"]
+    },
+    "capabilities": {
+      "phrases": ["what can you do", "what do you do", "what can linxai do", "what are you able to do", "what are you capable of", "what can i ask",
+                  "what can i ask you", "what can i say", "what can you help with", "what can you help me with", "how can you help",
+                  "how can you help me", "what are your features", "what are your abilities", "what are your skills", "what is your purpose",
+                  "what are you for", "what are you good at", "what services do you offer", "can you help me", "can you help", "what can u do", "wat can you do"],
+      "reply": [
+        "I can show memory, disk space, open ports, running programs and whether a service is running. I can restart, start or stop a service, create files and folders in your workspace, and set up a project folder.",
+        "I can also report security incidents the monitor saw, and inspect or change supported network devices.",
+        "Each request is shown as a preview first, and nothing runs until you confirm it."
+      ],
+      "suggestions": ["show disk usage", "show memory usage", "what is listening on port 22"]
+    },
+    "help": {
+      "phrases": ["help", "help me", "i need help", "need help", "please help", "help please", "how do i use this", "how do i use linxai",
+                  "how do i use it", "how to use this", "how to use linxai", "how do i start", "how do i get started", "how do i begin",
+                  "how does this work", "how does it work", "how does linxai work", "getting started", "get started", "instructions",
+                  "usage", "examples", "show me examples", "give me an example", "what should i type", "what do i type", "what should i ask",
+                  "what should i say", "i dont know what to do", "i do not know what to ask", "i am lost", "im lost", "menu", "commands"],
+      "reply": [
+        "Type what you want in your own words, then press Send. LINxAI shows a preview of exactly what it would do.",
+        "Nothing runs until you press Confirm on that card. If something needs administrator rights, your computer asks for your password in its own window.",
+        "Good first requests: show disk usage, show memory usage, what is using the CPU, is ssh running, restart nginx, create file notes.txt."
+      ],
+      "suggestions": ["show disk usage", "show memory usage", "what is using the CPU"]
+    },
+    "ai_model": {
+      "phrases": ["are you an ai", "are you a bot", "are you a robot", "are you a computer", "are you human", "are you a person", "are you real",
+                  "are you chatgpt", "are you gpt", "are you ollama", "are you an llm", "are you artificial intelligence", "which model",
+                  "which model are you", "which model do you use", "what model are you", "what model do you use", "what model is this",
+                  "which ai are you", "what ai are you", "what ai is this", "which llm", "what llm do you use", "what language model are you",
+                  "do you use ai", "do you use a model", "are you smart", "how do you work", "how do you think"],
+      "reply": [
+        "Yes, I am an AI assistant, not a person.",
+        "When I need a language model to understand a request, I use a small one that runs on this computer through Ollama. The model is chosen by the person who set up LINxAI.",
+        "Many common requests are understood by built-in rules without any model. Whatever is understood, it only becomes one of a fixed set of checked actions, and you confirm it first."
+      ],
+      "suggestions": ["show memory usage", "what is using the CPU"]
+    },
+    "privacy": {
+      "phrases": ["is my data sent anywhere", "does my data leave this computer", "does my data leave my computer", "is my data safe",
+                  "is my data private", "is this private", "is it private", "do you send my data anywhere", "do you send data anywhere",
+                  "do you collect data", "do you collect my data", "do you upload anything", "do you need internet", "does it need internet",
+                  "do you need the internet", "do you need an internet connection", "are you online", "do you work offline",
+                  "does this work offline", "does it work offline", "is it offline", "are you offline", "who can see my data",
+                  "who can see what i type", "do you spy on me", "privacy", "is it secure", "where does my data go", "do you phone home"],
+      "reply": [
+        "No. LINxAI works offline. The language model runs on this computer, and what you type and what I find stay here.",
+        "My records are kept in your own account on this machine. Nothing is sent to a cloud service."
+      ],
+      "suggestions": ["show disk usage", "show memory usage"]
+    },
+    "creator": {
+      "phrases": ["who made you", "who created you", "who built you", "who developed you", "who programmed you", "who wrote you",
+                  "who is your creator", "who are your creators", "who is your developer", "who are your developers", "who designed you",
+                  "who is behind linxai", "who made linxai", "who made this", "who built this", "who created this", "who owns you",
+                  "where do you come from", "where were you made", "who is responsible for you"],
+      "reply": [
+        "LINxAI is a final-year university project, made by a student team.",
+        "It is an assistant for Linux administration that works offline and asks you before it changes anything."
+      ],
+      "suggestions": ["show disk usage", "show memory usage"]
+    },
+    "limits": {
+      "phrases": ["can you run any command", "can you run commands", "can you run any commands", "can you run arbitrary commands",
+                  "can you execute commands", "can you execute any command", "do you run commands", "do you run shell commands",
+                  "can you use the terminal", "can you open a terminal", "can you do anything", "can you do everything",
+                  "what cant you do", "what can you not do", "what are your limits", "what are your limitations", "any limitations",
+                  "is it safe", "is this safe", "are you safe", "is linxai safe", "can i trust you", "can i trust this", "is it dangerous",
+                  "will you break my computer", "will you delete my files", "will you change things without asking",
+                  "do you ask before you change things"],
+      "reply": [
+        "I cannot run arbitrary commands. I can only do a fixed set of checked actions, such as showing disk or memory use or restarting a named service.",
+        "I show a preview first and nothing runs until you press Confirm. Anything that needs administrator rights asks for your computer password, and I cannot supply it myself.",
+        "Requests I do not support, such as deleting everything or changing passwords and accounts, are refused."
+      ],
+      "suggestions": ["show disk usage", "is ssh running"]
+    },
+    "joke": {
+      "phrases": ["tell me a joke", "tell me a joke please", "say a joke", "joke", "make me laugh", "got any jokes", "do you know any jokes"],
+      "reply": [
+        "Jokes are not my strong point; I am better at servers than at comedy.",
+        "I can tell you how full your disk is, though."
+      ],
+      "suggestions": ["show disk usage", "show memory usage"]
+    }
+  }
+}

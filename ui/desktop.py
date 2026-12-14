@@ -772,6 +772,19 @@ def build_window(client, voice_model=None, readiness=None, face_source=False):
             refusal = local_only(row) if chrome is not None and view["kind"] == "preview" else None
             if refusal:                                # remote console: face sign-in cannot be approved from here
                 view = {**view, "blocked": refusal, "confirmable": False}
+            if view["kind"] == "answer" and view.get("conversation"):
+                # A chat reply: a neutral card, plain text only, no risk line, nothing to confirm, no job.
+                card = Card("answer", "LINxAI")
+                if view["label"]: card.add(view["label"], "muted")
+                for line in view["lines"]: card.add(line)
+                if view["suggestions"]:
+                    buttons = QHBoxLayout()
+                    for choice in view["suggestions"]:
+                        buttons.addWidget(push(choice["label"], lambda text=choice["request"]: (self.input.setText(text), self.plan())))
+                    buttons.addStretch(1); card.box.addLayout(buttons)
+                self.post(card)
+                self.notify("Answered; there is nothing to confirm.")
+                return card
             if view["kind"] == "answer":
                 card = Card("answer", "LINxAI")
                 card.add(view["title"], "title")
