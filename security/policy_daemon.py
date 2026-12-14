@@ -42,17 +42,37 @@ def handle(authority, uid, request, audit):
     method=request.get("method")
     fields={"status":set(),"preview":{"actor_uid","parameters","revoke"},
             "apply":{"actor_uid","parameters","operation_id"},"revoke":{"actor_uid","parameters","operation_id"},
-            "verify":{"policy_id"},"qualify":set(),"automatic":{"actor_uid","parameters","operation_id","digest"}}
+            "verify":{"policy_id"},"qualify":set(),"automatic":{"actor_uid","parameters","operation_id","digest"},
+            "autopolicy_status":set(),"autopolicy_preview":{"actor_uid","parameters","unblock"},
+            "autopolicy_set":{"actor_uid","parameters","operation_id"},"autopolicy_unblock":{"actor_uid","parameters","operation_id"}}
     if method not in fields or set(request)!={"version","method"}|fields[method]: raise ValueError("Unsupported policy request")
     if uid not in {0,authority.config["owner_uid"]}: raise PermissionError("Wrong policy peer")
+    blocker=getattr(authority,"autoblock",None)
+    if method=="autopolicy_status":
+        return blocker.status() if blocker is not None else {"state":"unavailable","reason":"not running in this daemon"}
     if method=="status":
         # max_duration lets the unprivileged response worker ask for a duration root will accept;
         # the two counters make contained failures visible (linxai --status). None grants anything.
         return {"owner_uid":authority.config["owner_uid"],"qualified":authority.kernel.qualified(),
                 "auto_enabled":authority.config["auto_enabled"],"policies":authority.store.list("policy",32),
                 "max_duration":authority.config["max_duration"],"tick_errors":getattr(authority,"tick_errors",0),
-                "qualify_attempts":getattr(authority,"qualify_attempts",0)}
+                "qualify_attempts":getattr(authority,"qualify_attempts",0),
+                "autopolicy":blocker.status() if blocker is not None else {"state":"unavailable","reason":"not running in this daemon"}}
     if uid!=0: raise PermissionError("Only the independently authorized root broker may request mutation/evidence checks")
+    if method.startswith("autopolicy_"):
+        # Automatic SSH blocking (docs/RESPONSE_POLICIES.md). Only the root broker reaches these, after
+        # OS authorization of the exact typed action; the numbers are validated and capped again here.
+        if blocker is None: raise RuntimeError("Automatic blocking is not available")
+        if method=="autopolicy_preview":
+            if type(request["unblock"]) is not bool: raise ValueError("Invalid selector")
+            return blocker.preview(request["actor_uid"],request["parameters"],unblock=request["unblock"])
+        operation_id=ipc.request_id(request["operation_id"])
+        audit.append({"operation_id":operation_id,"phase":"policy","status":"starting","fingerprint":"",
+                      "details":{"method":method}})
+        result=(blocker.apply_set if method=="autopolicy_set" else blocker.unblock)(request["actor_uid"],request["parameters"],operation_id)
+        audit.append({"operation_id":operation_id,"phase":"policy","status":"completed","fingerprint":"",
+                      "details":{"method":method}})
+        return result
     if method=="preview":
         if type(request["revoke"]) is not bool: raise ValueError("Invalid revocation selector")
         return authority.preview(request["actor_uid"],request["parameters"],revoke=request["revoke"])
@@ -124,6 +144,18 @@ def safe_tick(authority, log=print):
         return False
 
 
+def safe_blocker_tick(blocker, log=print):
+    """The automatic-blocking pass; like safe_tick it can never end the daemon, and its failures are counted."""
+    try:
+        blocker.tick()
+        return True
+    except Exception as exc:
+        blocker.tick_errors = count = getattr(blocker, "tick_errors", 0) + 1
+        if count in {1, 10, 100} or count % 1000 == 0:
+            log(f"linxai-policy: automatic blocking pass failed ({type(exc).__name__}); {count} failure(s) so far, still running", flush=True)
+        return False
+
+
 def serve(conn, uid, authority, audit, lock):
     """One policy request on its own thread. Reading from the peer happens outside the lock, so a
     client that connects and sends nothing delays nobody (audit CS-07); the request itself runs
@@ -164,6 +196,12 @@ def main():
     source=SensorClient()
     authority=Authority(config,store,kernel,lambda key:source.call("event",id=key)["event"])
     audit=RootAudit("/var/lib/linxai-policy/audit.jsonl", module="policy")
+    # Automatic SSH blocking: off unless /etc/linxai/autopolicy.json says otherwise. Its kernel program is
+    # separate from enforce.c and loaded only when the policy is on; a failure there never affects this daemon.
+    from .autopolicy import AutoBlocker
+    from .ingress import IngressLoader
+    loader=IngressLoader()
+    blocker=authority.autoblock=AutoBlocker(loader=loader,audit=audit,owner_uid=config["owner_uid"])
     busy=threading.Lock()      # one request or lifecycle pass at a time touches the kernel maps
     clients=Connections(lambda conn,uid:serve(conn,uid,authority,audit,busy))
     next_tick=0.0
@@ -176,6 +214,7 @@ def main():
                     next_tick=now+TICK_INTERVAL_S
                     with busy:
                         safe_tick(authority)
+                        safe_blocker_tick(blocker)
                         retry.due(now);authority.qualify_attempts=retry.attempts
                 try:conn,_=server.accept()
                 except socket.timeout:continue
@@ -190,4 +229,6 @@ def main():
                     try:conn.close()
                     except Exception:pass
         finally:
+            try:blocker.shutdown();loader.close()
+            except Exception:pass
             socket_path.unlink(missing_ok=True);os.close(lock)
