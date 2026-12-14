@@ -2,10 +2,10 @@
 <p class="eyebrow">Aim</p>
 <h2>A local AI assistant that plans Linux, network and DevOps work, and can only act through checked, typed actions.</h2>
 <ul class="points" style="width:1500px">
-<li>Plain-English (or voice) requests, planned by a local Ollama model, with no cloud calls.</li>
+<li>Plain-English (or voice) requests, planned by a local Ollama model, with no cloud calls. General questions get built-in answers or bounded local-model replies that can never become an action.</li>
 <li>Every change is a typed action from a registry: preview, your confirmation, OS authorization, then a verified result and an audit record.</li>
 <li>Security monitoring that keeps working while the model is busy or the window is closed, with bounded, expiring responses.</li>
-<li>Privileged steps go through Linux authentication (polkit password; face only as an optional, per-operation check).</li>
+<li>Privileged steps go through Linux authentication (polkit password; face sign-in is built but off until its spoof test passes).</li>
 </ul>
-<aside>State the aim and the four objectives. Emphasise "local" and "typed": the model never gets a shell. Face is optional and never replaces the password.</aside>
+<aside>State the aim and the four objectives. Emphasise "local" and "typed": the model never gets a shell. Face is built but switched off: the spoof test has not passed, so the password is used.</aside>
 </section>

@@ -166,13 +166,15 @@ full-system stress test.
   alternate-path cases. On 7 December, on kernel 6.8.0-155, the new qualification
   failed at the TCP Fast Open baseline before installing anything. The probe was
   fixed the same day. The rerun with the fixed probe has not happened yet.
-- **Face authorization.** No real camera or repeated spoof evidence exists. The
-  liveness heuristic is unqualified and primary face use stays off.
+- **Face authorization.** Real-camera enrollment worked on 13-14 December 2026, but the
+  first spoof run did not qualify it and the self-paced check has not run on hardware
+  (`evidence/face-2026-12-14/RESULTS.md`). The liveness heuristic is unqualified and
+  primary face use stays off.
 - **Hardware.** Physical display, input, audio and camera accuracy are not measured.
 - **New this week, on Linux.** `firewall.inspect` has not yet run through the
   broker and polkit on the VM. The MERN native Linux tests
   (`tests/test_native_workflows.py`) and a live API against MongoDB have not run.
-- **Load.** The integrated soak stopped at 8.9 h. There is no 24-hour result.
+- **Load.** The longest integrated soak was 13.05 h (shortened, owner accepted; `evidence/soak-2026-12-12/README.md`). There is no 24-hour result.
 
 ## Remaining work
 

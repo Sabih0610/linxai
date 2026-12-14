@@ -4,7 +4,7 @@
 <div class="grid3">
 <div class="card"><p class="tag">Detect</p><h3>eBPF sensor and monitor</h3><p>Process, file and connection events with lineage, and kernel-resolved paths and command lines. Fixed rules, some adapted from public Falco and Sigma sets, flag shells on sockets, renamed tools, odd ports and persistence.</p></div>
 <div class="card"><p class="tag">Respond</p><h3>A bounded, expiring block</h3><p>The AI may select one response action: block this uid → address:port, for a limited time, enforced by BPF LSM. Other traffic is untouched.</p></div>
-<div class="card"><p class="tag">Learn carefully</p><h3>Validated policy reuse</h3><p>A response becomes a reusable policy only after its outcome is verified. Policies are scoped, versioned and expire. Automatic response is off by design.</p></div>
+<div class="card"><p class="tag">Learn carefully</p><h3>Validated policy reuse</h3><p>A response becomes a reusable policy only after its outcome is verified. Policies are scoped, versioned and expire. Automatic response is off by design. Automatic blocking of inbound brute force is a designed next milestone, not built.</p></div>
 </div>
 <div class="spacer"></div>
 <p class="lead" style="font-size:32px">On the VM: 11 of 11 kernel bypass cases detected; 31 of 67 Atomic Red Team tests; the rest are mostly single discovery commands, left unreported on purpose.</p>

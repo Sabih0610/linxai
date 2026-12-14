@@ -26,7 +26,9 @@ A gate is PASS only with all required acceptance evidence; code plus mocks is no
 Current checkpoint: B–G supported paths and H installed development candidate verified. Package/review the committed candidate; continue typed recipe/resource and legacy gaps listed in RELEASE_CANDIDATE.md. Full release status remains PARTIAL; target acceptance remains separate. F recipe/resource breadth and G biometric assurance remain partial.
 Keep the full original 1–72 inventory and expanded desktop/network/adaptive scope.
 
-## Current evidence and next milestone (13 December 2026)
+## Current evidence and next milestone (14 December 2026)
+
+Update, 14 December: face ran on the real webcam (camera test passed, enrollment succeeded, first spoof run not qualified; the self-paced v4 challenge has never run on hardware; face not qualified, primary off, password for everything: `evidence/face-2026-12-14/RESULTS.md`). The workflow built release v0.1.0 (all jobs succeeded); nobody has downloaded and run its files outside CI. "Linux ordinary-user checks" succeeded on 383b89b and runs `scripts/test.py all`, which includes the `linux` group. Windows offline suite on the merged code: 1,459 run, 48 skipped, 0 failures, 0 errors (`evidence/release-2026-12-14/RELEASE.md`). The text below is the 13 December state; where it says a pull request is open or the Linux suite was not repeated at the final commit, this update supersedes it.
 
 Totals and limits are in the last section of [VERIFICATION.md](VERIFICATION.md); each figure there
 names its evidence file. In short: Windows offline suite 1,277 run, 51 skipped, 0 failures (commit
@@ -39,8 +41,8 @@ trials of the Windows "Approve on the server…" path, the second covering servi
 firewall inspection, priority lower and restore, a refused face request and an expired preview, with the
 requests created on the server (the Windows window's own clicks were not used in that second trial); a
 pull request is open and its workflow passes on Python 3.11 and 3.12 at 8ec4568. Not measured or not
-done: the priority policy under load (both attempts stalled the 2-vCPU VM, cause not established), face and
-voice on real hardware, the 24-hour soak (longest 13.05 h), response block and unblock through approval,
+done: the priority policy under load (both attempts stalled the 2-vCPU VM, cause not established), voice on a real
+microphone, face qualification on hardware, the 24-hour soak (longest 13.05 h), response block and unblock through approval,
 the Linux suite at the final commit, and automatic response (off by design). The next milestone is the
 combined lab session listed at the end of [PROGRESS.md](PROGRESS.md), starting with a load measurement
 on a VM with more than two vCPUs or on other hardware.

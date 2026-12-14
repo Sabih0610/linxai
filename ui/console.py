@@ -66,6 +66,7 @@ class Console:
         self.chrome = Chrome(self)
         self.confirm_host_key = None               # set by the GUI: (server, keys) -> bool
         self.window = None
+        self.set_title = None                      # set by the GUI: marshals to the GUI thread (a worker must not touch widgets)
         self.servers, self.problems = store.load(self.servers_file)
 
     # ---- the object the window is built with ----
@@ -127,8 +128,8 @@ class Console:
         if old is not None:
             old.close()
         self.remember(server["name"])
-        if self.window is not None:
-            self.window.setWindowTitle(f"LINxAI Console — {server['name']}")
+        if self.set_title is not None:             # activate() runs in a worker thread; never call a widget from here
+            self.set_title(f"LINxAI Console — {server['name']}")
         return self.connect_active()
 
     def connect_active(self):

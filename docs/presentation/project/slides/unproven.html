@@ -2,16 +2,17 @@
 <p class="eyebrow">Honest limits</p>
 <h2>Not yet proven on real targets.</h2>
 <div class="grid2" style="gap:24px 72px">
-<ul class="points"><li>Face sign-in and voice input on real hardware (not tested)</li>
+<ul class="points"><li>Face sign-in: enrollment was shown on real hardware, but the spoof test has not passed, so face is off and the password is used</li>
+<li>Voice: tried with one speaker on a live microphone; 2 of 3 phrases previewed correctly</li>
 <li>“Approve on the server…” from the Windows console: first trial passed with a read-only action; a second trial approved state-changing actions with requests created on the server, not through the window's clicks</li>
 <li>Graphical polkit prompt (text prompt only was tried)</li>
 <li>Priority policy under load (not measured; the VM stalled)</li></ul>
-<ul class="points"><li>24 hours of operation: the longest run was 13.05 h</li>
+<ul class="points"><li>24 hours of operation: the soak was 13 hours (shortened)</li>
 <li>Most attack techniques: 36 of 67 Atomic Red Team tests not detected (single ordinary commands, unreported by design)</li>
 <li>In-kernel probe cost, physically separate hosts and bare metal</li>
 <li>An independent intent corpus (held-out sets were written by me)</li></ul>
 </div>
 <div class="spacer"></div>
-<p class="lead" style="font-size:32px">Automatic response is off by design: LINxAI detects, proposes a bounded action and waits for approval. Observation is not prevention.</p>
-<aside>Say this before the examiners ask. These come from section 6.6 of the report. Kernel qualification of the current program did pass on the lab kernel on 12 December; what has not been rerun is the red-team block with the new modes and the policy restart check. The Windows approval trial on 13 December found three console defects, fixed; it did not try a state-changing action; a second trial did, without the window's own clicks, and network block and policy revoke are untried. Both priority-load attempts stalled the 2-vCPU VM. Being explicit about limits is part of the evaluation, not a weakness.</aside>
+<p class="lead" style="font-size:32px">Automatic response is off, and automatic blocking of inbound brute force is a designed next milestone, not built: LINxAI detects, proposes a bounded action and waits for approval. Observation is not prevention.</p>
+<aside>Face and voice: enrollment was shown on real hardware, the spoof test has not passed, so the password is used; voice had one speaker and 2 of 3 phrases previewed correctly. Say this before the examiners ask. These come from section 6.6 of the report. Kernel qualification of the current program did pass on the lab kernel on 12 December; what has not been rerun is the red-team block with the new modes and the policy restart check. The Windows approval trial on 13 December found three console defects, fixed; it did not try a state-changing action; a second trial did, without the window's own clicks, and network block and policy revoke are untried. Both priority-load attempts stalled the 2-vCPU VM. Being explicit about limits is part of the evaluation, not a weakness.</aside>
 </section>

@@ -2,6 +2,7 @@
 > it quotes (8.9 h) were superseded by a 13.05-hour run (`evidence/soak-2026-12-12/README.md`, shortened,
 > not 24 hours). Current totals and limits: the last section of [VERIFICATION.md](VERIFICATION.md).
 > Later on 13 December: first real Windows approval trial (five cases passed, three console defects fixed), new detection rules, Atomic Red Team 21 of 67, root redeploy ccf475a, and two priority-load attempts that stalled the VM and measured nothing under load. Later still: root side deployed as cf4f49d, Atomic run d 23 of 67 (44 not detected; run e later the same day, seven new argument-shape rules, 31 of 67, 36 not detected, 0 unattributed), the four owner-only rules each raised an incident, an approval coverage audit and a second approval trial (requests created on the server; the Windows window's clicks were not used), and a pull request whose workflow passes on Python 3.11 and 3.12 at 8ec4568. Evidence and limits: the last section of VERIFICATION.md.
+> 13-14 December: face on the real webcam (camera test passed, console and desktop enrollment succeeded, first five-case spoof run not qualified, self-paced challenge never run on hardware, face not qualified, primary off); a basic conversation reply path checked once on the VM; release v0.1.0 built by the workflow (all jobs succeeded) but not yet downloaded and run outside CI; "Linux ordinary-user checks" succeeded on 383b89b. Details: `evidence/face-2026-12-14/RESULTS.md`, `evidence/release-2026-12-14/RELEASE.md`.
 
 # Integrated candidate progress — 3 November 2026
 
@@ -263,8 +264,8 @@ Pending lab session (weeks 1-5, run together; app Terminal tab, owner types pass
 3. VM: agentless and Windows reruns; integrated acceptance.
 4. WSL: `srl-netconf.sh` as root, then the NETCONF regression; live MERN against MongoDB.
 5. Hardware: voice corpus WER run (packages, the tiny.en model and file-based recognition of three synthesized
-   clips are in place on the VM, `docs/evidence/voice-2026-12-13/`; the microphone needs the owner's `audio` group step); face enrollment and owner/other/photo/video trials (parallax
-   threshold calibration).
+   clips are in place on the VM, `docs/evidence/voice-2026-12-13/`; the microphone needs the owner's `audio` group step); face enrollment is done once (14 Dec, not qualified, must be redone after the v4 provider change); the five-case owner/other/photo/video
+   trial with the self-paced check is deferred by the owner (parallax threshold calibration; `docs/evidence/face-2026-12-14/RESULTS.md`).
 6. Demo rehearsal from `DEMO.md`, recording each step as the backup video; check the week-4 fixes
    there (owner-confirmed incident block asks for the password; `install_system.py status`).
 7. Week 5: live health poll and Check now against the VM and the Windows PC;

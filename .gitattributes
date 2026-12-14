@@ -2,3 +2,8 @@
 # Evidence screenshots stay in the repository but are not part of the packaged candidate source.
 docs/evidence/**/*.png export-ignore
 docs/evidence/**/*.wav export-ignore
+# The rendered deck is a build output (docs/presentation/build_deck.py), not packaged candidate source.
+docs/presentation/*.pptx export-ignore
+docs/presentation/*.pdf export-ignore
+docs/presentation/project/** text eol=lf
+docs/presentation/build_deck.py text eol=lf

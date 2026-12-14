@@ -37,11 +37,21 @@ def run(application, console, server_name=None):
         call = staticmethod(console.call)
         chrome = console.chrome
 
+    class Titler(QObject):
+        """The connecting worker thread asks for a new title; the change itself runs in the GUI thread."""
+        changed = Signal(str)
+
+        def __init__(self, target):
+            super().__init__()
+            self.changed.connect(target.setWindowTitle)
+
     asker = Asker()
     console.confirm_host_key = asker
     window = build_window(Link(), None, console.readiness)
     console.window = window
     window.setWindowTitle("LINxAI Console")
+    titler = Titler(window)
+    console.set_title = titler.changed.emit
     application.aboutToQuit.connect(console.close)
     for problem in console.problems:
         QMessageBox.warning(window, "Servers file", problem)
