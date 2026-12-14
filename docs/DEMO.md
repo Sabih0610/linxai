@@ -86,7 +86,7 @@ Fallback: show `docs/evidence/vm-lab-2026-11-08/gate-e/` and the rehearsal clip.
 ## 8. Evidence table (1 min)
 
 Close with a slide of gates A–H, the latest suite counts and the lab results (from
-docs/report/06-testing-evaluation.md and PROGRESS.md). Say what is not proven yet: the soak ran 13.05 hours, not 24; face and voice were not tested on real hardware; the priority policy under load was not measured (both attempts stalled the VM); the Windows approval path was tried with state-changing actions only in a second trial in which the requests were created on the server (the window's own clicks were not used), and network block and policy revoke were not trialled; Atomic Red Team detected 23 of 67 ordinary-user tests; automatic response is off by design.
+docs/report/06-testing-evaluation.md and PROGRESS.md). Say what is not proven yet: the soak ran 13.05 hours, not 24; voice was not tested on a real microphone, and the face was enrolled on the real webcam but is not qualified (the first spoof run did not qualify it and the self-paced check has not run on hardware); the priority policy under load was not measured (both attempts stalled the VM); the Windows approval path was tried with state-changing actions only in a second trial in which the requests were created on the server (the window's own clicks were not used), and network block and policy revoke were not trialled; Atomic Red Team detected 23 of 67 ordinary-user tests; automatic response is off by design.
 (figures: `docs/evidence/soak-2026-12-12/README.md`, `docs/evidence/windows-approval-trial-2026-12-12/RESULTS.md`, `docs/evidence/vm-verify-2026-12-13c/`, `docs/evidence/priority-load-2026-12-13/`).
 
 ## If something fails live
