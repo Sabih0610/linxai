@@ -49,7 +49,8 @@ def main(argv):
         print(__doc__)
         return 2
     archive = Path(argv[0]).resolve()
-    with tempfile.TemporaryDirectory(prefix="linxai-release-check-") as temporary:
+    # Under the real home, not /tmp: the installer rightly refuses a path below a world-writable directory.
+    with tempfile.TemporaryDirectory(prefix="linxai-release-check-", dir=Path.home()) as temporary:
         home = Path(temporary) / "home"
         home.mkdir(mode=0o700)
         source = Path(temporary) / "source"
