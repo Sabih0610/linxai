@@ -114,7 +114,7 @@ class LabKitTests(unittest.TestCase):
                                         "priority-run.sh", "root-final.sh", "rules-owner-run.sh", "voice-live-run.sh",
                                         "face-root-setup.sh", "face-console-enroll.sh", "face-qualify.sh", "face-primary.sh",
                                         "face-rehearse.sh", "desktop-root-setup.sh", "start-desktop.sh", "user-switch.sh",
-                                        "ingress-observe-check.sh", "ingress-live-trial.sh"})
+                                        "ingress-observe-check.sh", "ingress-live-trial.sh", "autoblock-console.sh"})
         for name, text in scripts.items():
             self.assertNotIn("\r", text, name)
             code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))

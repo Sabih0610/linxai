@@ -16,8 +16,8 @@
 #   5. near matches do not count (other source, other port, an entry that has expired, an IPv6 connection);
 #   6. the system keeps working with the program attached.
 # Prints PASS or FAIL per case and a RESULT line; exit status 0 only when every case passed.
-# Nothing here has been run on a kernel as of the date this file was written (15 December 2026): a FAIL is an
-# expected, useful finding, and the output is what to send back.
+# First owner run on the lab VM (kernel 6.8.0-155): RESULT PASS, see docs/evidence/autoblock-2026-12-15/RESULTS.md. A FAIL on another
+# kernel is a useful finding; the output is what to send back.
 set -uo pipefail
 [ "$(id -u)" = 0 ] || { echo "run with sudo (id -u must be 0)"; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -142,7 +142,7 @@ password-authentication acceptance; B's polkit scenario remains separate. Native
 first-incident and recurring latencies, false positives and overhead are unmeasured
 until H's controlled runs.
 
-## Automatic SSH blocking (15 December 2026; offline-tested only, kernel side NOT run)
+## Automatic SSH blocking (15 December 2026; offline tests plus an observe-only kernel check on the lab VM; no real block made yet)
 
 The block above stops OUTBOUND connects of one account. It cannot see a failed login and cannot stop a
 remote machine that guesses passwords. This milestone adds one narrow, separate capability inside the same
@@ -230,8 +230,9 @@ view and `linxai --autoblock` show the state in words, each block with its time 
 what just happened; the desktop raises a notice when a block, refusal or failure appears.
 
 **What is proven.** Offline unit tests with the journal, the kernel and the clock faked (`test_autoblock.py`).
-**Nothing in `enforce_ingress.c` has been compiled, loaded or run.** The lab scripts that will do it are
-`scripts/lab/vm/ingress-observe-check.sh` (observe-only) and `ingress-live-trial.sh`; steps in
+**`enforce_ingress.c` was compiled, verified and attached in observe-only mode on the lab VM (kernel 6.8.0-155)**: it matched blocked
+entries without dropping anything, including on the dual-stack listener (owner run, `docs/evidence/autoblock-2026-12-15/RESULTS.md`).
+**No real block has been made yet.** Next: `scripts/lab/vm/autoblock-console.sh` (switch on/off at the VM console) and `ingress-live-trial.sh`; steps in
 `docs/evidence/autoblock-2026-12-15/OWNER_STEPS.md`. No latency, detection rate or block effectiveness figure exists.
 
 ## Current evidence

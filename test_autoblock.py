@@ -1355,6 +1355,22 @@ class LabScriptTests(unittest.TestCase):
                 self.assertNotIn(forbidden, code, (name, forbidden))
             self.assertIn('[ "$(id -u)" = 0 ]', code)
 
+    def test_the_console_script_is_built_like_the_face_one_and_never_handles_a_password(self):
+        text = (self.VM / "autoblock-console.sh").read_text(encoding="utf-8")
+        face = (self.VM / "face-console-enroll.sh").read_text(encoding="utf-8")
+        self.assertNotIn("\r", text)
+        for needed in ("refuse \"run as the ordinary account", "SSH_CONNECTION", "pkttyagent --process", "systemctl --user stop", "systemctl --user start",
+                       "trap 'finish' EXIT", "RESULT: $RESULT", "Type  yes", "face-2026-12-14/LABEL", "THIS console session"):
+            self.assertIn(needed, text, needed)
+            if needed not in ("Type  yes", "THIS console session"):
+                self.assertIn(needed, face, needed)
+        self.assertIn('"enabled": True, "threshold": 6, "window_s": 120, "block_s": 60, "days": 1', text)
+        for word in ("on|off|status", "unblock"):
+            self.assertIn(word, text)
+        code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+        for forbidden in ("read -s", "read -rs", "sudo ", "askpass", "getpass", "autopolicy.json"):
+            self.assertNotIn(forbidden, code, forbidden)
+
     def test_the_observe_script_loads_observe_only_and_uses_loopback_sockets_only(self):
         text = self.scripts()["ingress-observe-check.sh"]
         self.assertIn("-DLINXAI_INGRESS_OBSERVE_ONLY=1", text)
