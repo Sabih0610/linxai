@@ -394,6 +394,28 @@ class DesktopTests(unittest.TestCase):
         self.pump(lambda: window.active is not None and window.active.row["request"]["action"] == "revoke_policy")
         self.assertEqual(agent.sent("confirm"), [])
 
+    def test_automatic_ssh_blocks_show_time_left_a_plain_card_a_notice_and_a_preview_only_unblock(self):
+        agent = Agent()
+        window = self.open(agent)
+        self.assertTrue(self.pump(lambda: window.banner_title.text() == "Protected"))
+        self.assertEqual(window.auto_rows, [])
+        now = time.time()
+        agent.security["policies"]["autopolicy"] = {
+            "state": "active", "policy": {"enabled": True, "threshold": 10, "window_s": 120, "block_s": 900, "expires_wall": now + 86400, "allow": []},
+            "ingress": {"state": "ready", "reason": ""},
+            "blocks": [{"address": "203.0.113.5", "port": 22, "failures": 10, "window_s": 120, "created_wall": now - 5, "expires_wall": now + 895, "left_s": 895}],
+            "recent": [{"kind": "blocked", "address": "203.0.113.5", "wall": now - 5, "failures": 10, "window_s": 120, "block_s": 900,
+                        "expires_wall": now + 895}]}
+        window.refresh()
+        self.assertTrue(self.pump(lambda: len(window.auto_rows) == 1))
+        self.assertTrue(window.notice_bar.isVisibleTo(window))
+        self.assertIn("LINxAI blocked 203.0.113.5 from connecting over SSH for 15 min", window.notice_text.text())
+        self.assertEqual(window.tabs.tabText(1), "Protection (new)")
+        window.auto_rows[0]["remove"].click()                      # a preview, never an action
+        self.assertTrue(self.pump(lambda: agent.sent("typed_preview") != []))
+        self.assertEqual(agent.sent("typed_preview")[-1], {"request": {"action": "response.autopolicy.unblock", "parameters": {"address": "203.0.113.5"}}})
+        self.assertEqual(agent.sent("confirm"), [])
+
     def test_status_strip_and_a_failed_refresh_are_not_reported_as_connected(self):
         # T-5: the window counted as "connected" while the status bar said "database is locked".
         report = dict(READY, broker={"state": "not running", "detail": "not running (socket or file absent)"})

@@ -20,7 +20,8 @@ RESPONSE_ADMIN = frozenset({"response.network.block", "response.policy.revoke"})
 FACE_ADMIN = frozenset({"auth.face.enroll", "auth.face.revoke"})
 PROCESS_ADMIN = frozenset({"process.priority.restore"})
 FIREWALL_ADMIN = frozenset({"firewall.inspect"})      # read-only, but the rules are root-only
-ADMIN = SERVICE_ADMIN | RESPONSE_ADMIN | FACE_ADMIN | PROCESS_ADMIN | FIREWALL_ADMIN
+AUTOPOLICY_ADMIN = frozenset({"response.autopolicy.set", "response.autopolicy.unblock"})
+ADMIN = SERVICE_ADMIN | RESPONSE_ADMIN | FACE_ADMIN | PROCESS_ADMIN | FIREWALL_ADMIN | AUTOPOLICY_ADMIN
 # Units the broker never starts, stops or restarts, whatever the root allowlist says: LINxAI's own
 # daemons (the same set scripts/install_system.py refuses) and the OS authorization path.
 PROTECTED_UNITS = frozenset({"linxai-broker.service", "linxai-sensor.service", "linxai-policy.service",
@@ -30,6 +31,9 @@ PROTECTED_UNITS = frozenset({"linxai-broker.service", "linxai-sensor.service", "
 
 def approval_target(prepared, uid):
     """What an authorization is for, in the words the owner is shown (OS prompt, face challenge)."""
+    if prepared.contract.identifier in AUTOPOLICY_ADMIN:
+        from .autopolicy_contracts import describe
+        return describe(prepared.parameters)
     target = getattr(prepared.parameters, "service", getattr(prepared.parameters, "policy_id", ""))
     if hasattr(prepared.parameters, "address"):
         target += f" {prepared.parameters.address}:{prepared.parameters.port} for {prepared.parameters.duration}s"
@@ -96,7 +100,8 @@ class Polkit:
         prepared = operation.prepared
         digest = fingerprint(operation)
         target = approval_target(prepared, peer.uid)
-        action_id = ("org.linxai.response.manage" if prepared.contract.identifier in RESPONSE_ADMIN else
+        action_id = ("org.linxai.autopolicy.manage" if prepared.contract.identifier in AUTOPOLICY_ADMIN else
+                     "org.linxai.response.manage" if prepared.contract.identifier in RESPONSE_ADMIN else
                      "org.linxai.face.manage" if prepared.contract.identifier in FACE_ADMIN else
                      "org.linxai.process.manage" if prepared.contract.identifier in PROCESS_ADMIN else
                      "org.linxai.firewall.read" if prepared.contract.identifier in FIREWALL_ADMIN else "org.linxai.service.manage")
@@ -139,6 +144,15 @@ class BrokerSystem(SupervisedLinuxAdapter):
                 value=FaceClient().call("preview",actor_uid=identity.uid)
                 return Observation(op_id,required,value["uid"]==identity.uid==args["uid"],"Independent account profile checked",json.dumps(value.get("profile"),sort_keys=True))
             except Exception as exc:return Observation(op_id,required,False,type(exc).__name__)
+        if name == "autopolicy_owner_scope":
+            # The root daemon validates the exact parameters and the hard caps again and names the owner.
+            try:
+                from security.policy_daemon import PolicyClient
+                reply = PolicyClient().call("autopolicy_preview", actor_uid=identity.uid, parameters=json.loads(args["parameters"]),
+                                            unblock=args["action"] == "response.autopolicy.unblock")
+                return Observation(op_id, required, reply["owner_uid"] == identity.uid, "Independent root autopolicy limits checked", json.dumps(reply, sort_keys=True))
+            except Exception as exc:
+                return Observation(op_id, required, False, type(exc).__name__)
         if name in {"response_owner_scope", "qualified_kernel_enforcer"}:
             try:
                 from security.policy_daemon import PolicyClient
@@ -186,6 +200,25 @@ class BrokerSystem(SupervisedLinuxAdapter):
                 value=FaceClient().call("status");args=dict(required.arguments)
                 return Observation(op_id,required,value["uid"]==identity.uid==args["uid"] and value["enrolled"]==bool(args["enrolled"]),"Protected account enrollment state verified")
             except Exception as exc:return Observation(op_id,required,False,type(exc).__name__)
+        if required.identifier == "autopolicy_applied":
+            # A fresh read of what the root daemon now holds, not the exit code of the bridge.
+            args = dict(required.arguments)
+            try:
+                from security.policy_daemon import PolicyClient
+                state = PolicyClient().call("autopolicy_status")
+                if args["action"] == "response.autopolicy.unblock":
+                    ok = args["address"] not in [b["address"] for b in state.get("blocks", [])]
+                else:
+                    wanted, policy = json.loads(args["parameters"]), state.get("policy") or {}
+                    if wanted["enabled"]:
+                        ok = (state.get("state") == "active" and policy.get("enabled") is True
+                              and all(policy.get(k) == wanted[k] for k in ("threshold", "window_s", "block_s"))
+                              and policy.get("allow") == wanted["allow"])
+                    else:
+                        ok = state.get("state") in {"disabled", "off", "off_switch"} and not state.get("blocks")
+                return Observation(op_id, required, bool(ok), "Fresh automatic-policy state verified", json.dumps({"state": state.get("state")}, sort_keys=True))
+            except Exception as exc:
+                return Observation(op_id, required, False, type(exc).__name__)
         if required.identifier == "response_policy_verified":
             try:
                 from security.policy_daemon import PolicyClient

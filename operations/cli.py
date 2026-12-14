@@ -148,6 +148,47 @@ def show_logs(args, *, stop=None, out=print):
     return 0
 
 
+def show_autoblock(client=None, out=print):
+    """--autoblock: read-only; asks the root policy daemon (the owner may read its status), never the model."""
+    from ui.plain import autoblock_lines
+    try:
+        if client is None:
+            from security.policy_daemon import PolicyClient
+            client = PolicyClient()
+        status = client.call("autopolicy_status")
+    except Exception as exc:
+        out(f"Automatic SSH blocking: the blocking service did not answer ({type(exc).__name__}).")
+        return 2
+    for line in autoblock_lines(status):
+        out(line)
+    return 0
+
+
+def preview_autoblock(parameters_json, address, client=None, out=print):
+    """--autoblock-set / --unblock: a preview through the running agent, like every administrator action.
+    Nothing changes until --confirm with the digest shown; the broker then asks for your password."""
+    if address is not None:
+        request = {"action": "response.autopolicy.unblock", "parameters": {"address": address}}
+    else:
+        try:
+            parameters = json.loads(parameters_json, object_pairs_hook=lambda pairs: dict(pairs))
+        except ValueError:
+            out(json.dumps({"status": "invalid_request", "reason": "--autoblock-set needs a JSON object"}))
+            return 2
+        request = {"action": "response.autopolicy.set", "parameters": parameters}
+    try:
+        if client is None:
+            from .agent import AgentClient
+            client = AgentClient()
+        row = client.call("typed_preview", request=request)
+    except Exception as exc:
+        out(json.dumps({"status": "agent_request_failed", "reason": str(exc)[:512]}))
+        return 2
+    out(json.dumps(row, sort_keys=True))
+    out(f"Nothing has changed. To go ahead: linxai --confirm {row.get('id')} --digest {row.get('digest')}")
+    return 0
+
+
 def show_health(asset=None, client=None):
     """--health: one line per asset; --health-check ASSET: run its read-only checks now."""
     from ui.render import format_health, health_rows
@@ -276,6 +317,9 @@ def _main(argv=None):
     parser.add_argument("--status", action="store_true", help="Show readiness of core, broker, eBPF, policy, face, voice, model, remote and logging")
     parser.add_argument("--health", action="store_true", help="Show the latest read-only health checks of configured assets")
     parser.add_argument("--health-check", metavar="ASSET", help="Run one asset's read-only checks now")
+    parser.add_argument("--autoblock", action="store_true", help="Show automatic SSH blocking: its state, the addresses blocked now and the time left")
+    parser.add_argument("--autoblock-set", metavar="JSON", help="Preview switching automatic SSH blocking on or off (parameters as JSON); confirm with --confirm")
+    parser.add_argument("--unblock", metavar="ADDRESS", help="Preview removing one automatic SSH block now; confirm with --confirm")
     parser.add_argument("--attack-sim", action="store_true", help="Run the harmless attack simulation and report what the monitor recorded")
     parser.add_argument("--parameters", default="{}", help="JSON parameter object; no command/identity/approval fields")
     parser.add_argument("--workspace", help="Explicit permitted POSIX workspace for create actions")
@@ -292,10 +336,11 @@ def _main(argv=None):
         return 2
     selected = sum((bool(args.action), args.ask is not None, args.confirm is not None, args.jobs, args.job is not None,
                     args.logs is not None, args.explain is not None, args.timeline is not None, args.status,
-                    args.health, args.health_check is not None, args.attack_sim, args.forget_phrases, args.forget_plan_cache))
+                    args.health, args.health_check is not None, args.attack_sim, args.forget_phrases, args.forget_plan_cache,
+                    args.autoblock, args.autoblock_set is not None, args.unblock is not None))
     if selected != 1:
         parser.error("Select exactly one action, --ask, --confirm, --jobs, --job, --logs, --explain, --timeline, --status, "
-                     "--health, --health-check, --attack-sim, --forget-phrases or --forget-plan-cache")
+                     "--health, --health-check, --attack-sim, --autoblock, --autoblock-set, --unblock, --forget-phrases or --forget-plan-cache")
     if args.forget_phrases:
         return forget_phrases()
     if args.forget_plan_cache:
@@ -308,6 +353,10 @@ def _main(argv=None):
     if args.status:
         from .status import main_status
         return main_status()
+    if args.autoblock:
+        return show_autoblock()
+    if args.autoblock_set is not None or args.unblock is not None:
+        return preview_autoblock(args.autoblock_set, args.unblock)
     if (args.module or args.level or args.summary or args.follow or args.id) and args.logs is None:
         parser.error("--module, --level, --id, --summary and --follow need --logs N")
     if not 0 <= args.wait <= WAIT_MAX_S:

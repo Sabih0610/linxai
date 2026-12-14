@@ -743,7 +743,7 @@ class TypedCliConfirmationTests(unittest.TestCase):
         reads = {name for name in ACTIONS if is_read({"action": name, "parameters": {}})}
         self.assertEqual(reads, {"disk.usage", "memory.usage", "ports.listen", "service.status", "process.list",
                                  "resource.forecast", "path.inspect", "user.lookup", "iot.inspect", "device.config.read",
-                                 "device.discover", "device.inspect", "firewall.inspect"})
+                                 "device.discover", "device.inspect", "firewall.inspect", "response.autopolicy.status"})
         for name in ("remote.operation", "device.config.set", "device.config.batch", "iot.point.set", "file.create",
                      "process.priority.lower", "project.mern"):
             self.assertNotIn(name, reads)

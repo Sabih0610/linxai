@@ -139,6 +139,7 @@ class LocalPolicy:
         "disk.usage", "memory.usage", "ports.listen", "service.status",
         "file.create", "directory.create", *WORKFLOWS,
         "process.list", "process.priority.lower", "resource.forecast", "path.inspect", "user.lookup",
+        "response.autopolicy.status",
     })
 
     def allows(self, identity: Identity, action: str) -> bool:
@@ -286,7 +287,8 @@ class OperationService:
         prepared = self.registry.prepare(request["action"], request["parameters"])
         from .face_contracts import FaceParameters
         from .response_contracts import NetworkResponse, RevokeResponse
-        if isinstance(prepared.parameters, (NetworkResponse, RevokeResponse, FaceParameters, *WORKFLOW_TYPES)):
+        from .autopolicy_contracts import AutopolicySet, AutopolicyUnblock
+        if isinstance(prepared.parameters, (NetworkResponse, RevokeResponse, FaceParameters, AutopolicySet, AutopolicyUnblock, *WORKFLOW_TYPES)):
             from dataclasses import replace
             payload = json.loads(prepared.stdin)
             payload["operation_id"] = op_id

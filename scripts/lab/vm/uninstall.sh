@@ -10,7 +10,7 @@ for u in linxai-policy linxai-sensor linxai-broker linxai-face linxai-lab-accept
   rm -f "/etc/systemd/system/$u.service"
 done
 rm -f /usr/share/polkit-1/actions/org.linxai.service.policy
-rm -f /etc/linxai/broker.json /etc/linxai/response.json /etc/linxai/face.json
+rm -f /etc/linxai/broker.json /etc/linxai/response.json /etc/linxai/face.json /etc/linxai/autopolicy.json /etc/linxai/autopolicy.json.new /etc/linxai/autopolicy.off
 rm -rf /usr/lib/linxai-trusted
 if [ "${1:-}" = "--purge" ]; then
   rm -rf /var/lib/linxai-broker /var/lib/linxai-sensor /var/lib/linxai-policy /var/lib/linxai-face

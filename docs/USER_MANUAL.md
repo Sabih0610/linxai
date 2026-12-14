@@ -745,6 +745,28 @@ check(s))"); the root side was redeployed as ccf475a on 13 December and passed a
 (`docs/evidence/atomic-red-team-2026-12-13/rerun-after-cf4f49d/`). Automatic reuse was off during those runs. On your own kernel the check may
 fail; then every block is refused and the Protection tab says blocking is not available.
 
+### 10.6 Automatic SSH blocking (opt-in, new 15 December 2026, not yet run on a kernel)
+
+Separate from 10.5. When switched on, the root policy service watches the SSH log and, when one IPv4
+address fails to sign in many times in a short time, blocks that one address from reaching SSH (port 22) for
+a limited time. It works with the AI busy and the window closed. It is **off until an administrator switches it
+on with a password**, and it switches itself off after the number of days you chose (at most 30).
+
+- Look: the Protection tab shows "Automatic SSH blocking" (state in words, each block with its time left and a
+  plain card such as "LINxAI blocked 203.0.113.5 from connecting over SSH for 15 min"), or run `linxai --autoblock`.
+- Switch on (preview first, then confirm in the window or console and type your password):
+  `linxai --autoblock-set '{"enabled":true,"threshold":10,"window_s":120,"block_s":900,"days":7,"allow":["198.51.100.20"]}'`.
+  Limits: failures 5-50, window 30-600 s, block 60-3600 s, 1-30 days, up to 32 allow-listed addresses.
+  Switch off: `linxai --autoblock-set '{"enabled":false}'`.
+- Remove one block early: **Remove block...** on the card, or `linxai --unblock 203.0.113.5` (preview, then password).
+- Emergency stop (as root, no restart): `sudo touch /etc/linxai/autopolicy.off`. All blocks are removed within
+  a few seconds and none are made until you `sudo rm` the file.
+- Never blocked: this machine's own addresses, loopback, the default gateway, your allow-list, an address with a
+  session open now or a successful sign-in in the last 24 hours. At most 16 blocks at a time and 6 new blocks per hour.
+- Limits: IPv4 and port 22 only; open sessions are not cut; many different attacking addresses are not stopped.
+  Stopping `linxai-policy` or rebooting clears every block. Nothing here has been compiled or run on a kernel yet;
+  see `docs/evidence/autoblock-2026-12-15/OWNER_STEPS.md`.
+
 ## 11. Automatic priority policy (opt-in)
 
 The agent can lower the CPU priority of **your own** busy background processes when the

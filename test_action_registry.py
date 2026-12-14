@@ -44,6 +44,8 @@ class RegistryContractTests(OfflineRegistryTest):
             "remote.operation":{"asset":"lab","action":"memory.usage","parameters":{}},
             "response.network.block": {"policy_id": "00000000-0000-4000-8000-000000000001", "event_id": "00000000-0000-4000-8000-000000000002", "address": "127.0.0.1", "port": 4444, "duration": 60},
             "response.policy.revoke": {"policy_id": "00000000-0000-4000-8000-000000000001"},
+            "response.autopolicy.set": {"enabled": True, "threshold": 10, "window_s": 120, "block_s": 900, "days": 7},
+            "response.autopolicy.unblock": {"address": "203.0.113.9"}, "response.autopolicy.status": {},
             "disk.usage": {}, "memory.usage": {}, "ports.listen": {}, "firewall.inspect": {"port": 443},
             "service.status": {"service": "nginx"},
             "process.list": {}, "process.priority.lower": {"pid": 4321, "start_ticks": 99, "nice": 10},

@@ -156,6 +156,11 @@ def check_policy(state):
         return UNAVAILABLE, ("policy daemon running but this boot's kernel qualification has not passed; blocks are refused"
                              + (f" ({attempts} automatic retr{'y' if attempts == 1 else 'ies'} so far)" if attempts else ""))
     detail = f"kernel qualified; {active} active block(s); automatic mode {'on' if status.get('auto_enabled') else 'off'}"
+    auto = status.get("autopolicy") if isinstance(status.get("autopolicy"), dict) else {}
+    if auto.get("state") == "active":
+        detail += f"; automatic SSH blocking on ({len(auto.get('blocks') or [])} block(s), inbound blocker {str(auto.get('ingress', {}).get('state', '?'))[:12]})"
+    elif auto.get("state"):
+        detail += f"; automatic SSH blocking {str(auto['state'])[:12]}"
     errors = _count(status.get("tick_errors"))
     if errors:
         return DEGRADED, detail + f"; {errors} lifecycle error(s) contained since it started (see the linxai-policy journal)"
