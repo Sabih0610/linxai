@@ -59,7 +59,7 @@ exec > >(tee -a "$LOG") 2>&1
 say "autoblock-console $ACTION $(date -u +%FT%TZ) transcript: $LOG"
 
 start_time() { sed 's/.*) //' "/proc/$1/stat" | cut -d' ' -f20; }
-is_ours() { [ -n "$1" ] && [ -r "/proc/$1/cmdline" ] && tr '\0' ' ' < "/proc/$1/cmdline" | grep -q -- "$2"; }
+is_ours() { [ -n "$1" ] && [ -r "/proc/$1/cmdline" ] && tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline" | grep -q -- "$2"; } 2>/dev/null
 stop_pid() {   # stop one process we started, by pid, only if the pid still runs what we started
   local pid="$1" what="$2" i
   is_ours "$pid" "$what" || return 0
@@ -122,6 +122,8 @@ def request_for(action, address):
         return {"action": "response.autopolicy.set", "parameters": dict(LAB_ON)}
     if action == "off":
         return {"action": "response.autopolicy.set", "parameters": {"enabled": False}}
+    if action != "unblock":
+        raise ValueError("unknown action " + repr(action))
     from operations.autopolicy_contracts import canonical_ipv4
     return {"action": "response.autopolicy.unblock", "parameters": {"address": canonical_ipv4(address)}}
 
@@ -316,7 +318,7 @@ say; say "Press Enter to continue to the preview."
 read -r _ < /dev/tty
 
 say "== 4 preview (printed in full), your yes, confirm with its exact id and digest, wait for the verified outcome"
-"$PY" -B "$TOOL" run "$ACTION" "$ADDRESS" < /dev/null
+"$PY" -B "$TOOL" "$ACTION" "$ADDRESS" < /dev/null
 RC=$?
 case "$RC" in
   0) RESULT="PASS: $ACTION succeeded and the broker verified it";;
