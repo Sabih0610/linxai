@@ -284,6 +284,7 @@ def build_window(client, voice_model=None, readiness=None, face_source=False):
             self.connected, self.last_error, self.last_security, self.last_status = None, "", None, None
             self.report, self.reading_report, self.report_at = {}, False, 0.0
             self.seen_incidents, self.explained, self.protection_signature = None, {}, None
+            self.seen_block_cards, self.auto_rows = None, []
             self.voice_text, self.last_inspection, self.job_row = None, None, None
             self.confirm_button = QPushButton("Confirm"); self.confirm_button.setEnabled(False)   # stands in until a card exists
             central = QWidget(); outer = QVBoxLayout(central)
@@ -1341,13 +1342,25 @@ def build_window(client, voice_model=None, readiness=None, face_source=False):
                 if self.tabs.currentIndex() != TABS.index("Protection"):
                     self.notice_bar.show()
                     self.tabs.setTabText(TABS.index("Protection"), "Protection (new)")
+            auto = view["autoblock"] or {"state": "unavailable", "headline": "", "detail": "", "blocks": [], "cards": []}
+            made = [card for card in auto["cards"] if card["kind"] in ("blocked", "refused", "failed")]
+            if self.seen_block_cards is None:
+                self.seen_block_cards = {card["id"] for card in made}      # what was there when the window opened is not "new"
+            new_cards = [card for card in made if card["id"] not in self.seen_block_cards]
+            if new_cards:
+                self.seen_block_cards.update(card["id"] for card in new_cards)
+                self.notice_text.setText(new_cards[0]["sentence"])
+                if self.tabs.currentIndex() != TABS.index("Protection"):
+                    self.notice_bar.show()
+                    self.tabs.setTabText(TABS.index("Protection"), "Protection (new)")
             pending = [row for row in (priority.get("pending_restorations") if isinstance(priority, dict) else None) or []
                        if isinstance(row, dict)]
             signature = json.dumps([[(i["id"], i["response"], i["respondable"]) for i in view["incidents"]],
                                     [b["id"] for b in view["blocks"]], [a["id"] for a in view["anomalies"]],
-                                    [clean(p.get("id"), 64) for p in pending], view["policy_note"]], default=str)
+                                    [clean(p.get("id"), 64) for p in pending], view["policy_note"],
+                                    [auto["headline"], auto["detail"], [b["id"] for b in auto["blocks"]], [c["id"] for c in auto["cards"]]]], default=str)
             if signature == self.protection_signature:
-                for item in view["incidents"] + view["blocks"] + view["anomalies"]:
+                for item in view["incidents"] + view["blocks"] + view["anomalies"] + auto["blocks"] + auto["cards"]:
                     label = self.when_labels.get(item["id"])
                     if label is not None: label.setText(item.get("when") or item.get("left") or "")
                 return
@@ -1355,7 +1368,7 @@ def build_window(client, voice_model=None, readiness=None, face_source=False):
             while self.protection_box.count() > 1:
                 entry = self.protection_box.takeAt(0)
                 if entry.widget() is not None: entry.widget().deleteLater()
-            self.incident_rows, self.block_rows, self.when_labels = [], [], {}
+            self.incident_rows, self.block_rows, self.when_labels, self.auto_rows = [], [], {}, []
             add = lambda widget: self.protection_box.insertWidget(self.protection_box.count() - 1, widget)
 
             def row_frame(item, chip=None, tone=None, advisory=False):
@@ -1404,6 +1417,22 @@ def build_window(client, voice_model=None, readiness=None, face_source=False):
                 add(frame)
                 self.block_rows.append({"id": item["id"], "remove": remove})
             add(text_label(view["policy_note"], "muted"))
+            add(text_label("Automatic SSH blocking", "heading"))
+            add(text_label((auto["headline"] + " " + auto["detail"]).strip() or "Not available.", "muted"))
+            for card in auto["cards"][:5]:
+                frame, column, line = row_frame({"id": card["id"], "sentence": card["sentence"], "when": card["when"]},
+                                                {"blocked": "Blocked", "refused": "Not blocked", "failed": "Not blocked"}.get(card["kind"], "Note"),
+                                                {"warn": "warn", "bad": "bad"}.get(card["tone"], "muted"))
+                add(frame)
+            for item in auto["blocks"]:
+                frame, column, line = row_frame(item, "Blocked", "ok")
+                unblock = push("Remove block…", lambda item=item: self.request_preview(
+                    lambda: client.call("typed_preview", request={"action": "response.autopolicy.unblock", "parameters": {"address": item["address"]}}),
+                    "job", "Preparing a preview…"),
+                    tip="Shows a preview for letting this address connect again. It stays blocked until you confirm and type your password.")
+                line.addWidget(unblock, 0, Qt.AlignmentFlag.AlignTop)
+                add(frame)
+                self.auto_rows.append({"id": item["id"], "remove": unblock})
             if pending:
                 add(text_label("Waiting for you", "heading"))
                 add(text_label("LINxAI slowed these programs down to keep the computer responsive. Giving them their "

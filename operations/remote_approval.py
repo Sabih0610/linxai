@@ -20,7 +20,7 @@ RULE_FILE = "etc/polkit-1/rules.d/49-linxai-remote-approval.rules"
 # The broker's own action ids (operations.broker.Polkit.authorize) except org.linxai.face.manage:
 # enrolling a face needs the local camera and stays local.
 ACTION_IDS = ("org.linxai.service.manage", "org.linxai.response.manage",
-              "org.linxai.process.manage", "org.linxai.firewall.read")
+              "org.linxai.process.manage", "org.linxai.firewall.read", "org.linxai.autopolicy.manage")
 OWNER_NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}\Z")      # a portable Linux user name; no quote can occur in it
 PROBE_ACTION = ACTION_IDS[0]
 

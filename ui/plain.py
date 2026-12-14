@@ -64,7 +64,7 @@ VOICE_MODEL_DIR = "voice-model"            # under ~/.linxai
 
 _READS = frozenset({"disk.usage", "memory.usage", "ports.listen", "service.status", "process.list", "resource.forecast",
                     "path.inspect", "user.lookup", "iot.inspect", "device.config.read", "device.discover",
-                    "device.inspect", "firewall.inspect", "device.config.probe"})
+                    "device.inspect", "firewall.inspect", "device.config.probe", "response.autopolicy.status"})
 _WORKSPACE = ("file.create", "directory.create", "environment.python", "project.")
 _DEVICE_CHANGES = ("device.", "iot.")
 _PROJECTS = {"project.scaffold": "a Python project", "project.node": "a Node.js project", "project.go": "a Go project",
@@ -299,6 +299,17 @@ def describe_request(request):
                 f"for {_duration(p.get('duration', 0)) if isinstance(p.get('duration'), (int, float)) else 'a limited time'}")
     if action == "response.policy.revoke":
         return "Remove the network block " + (f"(policy {clean(str(p['policy_id'])[:8], 12)}…) " if p.get("policy_id") else "") + "that LINxAI installed"
+    if action == "response.autopolicy.set":
+        if not p.get("enabled"):
+            return "Switch automatic blocking of repeated failed SSH sign-ins off"
+        return (f"Switch automatic blocking of repeated failed SSH sign-ins on: a computer that fails {clean(p.get('threshold', '?'), 4)} "
+                f"times within {_duration(p.get('window_s', 0)) if isinstance(p.get('window_s'), int) else '?'} is blocked from "
+                f"connecting for {_duration(p.get('block_s', 0)) if isinstance(p.get('block_s'), int) else '?'}; "
+                f"this permission ends by itself after {clean(p.get('days', '?'), 3)} day(s)")
+    if action == "response.autopolicy.unblock":
+        return f"Remove the automatic SSH block on {clean(p.get('address', '?'), 64)} now"
+    if action == "response.autopolicy.status":
+        return "Show whether automatic SSH blocking is on and which addresses are blocked (nothing is changed)"
     if action == "auth.face.enroll":
         return "Record your face so it can approve administrator actions instead of typing the password"
     if action == "auth.face.revoke":
@@ -343,6 +354,12 @@ def _risk(row):
         if action == "response.policy.revoke":
             return "high", ("High. It lifts a network block early, so connections to that address and port are allowed again. "
                             "Nothing else is changed.")
+        if action == "response.autopolicy.set":
+            return "high", ("High. While it is on, LINxAI blocks other computers from connecting to this one by itself, without asking, "
+                            "within the limits shown. It never blocks this computer, its gateway, an address you listed, or a computer "
+                            "that signed in recently. It ends by itself; you can switch it off at any time.")
+        if action == "response.autopolicy.unblock":
+            return "high", "High. It lets a blocked computer try to connect again. Nothing else is changed."
         if action.startswith("response."):
             return "high", "High. It changes what this computer may connect to. The block ends by itself and can be removed."
         if action == "process.priority.restore":
@@ -651,7 +668,8 @@ def _scalar(value):
 _DONE = {"service.start": "The {service} service was started.", "service.stop": "The {service} service was stopped.",
          "service.restart": "The {service} service was restarted.", "file.create": "The file {path} was created.",
          "directory.create": "The folder {path} was created.", "response.network.block": "The block is in place.",
-         "response.policy.revoke": "The block was removed.", "auth.face.enroll": "Your face was recorded.",
+         "response.policy.revoke": "The block was removed.", "response.autopolicy.set": "The automatic blocking setting was saved.",
+         "response.autopolicy.unblock": "The automatic block was removed.", "auth.face.enroll": "Your face was recorded.",
          "auth.face.revoke": "Your recorded face was deleted.", "process.priority.lower": "The program now has a lower priority.",
          "process.priority.restore": "The program has its earlier priority back."}
 
@@ -786,6 +804,8 @@ _ACTION_NAMES = {"service.status": "Check a service", "service.start": "Start a 
                  "project.deploy": "Build and start a project", "device.initialize": "Create a practice device",
                  "device.interface.restore": "Undo a device change", "device.config.restore": "Undo a device change",
                  "iot.point.restore": "Undo a device change", "response.network.block": "Block a network connection",
+                 "response.autopolicy.set": "Change automatic SSH blocking", "response.autopolicy.unblock": "Remove an automatic SSH block",
+                 "response.autopolicy.status": "Show automatic SSH blocking",
                  **{action: f"Set up {what}" for action, what in _PROJECTS.items()}}
 
 
@@ -855,6 +875,126 @@ def _loss(status):
         "" if recent else " Nothing has been missed recently."), recent
 
 
+_AUTOBLOCK_WHY = {
+    "cap_simultaneous": "the limit on blocks in place at the same time was reached",
+    "cap_hourly": "the limit on new blocks per hour was reached",
+    "ingress_unavailable": "the kernel blocker is not available, so LINxAI can only watch",
+    "allow_list": "it is on your list of addresses that are never blocked",
+    "default_gateway": "it is this computer's network gateway",
+    "local_address": "it is an address of this computer",
+    "loopback_or_special": "it is this computer itself or a special address",
+    "open_session": "it has a sign-in open right now",
+    "recent_login": "it signed in successfully in the last 24 hours",
+    "host_state_unreadable": "this computer's own network state could not be read, so LINxAI did not risk it",
+    "off_switch": "the off switch file was put in place", "policy_disabled": "automatic blocking was switched off",
+    "policy_expired": "the permission for automatic blocking ended", "policy_invalid": "the settings file was not valid",
+    "daemon_stopped": "the blocking service was stopped",
+}
+
+
+def _clock(wall):
+    return time.strftime("%H:%M", time.localtime(wall)) if isinstance(wall, (int, float)) else "?"
+
+
+def autoblock(status, now=None):
+    """Automatic SSH blocking as data for the Protection tab and `linxai --autoblock`.
+
+    `status` is the policy daemon's "autopolicy" answer. Returns the state in words, the blocks in place
+    with time left, and plain-words cards for what just happened. Addresses and numbers only: the daemon
+    never holds a journal line or a user name, and everything shown is cleaned anyway."""
+    now = time.time() if now is None else now
+    status = _dict(status)
+    state, policy = str(status.get("state") or "unavailable"), _dict(status.get("policy"))
+    ingress = _dict(status.get("ingress"))
+    view = {"state": state, "headline": "", "detail": "", "blocks": [], "cards": [], "available": state != "unavailable"}
+    window = _duration(policy["window_s"]) if isinstance(policy.get("window_s"), int) else "?"
+    block = _duration(policy["block_s"]) if isinstance(policy.get("block_s"), int) else "?"
+    if state == "unavailable":
+        view["headline"] = "Automatic SSH blocking: not available (the blocking service is not running)."
+    elif state == "active":
+        left = policy.get("expires_wall") - now if isinstance(policy.get("expires_wall"), (int, float)) else None
+        view["headline"] = (f"Automatic SSH blocking is on: a computer that fails to sign in {clean(policy.get('threshold', '?'), 4)} times "
+                            f"within {window} is blocked from connecting for {block}.")
+        view["detail"] = (f"This permission ends in {_duration(left)}. " if left is not None else "")
+        if ingress.get("state") == "ready":
+            view["detail"] += "The kernel blocker is ready."
+        elif ingress.get("state") == "unavailable":
+            view["detail"] += ("The kernel blocker could not be loaded, so LINxAI can only watch and warn right now"
+                               + (f" ({clean(ingress.get('reason'), 120)})." if ingress.get("reason") else "."))
+        else:
+            view["detail"] += "The kernel blocker is starting."
+        if policy.get("allow"):
+            view["detail"] += f" {_n(len(policy['allow']), 'address')} on your list are never blocked."
+    elif state == "off_switch":
+        view["headline"] = ("Automatic SSH blocking is stopped by the off switch file (/etc/linxai/autopolicy.off). "
+                            "Nothing is counted or blocked.")
+    elif state == "invalid":
+        view["headline"] = "Automatic SSH blocking is off because its settings file is not valid. Nothing is blocked."
+    elif state == "expired":
+        view["headline"] = "Automatic SSH blocking is off: the permission you gave it has ended. Switching it on again needs your password."
+    else:
+        view["headline"] = "Automatic SSH blocking is off. LINxAI will not block anything by itself."
+    for row in (status.get("blocks") or ())[:32]:
+        row = _dict(row)
+        left = row.get("expires_wall") - now if isinstance(row.get("expires_wall"), (int, float)) else None
+        if left is not None and left <= 0:
+            continue
+        address = clean(row.get("address", "?"), 40)
+        view["blocks"].append({
+            "id": address, "address": address,
+            "sentence": (f"{address} is blocked from connecting over SSH: it failed to sign in "
+                         f"{clean(row.get('failures', '?'), 4)} times within {_duration(row['window_s']) if isinstance(row.get('window_s'), int) else '?'}"),
+            "left": f"{_duration(left)} left" if left is not None else "time left unknown"})
+    for row in reversed(list(status.get("recent") or ())[-12:]):
+        row = _dict(row)
+        kind, address = str(row.get("kind")), clean(row.get("address", ""), 40)
+        wall = row.get("wall") if isinstance(row.get("wall"), (int, float)) else None
+        why = _AUTOBLOCK_WHY.get(str(row.get("reason")), "")
+        if kind == "blocked":
+            ends = _clock(row.get("expires_wall"))
+            sentence = (f"LINxAI blocked {address} from connecting over SSH for {_duration(row['block_s']) if isinstance(row.get('block_s'), int) else 'a limited time'}. "
+                        f"It failed to sign in {clean(row.get('failures', '?'), 4)} times within "
+                        f"{_duration(row['window_s']) if isinstance(row.get('window_s'), int) else '?'}. The block ends by itself at {ends}; "
+                        f"you can remove it earlier.")
+            tone = "warn"
+        elif kind == "refused":
+            sentence = f"LINxAI did not block {address}, although it kept failing to sign in: {why or 'a limit was reached'}."
+            tone = "bad"
+        elif kind == "skipped":
+            sentence = f"LINxAI left {address} alone, although it failed to sign in repeatedly: {why or 'it must never be blocked'}."
+            tone = "muted"
+        elif kind == "expired":
+            sentence = f"The block on {address} ended by itself."
+            tone = "muted"
+        elif kind == "cleared":
+            sentence = f"The block on {address} was removed because {why or 'automatic blocking stopped'}."
+            tone = "muted"
+        elif kind == "unblocked":
+            sentence = f"You removed the block on {address}."
+            tone = "muted"
+        elif kind == "failed":
+            sentence = f"LINxAI tried to block {address} but the kernel blocker did not accept it. Nothing is blocked."
+            tone = "bad"
+        else:
+            continue
+        view["cards"].append({"id": f"{kind}-{address}-{int(wall) if wall is not None else 0}", "kind": kind, "tone": tone,
+                              "sentence": sentence, "when": _age(now - wall) if wall is not None else ""})
+    return view
+
+
+def autoblock_lines(status, now=None):
+    """`linxai --autoblock`: the same facts as plain text lines."""
+    view = autoblock(status, now)
+    lines = [view["headline"]] + ([view["detail"]] if view["detail"] else [])
+    for row in view["blocks"]:
+        lines.append(f"  blocked: {row['sentence']} ({row['left']})")
+    if not view["blocks"] and view["state"] == "active":
+        lines.append("  No address is blocked right now.")
+    for card in view["cards"][:5]:
+        lines.append(f"  {card['when']}: {card['sentence']}")
+    return lines
+
+
 def protection(security, now=None):
     """The Protection tab as data: banner, incidents (newest first), blocks and advisory items."""
     now = time.time() if now is None else now
@@ -863,7 +1003,7 @@ def protection(security, now=None):
     incidents = sorted((row for row in security.get("incidents") or () if isinstance(row, dict)),
                        key=lambda row: row.get("created") if isinstance(row.get("created"), (int, float)) else 0, reverse=True)
     view = {"level": "off", "title": "Monitoring is not running", "reason": "", "loss": None, "loss_recent": False, "facts": "",
-            "incidents": [], "anomalies": [], "blocks": [], "policy_note": ""}
+            "incidents": [], "anomalies": [], "blocks": [], "policy_note": "", "autoblock": None}
     for row in incidents[:50]:
         label, tone = _SEVERITY.get(str(row.get("severity")).lower(), (clean(row.get("severity", "?"), 12).capitalize(), "warn"))
         created = row.get("created") if isinstance(row.get("created"), (int, float)) else None
@@ -880,6 +1020,7 @@ def protection(security, now=None):
                                       "sentence": f"New behaviour for user {clean(row.get('uid', '?'), 10)}: {clean(row.get('key', '?'), 120)}",
                                       "when": _age(now - created) if created is not None else ""})
     policies = security.get("policies")
+    view["autoblock"] = autoblock(policies.get("autopolicy") if isinstance(policies, dict) else None, now)
     if isinstance(policies, dict) and isinstance(policies.get("policies"), list):
         for policy in policies["policies"][:32]:
             if not isinstance(policy, dict) or policy.get("state") not in ("installed", "active"):
@@ -957,6 +1098,9 @@ def threat_summary(view):
         lines.append(f"…and {_n(more, 'more incident')}.")
     if view.get("blocks"):
         lines.append(f"{_n(len(view['blocks']), 'block')} active.")
+    auto = view.get("autoblock") or {}
+    if auto.get("blocks"):
+        lines.append(f"{_n(len(auto['blocks']), 'address')} blocked from connecting over SSH for repeated failed sign-ins.")
     if view.get("loss"):
         lines.append(view["loss"])
     lines.append("The Protection tab has the full list, with Explain and Respond for each one.")

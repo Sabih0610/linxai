@@ -57,7 +57,7 @@ POLKIT = "usr/share/polkit-1/actions/org.linxai.service.policy"
 # operations.remote_approval.rule_text (this script runs as `python3 -I` and cannot import it).
 RULE = "etc/polkit-1/rules.d/49-linxai-remote-approval.rules"
 RULE_ACTIONS = ("org.linxai.service.manage", "org.linxai.response.manage",
-                "org.linxai.process.manage", "org.linxai.firewall.read")
+                "org.linxai.process.manage", "org.linxai.firewall.read", "org.linxai.autopolicy.manage")
 OWNER_NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}\Z")
 STATE = "var/lib/linxai-install"
 RECORD = STATE + "/installed.json"

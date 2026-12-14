@@ -664,6 +664,11 @@ class PolkitMessageTests(unittest.TestCase):
             "process.priority.restore": ({"pid": 4000, "start_ticks": 40000, "nice": 0}, "org.linxai.process.manage",
                                          "process 4000 (start 40000) to nice 0"),
             "firewall.inspect": ({"port": 8443}, "org.linxai.firewall.read", "read firewall rules for tcp port 8443"),
+            "response.autopolicy.set": ({"enabled": True, "threshold": 10, "window_s": 120, "block_s": 900, "days": 7},
+                                        "org.linxai.autopolicy.manage",
+                                        "switch automatic SSH blocking on: block a source for 900 s after 10 failed sign-ins within 120 s, for 7 day(s)"),
+            "response.autopolicy.unblock": ({"address": "203.0.113.9"}, "org.linxai.autopolicy.manage",
+                                            "remove the automatic block on 203.0.113.9"),
         }
         self.assertEqual(set(cases), set(ADMIN))                          # a new broker action needs a row here
         for action, (parameters, polkit_action, target) in cases.items():

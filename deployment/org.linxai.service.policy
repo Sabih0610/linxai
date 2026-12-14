@@ -27,4 +27,9 @@
     <message>Authentication is required to read the firewall rules for this port</message>
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
   </action>
+  <action id="org.linxai.autopolicy.manage">
+    <description>Manage LINxAI automatic blocking of SSH brute-force sources</description>
+    <message>Authentication is required to change automatic, time-limited blocking of addresses that fail to sign in over SSH</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+  </action>
 </policyconfig>

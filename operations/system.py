@@ -384,6 +384,10 @@ class LinuxSystemAdapter:
                       and 0 <= value["cpu"]["predicted"] <= 100 and 0 <= value["memory"]["predicted"] <= 100
                       and set(value["risks"]) <= {"cpu_pressure_expected", "memory_pressure_expected"}
                       and len(value["recommendations"]) <= 5)
+            elif name == "autopolicy_status_observed":
+                value = json.loads(execution.stdout)
+                ok = (value.get("status") == "ok" and isinstance(value.get("result"), dict)
+                      and isinstance(value["result"].get("state"), str) and isinstance(value["result"].get("blocks", []), list))
             elif name == "process_priority_verified":
                 start, nice, _uid = proc_stat(args["pid"])
                 ok = start == args["start_ticks"] and nice == args["nice"]

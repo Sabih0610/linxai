@@ -11,7 +11,7 @@ from .registry import Privilege
 from .service import Approval
 
 READS = frozenset({"disk.usage", "memory.usage", "ports.listen", "service.status", "process.list", "resource.forecast",
-                   "path.inspect", "user.lookup", "iot.inspect", "device.config.read", "device.discover", "device.inspect", "firewall.inspect"})
+                   "path.inspect", "user.lookup", "iot.inspect", "device.config.read", "device.discover", "device.inspect", "firewall.inspect", "response.autopolicy.status"})
 REMOTE_READS = frozenset({"disk.usage", "memory.usage", "ports.listen", "service.status"})
 
 

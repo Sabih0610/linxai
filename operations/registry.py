@@ -13,6 +13,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from ._create_program import CREATE_PROGRAM
+from .autopolicy_contracts import AutopolicySet, AutopolicyStatus, AutopolicyUnblock
 from .face_contracts import FaceParameters
 from .response_contracts import NetworkResponse, RevokeResponse
 from .workflow_contracts import Project, Device, Interface, Restore, Remote, ConfigRead, ConfigSet, ConfigRestore, ConfigBatch, ConfigProbe, TYPES as WORKFLOW_TYPES
@@ -67,7 +68,7 @@ class DirectoryParameters:
     relative_path: str
 
 
-Parameters = NoParameters | PortParameters | ServiceParameters | FileParameters | DirectoryParameters | NetworkResponse | RevokeResponse | Project | Device | Interface | Restore | Remote | FaceParameters | ProcessQuery | ProcessPriority | Forecast | FirewallQuery
+Parameters = NoParameters | PortParameters | ServiceParameters | FileParameters | DirectoryParameters | NetworkResponse | RevokeResponse | Project | Device | Interface | Restore | Remote | FaceParameters | ProcessQuery | ProcessPriority | Forecast | FirewallQuery | AutopolicySet | AutopolicyUnblock | AutopolicyStatus
 
 
 @dataclass(frozen=True)
@@ -133,6 +134,9 @@ ACTIONS: Mapping[str, ActionContract] = MappingProxyType({
         ActionContract("iot.point.restore", IotRestore, _UNPRIVILEGED, 30),
         ActionContract("response.network.block", NetworkResponse, _ADMIN, 15),
         ActionContract("response.policy.revoke", RevokeResponse, _ADMIN, 15),
+        ActionContract("response.autopolicy.set", AutopolicySet, _ADMIN, 15),
+        ActionContract("response.autopolicy.unblock", AutopolicyUnblock, _ADMIN, 15),
+        ActionContract("response.autopolicy.status", AutopolicyStatus, _UNPRIVILEGED, 15),
         ActionContract("disk.usage", NoParameters, _UNPRIVILEGED, 10),
         ActionContract("memory.usage", NoParameters, _UNPRIVILEGED, 5),
         ActionContract("ports.listen", PortParameters, _UNPRIVILEGED, 5),
@@ -253,6 +257,9 @@ class ActionRegistry:
         parameters = dict(parameters)
         contract = ACTIONS[identifier]
         parameter_type = contract.parameter_type
+        if parameter_type in {AutopolicySet, AutopolicyUnblock, AutopolicyStatus}:
+            from .autopolicy_contracts import prepare
+            return prepare(self, identifier, parameters, contract)
         if parameter_type is FaceParameters:
             from .face_contracts import prepare
             return prepare(self, identifier, parameters, contract)

@@ -14,7 +14,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 
 from operations import approve_helper as helper, remote_approval as rules
-from operations.broker import ADMIN, FACE_ADMIN, FIREWALL_ADMIN, PROCESS_ADMIN, RESPONSE_ADMIN, SERVICE_ADMIN
+from operations.broker import ADMIN, AUTOPOLICY_ADMIN, FACE_ADMIN, FIREWALL_ADMIN, PROCESS_ADMIN, RESPONSE_ADMIN, SERVICE_ADMIN
 from operations.registry import ACTIONS, Privilege
 from test_windows_approval import DIGEST, JOB, FakeAgent, FakeTextAgent
 from ui import plain
@@ -31,10 +31,12 @@ REQUESTS = {
     "response.policy.revoke": {"policy_id": UUID_A},
     "process.priority.restore": {"pid": 4000, "start_ticks": 40000, "nice": 0},
     "auth.face.enroll": {}, "auth.face.revoke": {},
+    "response.autopolicy.set": {"enabled": True, "threshold": 10, "window_s": 120, "block_s": 900, "days": 7},
+    "response.autopolicy.unblock": {"address": "203.0.113.9"},
 }
 POLKIT = {**{a: "org.linxai.service.manage" for a in SERVICE_ADMIN}, **{a: "org.linxai.response.manage" for a in RESPONSE_ADMIN},
           **{a: "org.linxai.process.manage" for a in PROCESS_ADMIN}, **{a: "org.linxai.firewall.read" for a in FIREWALL_ADMIN},
-          **{a: "org.linxai.face.manage" for a in FACE_ADMIN}}
+          **{a: "org.linxai.face.manage" for a in FACE_ADMIN}, **{a: "org.linxai.autopolicy.manage" for a in AUTOPOLICY_ADMIN}}
 
 
 def row(action, **extra):

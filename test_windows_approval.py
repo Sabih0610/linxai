@@ -47,7 +47,7 @@ class RuleTests(unittest.TestCase):
         text = rules.rule_text("alice")
         named = re.findall(r'action\.id == "([^"]+)"', text)
         self.assertEqual(named, list(rules.ACTION_IDS))
-        self.assertEqual(len(set(re.findall(r"org\.[a-z.]+", text))), 4)
+        self.assertEqual(len(set(re.findall(r"org\.[a-z.]+", text))), 5)
         self.assertEqual(re.findall(r'subject\.(\w+) == "([^"]+)"', text), [("user", "alice")])
         self.assertEqual(len(re.findall(r"\bsubject\.", text)), 1)
         self.assertEqual(text.count("polkit.addRule"), 1)
