@@ -435,6 +435,18 @@ class ConsoleControllerTests(unittest.TestCase):
         self.assertEqual(self.console.activate(GOOD), remote.CONNECTED)
         self.assertEqual(len(asked), 1)
 
+    def test_activate_never_touches_a_widget_from_its_worker_thread(self):
+        """Regression (14 Dec 2026): activate() ran setWindowTitle on the window from its worker thread, which hung the
+        real Windows window ("not responding", ssh never started). It must only call the title hook."""
+        class Widget:
+            def setWindowTitle(self, text): raise AssertionError("widget touched from activate()")
+        titles = []
+        self.console.window = Widget()
+        self.console.set_title = titles.append
+        self.console.confirm_host_key = lambda server, keys: True
+        self.assertEqual(self.console.activate(GOOD), remote.CONNECTED)
+        self.assertEqual(titles, ["LINxAI Console \u2014 " + GOOD["name"]])
+
     def test_changed_host_key_is_refused_without_asking(self):
         self.refusal = "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.\n"
         asked = []
