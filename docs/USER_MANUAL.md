@@ -425,9 +425,11 @@ What happens when you confirm one:
    Linux password. Your account must be allowed to authenticate as an administrator
    (on Ubuntu: a member of the `sudo` group).
 4. If face authorization is installed, enrolled, qualified and switched on as primary,
-   the broker tries the camera first. A face window opens and tells you which way to lean
-   your head, in your own left and right ("Now lean your head to the left", with a large
-   arrow); Settings repeats the two directions. Any face failure falls back to the password,
+   the broker tries the camera first. A face window opens: hold still and look at the camera,
+   then move your head slowly sideways, keeping your face to the camera, to the side it names,
+   in your own left and right ("Move your head slowly to your left", with a large arrow), then
+   to the second side ("Good. Now to your right"). You set the pace; it ends as soon as both
+   movements are seen ("Done"). Settings repeats the two directions. Any face failure falls back to the password,
    and the window says why.
    Face as primary is **off by default**.
 5. The broker runs the action and verifies it. The grant is bound to that one operation
@@ -793,12 +795,14 @@ the primary method by default** and the OS password always remains the fallback.
 - While the camera is in use a **face window** opens on your desktop: the camera picture
   (mirrored like a mirror, so moving your head to your left moves the picture to the left),
   a box around your face, one instruction ("Move closer", "Only one face may be in the
-  picture", "Hold still and look at the camera", "Now lean your head to the left"), large
-  arrows for the two directions of a check, and "Good frames: n of 20". It ends with
+  picture", "Hold still and look at the camera", "Move your head slowly to your left. Keep facing
+  the camera"), large arrows for the two directions of a check, "Done" or "Wrong way", and
+  "Good frames: n of 20". It ends with
   "Face recorded." and, in words, why the face is not used yet (face approval is switched off,
   or it has not passed the administrator's camera test), or with the reason a check failed:
   the camera could not be opened; too few frames with exactly one face (n of 30); the check
-  ran out of time; the head movement did not match the directions; the face looked flat (photo
+  ran out of time; you moved the wrong way; the check ran out of time before both movements
+  were seen; the face looked flat (photo
   or screen); the face did not match the recorded face; or the recording is from an older
   version and must be made again. Only you, at the computer's own screen, can see this
   window; it is not available from the Windows console or over SSH, and the Windows console
@@ -811,8 +815,16 @@ the primary method by default** and the OS password always remains the fallback.
 - Because the capture program changed, a face recorded before this window existed must be
   recorded again (and any qualification repeated).
 
-The liveness check (head-turn challenge) has **no demonstrated spoof resistance**. No
-real camera or spoof test has been completed. Keep `primary_enabled` false in
+Why the check changed on 14 December 2026: on the lab's real webcam an honest attempt failed
+the old fixed-timing movement check (the face had to shift more than 0.04 of the picture width
+in each of three fixed time slices, which a person cannot time) and turning the head loses the
+face detector. The check is now self-paced and event based: it recognises each sideways
+movement when it happens and ends as soon as both are done. The size of a movement (0.04 of the
+picture width), the 20 good frames, the face match, the natural-movement check and the depth
+check are unchanged. A webcam check is **not Face ID**: a webcam has no depth sensor. The
+sideways-movement check (a flat photo or screen moved as one plane is also rejected by the
+depth check) has **no demonstrated spoof resistance**. It is tested by unit tests only so far.
+No real camera or spoof trial has passed. Keep `primary_enabled` false in
 `/etc/linxai/face.json`.
 
 ## 14. Where data lives

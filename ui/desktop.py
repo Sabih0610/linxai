@@ -251,7 +251,7 @@ def build_window(client, voice_model=None, readiness=None, face_source=False):
             self.session = session
             if view["kind"] == "live":
                 self.closer.stop()
-                self.heading.setText(view["title"]); self.who.setText(("Approving: " + view["label"]) if view["label"] else "")
+                self.heading.setText(view["title"]); self.who.setText((view["label"] if view["label"].startswith("Camera qualification") else "Approving: " + view["label"]) if view["label"] else "")
                 self.who.setVisible(bool(view["label"]))
                 arrow = view["arrow"]
                 self.instruction.setStyleSheet("font-size: 17pt; font-weight: 700;")

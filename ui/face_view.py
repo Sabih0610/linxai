@@ -58,7 +58,7 @@ def view_of(reply):
                 "instruction": clean(reply.get("text") or "Look at the camera", 120), "arrow": arrow,
                 "good": min(good, need), "need": need, "steps": steps, "step": int_of(reply.get("step"), 0, steps),
                 "progress": "Good frames: %d of %d" % (min(good, need), need),
-                "tone": "ok" if hint in ("hold_still", "turn", "get_ready") else "warn", "box": box,
+                "tone": "ok" if hint in ("hold_still", "turn", "get_ready", "done") else "warn", "box": box,
                 "size": (int_of(reply.get("width"), 0, 320), int_of(reply.get("height"), 0, 240)), "frame": frame_bytes(reply),
                 "poll_ms": ACTIVE_MS}
     outcome = reply.get("outcome")
@@ -85,7 +85,7 @@ def pending_line(pending):
     sides = [clean(side, 8) for side in (pending.get("you_turn") or [])[:2] if side in ("left", "right")]
     line = "Camera check requested for " + clean(pending.get("label", "an action"), 80) + "."
     if len(sides) == 2:
-        line += " Look at the camera, then lean your head to your %s, then to your %s." % tuple(sides)
+        line += " Hold still and look at the camera, then move your head slowly sideways, to your %s and then to your %s. Keep facing the camera." % tuple(sides)
     return line
 
 

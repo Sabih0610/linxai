@@ -95,8 +95,8 @@ EOF
   admin-trial) cat <<'EOF'
 
 WHAT THIS DOES: restarts linxai-lab-acceptance.service, a harmless lab fixture (a sleep), as an administrator action.
-If face is ON and qualified you should NOT be asked for a password: look at the camera, and the head-turn directions
-will be printed on this screen (">>> FACE CHECK ... <<<"): turn your head slowly in that order. If you ARE asked for a
+If face is ON and qualified you should NOT be asked for a password: look at the camera, and the sideways-movement directions
+will be printed on this screen (">>> FACE CHECK ... <<<"): move your head slowly sideways, keeping your face to the camera, in that order. If you ARE asked for a
 password, face was not used (the reason is in the face service's audit); typing the password is the correct fallback.
 EOF
   ;;

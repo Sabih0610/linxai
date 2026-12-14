@@ -73,7 +73,7 @@ def make_preview(client, action):
 
 
 def watch_challenge(stop):
-    """Print the head-turn directions the root face service wants. The desktop shows them in its window;
+    """Print the sideways-movement directions the root face service wants. The desktop shows them in its window;
     this VM has no desktop, so without this the directions are invisible and a camera check cannot pass."""
     from security.face import FaceClient
     seen = None
@@ -84,8 +84,9 @@ def watch_challenge(stop):
             pending = None
         if isinstance(pending, dict) and pending.get("nonce") != seen:
             seen = pending.get("nonce")
-            steps = ", then ".join(str(step) for step in (pending.get("sequence") or [])[:6])
-            say("\n>>> FACE CHECK for " + str(pending.get("label", "an action"))[:120] + ": LOOK AT THE CAMERA and turn your head " + steps + " <<<\n")
+            sides = [side for side in (pending.get("you_turn") or [])[:2] if side in ("left", "right")]    # the person's own sides, from root
+            steps = " and then to your ".join(sides)
+            say("\n>>> FACE CHECK for " + str(pending.get("label", "an action"))[:120] + ": LOOK AT THE CAMERA, hold still, then move your head slowly sideways (keep facing the camera) to your " + steps + " <<<\n")
         stop.wait(0.3)
 
 

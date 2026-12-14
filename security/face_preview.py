@@ -58,7 +58,9 @@ HINTS = {
     "move_closer": "Move closer",
     "hold_still": "Hold still and look at the camera",
     "get_ready": "Look at the camera and get ready",
-    "turn": "Now lean your head to the {side}",
+    "turn": "Move your head slowly to your {side}. Keep facing the camera",
+    "done": "Done",
+    "wrong_way": "Wrong way",
     "checking": "Checking. One moment",
 }
 
@@ -66,6 +68,8 @@ REASONS = {
     "camera": "The camera could not be opened.",
     "too_few": "Too few frames had exactly one face ({good} of {total}).",
     "timeout": "The check ran out of time.",
+    "wrong_way": "You moved your head the wrong way.",
+    "incomplete": "The check ran out of time before both movements were seen.",
     "movement": "The head movement did not match the directions.",
     "flat": "The face looked flat, like a photo or a screen.",
     "not_live": "No natural movement was seen. Move a little while you look at the camera.",
@@ -126,20 +130,21 @@ def preview_box(box, source_width, source_height):
 
 # ---- guidance (root-side, from what the detector sees) --------------------------------------
 
-def hint_for(mode, phase, step, count, box, width):
+def hint_for(mode, phase, step, count, box, width, stage=None):
     """(hint key, turn index or None) for one frame. No scores are involved.
 
-    step is the 0-based camera read; the check measures the face in three equal parts of the
-    frames, so the first direction applies to the second part and the second to the last."""
+    stage is the capture worker's challenge stage (security/face_capture.py Challenge.stage): while holding
+    still the picture says so, then it asks for the first direction (turn index 0), then the second (1),
+    then "Done", or "Wrong way" when the attempt failed. Without a stage (enrollment) there are no directions."""
+    if mode == "authenticate" and phase == "capture" and stage in ("done", "wrong_way"):
+        return stage, None
     if count > 1:
         return "many_faces", None
     if count < 1 or box is None:
         return "no_face", None
     close = width > 0 and box[2] < CLOSE_FRACTION * width
-    if mode == "authenticate" and phase == "capture":
-        part = min(2, step * 3 // FRAMES)
-        if part >= 1:
-            return "turn", part - 1
+    if mode == "authenticate" and phase == "capture" and stage in ("step1", "step2"):
+        return "turn", 0 if stage == "step1" else 1
     if mode == "authenticate" and phase == "warmup" and not close:
         return "get_ready", None
     return ("move_closer" if close else "hold_still"), None
@@ -292,9 +297,12 @@ class PreviewSlot:
     def text_of(self, header):
         key = header["k"]
         if key == "turn" and header["t"] in (0, 1) and len(self.sequence) == 2:
-            return HINTS["turn"].format(side=person_side(self.sequence[header["t"]]))
+            side = person_side(self.sequence[header["t"]])
+            if header["t"] == 0:
+                return HINTS["turn"].format(side=side)
+            return ("Good. Now further to your {}" if self.sequence[0] == self.sequence[1] else "Good. Now to your {}").format(side)
         if key == "get_ready" and len(self.sequence) == 2:
-            return "Get ready: lean your head to the {}, then to the {}".format(*(person_side(turn) for turn in self.sequence))
+            return "Get ready: move your head slowly sideways, to your {} and then to your {}. Keep facing the camera".format(*(person_side(turn) for turn in self.sequence))
         return HINTS["get_ready"] if key == "turn" else HINTS[key]
 
     def snapshot(self, after=0):
@@ -354,7 +362,7 @@ def reason_from_result(result, profile=None):
     if result.get("planar") is True:
         return "flat"
     if result.get("challenge") is not True:
-        return "movement"
+        return {"wrong_way": "wrong_way", "incomplete": "incomplete"}.get(result.get("challenge_why"), "movement")
     if result.get("live") is not True:
         return "not_live"
     return None

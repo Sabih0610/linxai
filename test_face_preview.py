@@ -47,7 +47,7 @@ class DirectionTests(unittest.TestCase):
     def test_capture_still_measures_raw_image_right_as_right(self):
         """The mapping below is only right if face_capture means what this says."""
         source = (ROOT / "security" / "face_capture.py").read_text()
-        self.assertIn("(groups[index+1]-groups[index]>0.04) if turn=='right' else (groups[index]-groups[index+1]>0.04)", source)
+        self.assertIn("self.sign = [1 if turn == 'right' else -1 for turn in sequence]", source)      # 'right' = image x grows
         self.assertIn("float(x+w/2)/gray.shape[1]", source)      # the centre is the raw image x, not mirrored
         self.assertNotIn("cv2.flip(gray", source)                # the analysed frame is not flipped; only the preview copy is
 
@@ -88,15 +88,15 @@ class DirectionTests(unittest.TestCase):
         slot = fp.PreviewSlot()
         slot.begin("authenticate", ["right", "left"], "service.restart")
         slot.offer(datagram(k="turn", t=0, g=5, i=12))
-        self.assertEqual(slot.snapshot()["text"], "Now lean your head to the left")
+        self.assertEqual(slot.snapshot()["text"], "Move your head slowly to your left. Keep facing the camera")
         self.assertEqual(slot.snapshot()["arrow"], "left")
         slot.last_accept = float("-inf")
         slot.offer(datagram(k="turn", t=1, g=9, i=22))
         reply = slot.snapshot()
-        self.assertEqual((reply["text"], reply["arrow"]), ("Now lean your head to the right", "right"))
+        self.assertEqual((reply["text"], reply["arrow"]), ("Good. Now to your right", "right"))
         slot.last_accept = float("-inf")
         slot.offer(datagram(k="get_ready", phase="warmup", i=0))
-        self.assertEqual(slot.snapshot()["text"], "Get ready: lean your head to the left, then to the right")
+        self.assertEqual(slot.snapshot()["text"], "Get ready: move your head slowly sideways, to your left and then to your right. Keep facing the camera")
 
 
 class GuidanceTests(unittest.TestCase):
@@ -107,11 +107,13 @@ class GuidanceTests(unittest.TestCase):
         self.assertEqual(fp.hint_for("enroll", "capture", 3, 1, (10, 10, 300, 300), 640)[0], "hold_still")
         self.assertEqual(fp.hint_for("authenticate", "warmup", 0, 1, (10, 10, 300, 300), 640)[0], "get_ready")
 
-    def test_directions_apply_to_the_second_and_third_part_of_the_frames(self):
-        turns = [fp.hint_for("authenticate", "capture", step, 1, (10, 10, 300, 300), 640) for step in range(fp.FRAMES)]
-        self.assertEqual({t for _, t in turns[:10]}, {None})
-        self.assertEqual({(k, t) for k, t in turns[10:20]}, {("turn", 0)})
-        self.assertEqual({(k, t) for k, t in turns[20:]}, {("turn", 1)})
+    def test_directions_follow_the_challenge_stage_not_the_frame_number(self):
+        box = (10, 10, 300, 300)
+        for stage, expected in (("settle", ("hold_still", None)), ("step1", ("turn", 0)), ("step2", ("turn", 1)),
+                                ("done", ("done", None)), ("wrong_way", ("wrong_way", None))):
+            self.assertEqual({fp.hint_for("authenticate", "capture", step, 1, box, 640, stage) for step in (0, 15, 39)}, {expected}, stage)
+        self.assertEqual(fp.hint_for("authenticate", "capture", 5, 1, box, 640), ("hold_still", None))     # no stage, no direction
+        self.assertEqual(fp.hint_for("authenticate", "capture", 5, 0, None, 640, "step1"), ("no_face", None))
         enroll = {fp.hint_for("enroll", "capture", step, 1, (10, 10, 300, 300), 640)[0] for step in range(fp.FRAMES)}
         self.assertNotIn("turn", enroll)
 
@@ -126,8 +128,10 @@ class CaptureContractTests(unittest.TestCase):
         self.assertEqual((face_capture.FRAMES, face_capture.GOOD_NEEDED), (30, 20))
         self.assertEqual((fp.FRAMES, fp.GOOD_NEEDED), (30, 20))
         source = (ROOT / "security" / "face_capture.py").read_text()
-        self.assertEqual(source.count(">0.04"), 2)                    # the movement rule, for both directions
-        self.assertIn("for step in range(FRAMES)", source)
+        self.assertEqual(source.count("0.04"), 1)                      # one movement size, defined once; the rule below uses it
+        self.assertIn("MOVE_MIN = 0.04 ", source)
+        self.assertIn("moved > MOVE_MIN", source); self.assertIn("moved < -MOVE_MIN", source)
+        self.assertIn("for step in range(FRAMES if challenge is None else MAX_READS)", source)
         self.assertIn("len(faces)<GOOD_NEEDED", source)
         self.assertIn("score<=AUTH_CONFIDENCE_THRESHOLD)>=len(scores)*0.8", source)
         self.assertIn("minSize=(60,60)", source)
@@ -567,7 +571,7 @@ class AuthorityTests(unittest.TestCase):
 class WindowModelTests(unittest.TestCase):
     def live(self, **changes):
         reply = {"session": 3, "active": True, "mode": "authenticate", "seq": 9, "need": 20, "steps": 30, "phase": "capture", "good": 14, "step": 12,
-                 "faces": 1, "text": "Now lean your head to the left", "hint": "turn", "arrow": "left", "box": [10, 20, 100, 100], "width": 320,
+                 "faces": 1, "text": "Move your head slowly to your left. Keep facing the camera", "hint": "turn", "arrow": "left", "box": [10, 20, 100, 100], "width": 320,
                  "height": 240, "label": "service.restart on this computer", "frame": base64.b64encode(JPEG).decode(), "outcome": None,
                  "enrolled": True, "qualified": True, "primary_enabled": True}
         reply.update(changes)
@@ -575,7 +579,7 @@ class WindowModelTests(unittest.TestCase):
 
     def test_live_view_shows_one_instruction_progress_outline_and_arrow(self):
         view = face_view.view_of(self.live())
-        self.assertEqual((view["kind"], view["instruction"], view["arrow"], view["good"], view["need"]), ("live", "Now lean your head to the left", "left", 14, 20))
+        self.assertEqual((view["kind"], view["instruction"], view["arrow"], view["good"], view["need"]), ("live", "Move your head slowly to your left. Keep facing the camera", "left", 14, 20))
         self.assertEqual((view["progress"], view["box"], view["frame"], view["tone"]), ("Good frames: 14 of 20", [10, 20, 100, 100], JPEG, "ok"))
         self.assertEqual(view["label"], "service.restart on this computer")
         self.assertEqual(face_view.view_of(self.live(hint="many_faces", text="Only one face may be in the picture", arrow=None))["tone"], "warn")
@@ -609,9 +613,9 @@ class WindowModelTests(unittest.TestCase):
 
     def test_settings_line_and_buttons(self):
         line = face_view.pending_line({"label": "service.restart", "you_turn": ["left", "right"], "sequence": ["right", "left"]})
-        self.assertIn("lean your head to your left, then to your right", line)
-        self.assertNotIn("turn your head right", line)
-        self.assertNotIn("Look at the camera, then lean", face_view.pending_line({"label": "x", "sequence": ["right", "left"]}))
+        self.assertIn("move your head slowly sideways, to your left and then to your right. Keep facing the camera", line)
+        self.assertNotIn("turn your head", line.lower()); self.assertNotIn("lean", line)
+        self.assertNotIn("sideways", face_view.pending_line({"label": "x", "sequence": ["right", "left"]}))
         self.assertEqual(face_view.buttons_of({"enrolled": True}), {"setup": False, "again": True, "delete": True})
         self.assertEqual(face_view.buttons_of({"state": "unavailable"}), {"setup": True, "again": False, "delete": False})
 

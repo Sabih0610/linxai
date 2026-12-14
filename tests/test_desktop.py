@@ -529,7 +529,7 @@ class FaceWindowTests(unittest.TestCase):
 
     def live(self, **changes):
         reply = {"session": 1, "active": True, "mode": "authenticate", "seq": 1, "need": 20, "steps": 30, "phase": "capture", "good": 7, "step": 12,
-                 "faces": 1, "text": "Now lean your head to the left", "hint": "turn", "arrow": "left", "box": [100, 60, 80, 80], "width": 320,
+                 "faces": 1, "text": "Move your head slowly to your left. Keep facing the camera", "hint": "turn", "arrow": "left", "box": [100, 60, 80, 80], "width": 320,
                  "height": 240, "label": "service.restart", "frame": self.frame(), "outcome": None,
                  "enrolled": True, "qualified": True, "primary_enabled": True}
         reply.update(changes)
@@ -559,7 +559,7 @@ class FaceWindowTests(unittest.TestCase):
         return predicate()
 
     def test_window_opens_while_the_camera_is_in_use_and_shows_one_instruction_then_the_result(self):
-        replies = [{"session": 0, "active": False, "seq": 0, "outcome": None}, self.live(), self.live(seq=2, text="Now lean your head to the right", arrow="right"),
+        replies = [{"session": 0, "active": False, "seq": 0, "outcome": None}, self.live(), self.live(seq=2, text="Good. Now to your right", arrow="right"),
                    {"session": 1, "active": False, "seq": 2, "need": 20, "steps": 30, "enrolled": True, "qualified": False, "primary_enabled": False,
                     "outcome": {"kind": "enrolled", "reason": None, "text": "Face recorded."}}]
         asked = []
@@ -576,6 +576,23 @@ class FaceWindowTests(unittest.TestCase):
         self.assertIn("It is not used yet", shown.detail.text())
         self.assertFalse(shown.bar.isVisible())
         self.assertGreater(max(asked), 0)                                    # it asks only "anything newer than this?"
+
+    def test_the_window_opens_by_itself_for_a_capture_this_window_did_not_start_and_explains_a_wrong_way(self):
+        """The camera qualification runs its own capture in a root process; the service reports it as an active check and the
+        window, which started nothing, opens and shows the guidance and then the plain reason."""
+        live = self.live(label="Camera qualification: owner_live", text="Wrong way", hint="wrong_way", arrow=None)
+        failed = {"session": 1, "active": False, "seq": 3, "need": 20, "steps": 30, "enrolled": True, "qualified": False, "primary_enabled": False,
+                  "outcome": {"kind": "failed", "reason": "wrong_way", "good": None, "total": 30, "text": "You moved your head the wrong way."}}
+        script = [{"session": 0, "active": False, "seq": 0, "outcome": None}, live, live, failed]
+        calls = []
+        def source(after):
+            calls.append(after)
+            return script[min(len(calls) - 1, len(script) - 1)]
+        window = self.open(source)
+        window.face_timer.setInterval(20)
+        self.assertTrue(self.pump(lambda: window.face_window is not None and window.face_window.isVisible()))
+        self.assertEqual(window.face_window.who.text(), "Camera qualification: owner_live")
+        self.assertTrue(self.pump(lambda: "wrong way" in window.face_window.detail.text()))
 
     def test_a_result_from_before_the_window_opened_is_not_popped_up_and_a_failure_is_explained(self):
         stale = {"session": 4, "active": False, "seq": 9, "outcome": {"kind": "approved", "text": "Face accepted."}}

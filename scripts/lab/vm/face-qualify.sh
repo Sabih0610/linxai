@@ -52,7 +52,8 @@ echo
 echo "Before you start: have the camera aimed at you, good light. You need: yourself; a SECOND PERSON (or you cannot do case 2);"
 echo "a printed photo of you; a phone/tablet playing a video of you; and access to the host's VirtualBox menu Devices > Webcams"
 echo "(case 5 asks you to detach the webcam; re-attach it afterwards)."
-echo "Each case asks you to press Enter, prints two head-turn directions, and runs a camera capture of up to 15 s."
+echo "Each case asks you to press Enter, prints two sideways-movement directions (your own left/right; keep facing the camera) and runs a camera capture of up to 15 s."
+echo "If the owner desktop is open, its face window shows the live picture and the directions; the result of each case is also printed here."
 echo
 LINXAI_TEST_HARDWARE=1 /usr/bin/python3 -I -B "$STAGE/accept_face.py"
 RC=$?

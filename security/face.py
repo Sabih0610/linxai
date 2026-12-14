@@ -72,6 +72,22 @@ class FaceAuthority:
         profile=self.profile()
         reply.update({'enrolled':bool(profile and profile.get('enrolled')),'qualified':self.qualified(profile),'primary_enabled':self.config['primary_enabled']})
         return reply
+    def preview_open(self,sequence,label):
+        """Root-only (kernel-verified uid 0 in handle): open the display slot for a capture the root qualification
+        runs itself, so the owner's window shows the picture and the guidance. Display only. A capture of the
+        service's own that is running is never replaced, and the slot expires on its own after CAPTURE_WINDOW."""
+        if not isinstance(sequence,list) or len(sequence)!=2 or any(turn not in ('left','right') for turn in sequence):raise ValueError('Two directions required')
+        if not isinstance(label,str) or not label or not label.isprintable():raise ValueError('Printable label required')
+        if self.capture_lock.locked() or self.preview.snapshot().get('active'):raise RuntimeError('A capture is already running')
+        self.preview.begin('authenticate',sequence,label)
+        return {'opened':True}
+    def preview_close(self,reason=None):
+        """Close the slot opened by preview_open. `reason` is None, 'approved' or one of the plain failure codes."""
+        if reason is not None and reason!='approved' and reason not in face_preview.REASONS:raise ValueError('Unknown reason')
+        if self.capture_lock.locked():return {'closed':False}      # never end a capture of the service's own
+        outcome=None if reason is None else ({'kind':'approved','reason':None,'good':None,'total':face_preview.FRAMES,'text':'Face accepted.'} if reason=='approved' else face_preview.failure(reason))
+        self.preview.end(outcome)
+        return {'closed':True}
     def enroll(self,uid,operation_id):
         if uid!=self.config['owner_uid']:raise PermissionError('Wrong enrollment account')
         ipc.request_id(operation_id)
@@ -209,7 +225,7 @@ def session_gate(ttl=5.0,clock=time.monotonic):
 
 
 def handle(authority,uid,request,audit,pid=None):
-    fields={'status':set(),'frame':{'after'},'preview':{'actor_uid'},'enroll':{'actor_uid','parameters','operation_id'},
+    fields={'status':set(),'frame':{'after'},'preview':{'actor_uid'},'preview_open':{'actor_uid','sequence','label'},'preview_close':{'actor_uid','reason'},'enroll':{'actor_uid','parameters','operation_id'},
             'revoke':{'actor_uid','parameters','operation_id'},'authenticate':{'actor_uid','operation_id','digest','nonce','label'}}
     method=request.get('method')
     if type(request.get('version')) is not int or request['version']!=1 or method not in fields or set(request)!={'version','method'}|fields[method]:raise ValueError('Unsupported face request')
@@ -220,6 +236,8 @@ def handle(authority,uid,request,audit,pid=None):
         return authority.frame(request['after'],pid,uid)     # owner uid only (root is refused inside), never audited
     if uid!=0 or request['actor_uid']!=authority.config['owner_uid']:raise PermissionError('Only authenticated root mechanism may request account operations')
     if method=='preview':return authority.status()
+    if method=='preview_open':return authority.preview_open(request['sequence'],request['label'])
+    if method=='preview_close':return authority.preview_close(request['reason'])
     if method=='authenticate':return authority.authenticate(request['actor_uid'],request['operation_id'],request['digest'],request['nonce'],request['label'])
     if request['parameters']!={}:raise ValueError('No client biometric/identity fields accepted')
     operation_id=ipc.request_id(request['operation_id'])

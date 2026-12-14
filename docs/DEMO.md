@@ -49,8 +49,8 @@ Fallback: CLI `linxai --ask "show memory usage"` then `linxai --confirm ID --dig
 
 - The restart in step 2 raises the OS polkit prompt: type the password. Show that a wrong
   password or Cancel leaves the job failed with nothing changed.
-- Face (only if the camera trials passed): Settings tab shows the challenge ("turn your head
-  left, then right"). Say plainly that face is per operation, never a login, primary is off by
+- Face (only if the camera trials passed): Settings tab shows the challenge ("move your head
+  slowly to your left, then to your right"). Say plainly that face is per operation, never a login, primary is off by
   default and the password fallback always works.
 Fallback: skip face and say why (no qualified camera evidence).
 
