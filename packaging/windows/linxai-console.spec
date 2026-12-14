@@ -20,6 +20,7 @@ assets.mkdir(parents=True, exist_ok=True)
 # test_release_packaging.py fails if a file reachable from ui.console is missing here.
 DATA_FILES = [
     ("ai/phrases.json", "ai"),
+    ("ai/conversation.json", "ai"),
     ("ebpf/probes/*.c", "ebpf/probes"),
     ("security/*.c", "security"),
     ("security/rules/*.json", "security/rules"),
