@@ -20,7 +20,7 @@ cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface
 camera = cv2.VideoCapture(0); camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640); camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
 if not camera.isOpened():
     sys.exit("camera 0 cannot be opened")
-centres, marks, started = [], "", time.time()
+centres, marks, started, bright = [], "", time.time(), []
 try:
     print("camera open, waiting 2.5 s ..."); time.sleep(2.5); print("RECORDING - move now")
     for _ in range(30):
@@ -28,6 +28,7 @@ try:
         if not ok:
             marks += "!"; break
         gray = cv2.cvtColor(cv2.resize(frame, (640, 480)), cv2.COLOR_BGR2GRAY)
+        bright.append(float(gray.mean()))
         found = cascade.detectMultiScale(gray, 1.1, 5, minSize=(60, 60))
         if len(found) == 1:
             x, y, w, h = found[0]; centres.append(float(x + w / 2) / 640); marks += "#"
@@ -39,6 +40,9 @@ finally:
 print("done in %.1f s (the real check gives up at 15 s)" % (time.time() - started))
 print("frames, in order (# = exactly one face, 0 = no face seen, 2+ = several):", marks)
 print("frames with exactly one face: %d of 30 (needs 20)" % len(centres))
+if bright:
+    level = sum(bright) / len(bright)
+    print("picture brightness: %.0f of 255 (%s)" % (level, "BLACK: the camera is sending no picture; is another program using the webcam, or is it covered?" if level < 12 else "very dark: add light on your face" if level < 50 else "ok"))
 if len(centres) < 20:
     sys.exit("WOULD FAIL: too few face frames. Turn less far, slower, keep the whole face in the picture.")
 groups = [float(np.mean(part)) for part in np.array_split(centres, 3)]
