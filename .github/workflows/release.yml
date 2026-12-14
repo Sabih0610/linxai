@@ -1,0 +1,105 @@
+name: Release
+# Builds the downloads the team tests: the Windows console zip and the Ubuntu install archive, checks that each
+# starts, writes SHA256SUMS.txt and, for a tag vX.Y.Z (X.Y.Z must equal pyproject.toml's version), publishes a
+# GitHub Release. A manual run (workflow_dispatch) builds and checks everything and uploads workflow artifacts
+# but publishes nothing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-console:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, same pin as linux.yml
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Tag matches the project version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: python packaging/release.py check-tag "${{ github.ref_name }}"
+      # Isolated build venv (build/console-venv), PyInstaller, then the exe is started twice without a display.
+      - name: Build the console and start the built exe
+        run: python packaging/windows/build.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-console
+          path: dist/LINxAI-Console-*-windows-x64.zip
+          if-no-files-found: error
+
+  linux-download:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, same pin as linux.yml
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Tag matches the project version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: python packaging/release.py check-tag "${{ github.ref_name }}"
+      - name: Make the Linux download from the committed source
+        run: python packaging/release.py linux-archive --output dist/release
+      # Runner-only: the libraries Qt needs to start without a display. A teammate's Ubuntu desktop has them.
+      - name: Qt runtime libraries for the offscreen start
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0t64
+      - name: Install from the archive as an ordinary user, start it, uninstall
+        run: python packaging/linux/check_release.py dist/release/LINxAI-*-linux.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-download
+          path: dist/release/LINxAI-*-linux.tar.gz
+          if-no-files-found: error
+
+  bundle:
+    needs: [windows-console, linux-download]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, same pin as linux.yml
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+      - name: Gather files, write checksums and release notes
+        run: |
+          mkdir -p dist/release
+          cp parts/windows-console/*.zip parts/linux-download/*.tar.gz dist/release/
+          python packaging/release.py checksums dist/release
+          TAG="${{ github.ref_name }}"
+          case "$TAG" in v[0-9]*) ;; *) TAG="v$(python -c 'import sys; sys.path.insert(0, "packaging"); import buildinfo; print(buildinfo.project_version())')" ;; esac
+          python packaging/release.py notes --tag "$TAG" --commit "${{ github.sha }}" --repository "${{ github.repository }}" dist/release > dist/notes.md
+          mv dist/notes.md dist/release/release-notes.md
+          cat dist/release/SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-files
+          path: dist/release/*
+          if-no-files-found: error
+
+  publish:
+    # Only for a pushed tag. The one job with write access.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "${{ github.ref_name }}" release/LINxAI-* release/SHA256SUMS.txt \
+            --title "LINxAI ${{ github.ref_name }} (team test build)" \
+            --notes-file release/release-notes.md --verify-tag
