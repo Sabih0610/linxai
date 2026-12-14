@@ -660,3 +660,17 @@ class PackagingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FaceReplyWaitTests(unittest.TestCase):
+    def test_face_bridge_waits_longer_than_the_capture_deadline_and_less_than_the_contract(self):
+        # 14 Dec 2026, lab VM: the bridge's 10 s reply wait ended a guided enrollment the worker was still running.
+        from operations import face_contracts
+        from operations._policy_program import POLICY_PROGRAM
+        from operations.registry import ACTIONS
+        self.assertIn("deadline = time.monotonic() + 10", POLICY_PROGRAM)          # the policy bridge is unchanged
+        self.assertIn("deadline = time.monotonic() + 18", face_contracts.FACE_PROGRAM)
+        self.assertNotIn("deadline = time.monotonic() + 10", face_contracts.FACE_PROGRAM)
+        self.assertGreater(face_contracts.FACE_REPLY_WAIT_S, 15)                    # the capture worker's deadline
+        self.assertLess(face_contracts.FACE_REPLY_WAIT_S, ACTIONS["auth.face.enroll"].timeout_s)
+        compile(face_contracts.FACE_PROGRAM, "face-bridge", "exec")
