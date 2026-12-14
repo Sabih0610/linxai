@@ -862,3 +862,12 @@ This supersedes the "kernel side NOT run" statement in the section above for the
 - Real journal records on the VM: `_SYSTEMD_UNIT` `ssh.service`, `_COMM` `sshd`; Accepted lines of the form `Accepted publickey for linxai from A.B.C.D port N ssh2: ED25519 SHA256:...`; listeners 0.0.0.0:22 and [::]:22.
 - Still NOT run: any real block (the program was in observe-only mode and dropped nothing), the policy switched on by the typed administrator action, the daemon's decision on real failed logins, expiry and the off switch against the kernel, the namespace trial. Failed-login line wording on the real sshd is not yet confirmed (only Accepted lines were seen). The copy of `enforce_ingress.c` on the VM still carries the comment "UNCOMPILED ... as of 15 December 2026"; the file is hashed in the bundle, so it was left byte-identical (see RESULTS.md).
 - Added after that run, offline only: `scripts/lab/vm/autoblock-console.sh` (on, off, status, unblock at the VM text console). It was syntax-checked (`bash -n`, embedded Python compiled) and has not run on the VM.
+
+## Automatic SSH blocking: switch-on and live trial on the lab VM (owner runs, 14 Dec 2026 about 22:17 to 22:30 UTC)
+
+Supersedes the "Still NOT run" line above for the items listed here. Details: `docs/evidence/autoblock-2026-12-15/RESULTS.md`.
+
+- `autoblock-console.sh on`, first run: FAIL from a script defect (the action word reached the helper as an address; preview refused, nothing changed). Fixed.
+- `autoblock-console.sh on`, second run: `RESULT: PASS`. Typed action `response.autopolicy.set` previewed, confirmed by the owner, password at polkit's prompt on tty1, job succeeded, policy version 1 active, inbound blocker ready.
+- `ingress-live-trial.sh` (netns, 10.77.0.2 as attacker): `RESULT: PASS (0 failing check(s))`. Below threshold no block; block after repeated real failed sign-ins (6 counted); SYN from the blocked source dropped; the VM's own connections kept working; block ended by itself after 60 s; off file cleared blocks in 1.0 s and stopped new ones; watching resumed with no restart; cleanup done.
+- Not run: an attack from a separate machine, the caps on the VM, `off` and `unblock` through the console script, IPv6 (not covered by design).
