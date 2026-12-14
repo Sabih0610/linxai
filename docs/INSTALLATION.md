@@ -62,6 +62,13 @@ sh install.sh
 "$HOME/.local/share/linxai/bin/linxai" memory.usage
 ```
 
+With `--desktop` the installer also adds LINxAI to the application menu for this account only: 
+`~/.local/share/applications/linxai.desktop` and an icon under `~/.local/share/icons/hicolor/`, recorded in the
+receipt and removed by uninstall. The entry runs `bin/linxai-start`, which starts the agent as a detached
+process of the same account if nothing answers, then the window. No sudo and no services; with `--user-services`
+the agent unit starts it instead. The release downloads and the team guide are in
+[TEAM_QUICKSTART.md](TEAM_QUICKSTART.md).
+
 Default prefix is $HOME/.local/share/linxai. Supply an absolute dedicated prefix
 with `sh install.sh --prefix "$HOME/.local/share/linxai-candidate"`. Use
 `LINXAI_PYTHON=/path/to/python3 sh install.sh` for a supported alternate interpreter.
