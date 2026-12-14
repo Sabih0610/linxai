@@ -380,6 +380,8 @@ def preview_card(row):
     details = format_preview(row)
     if row.get("answer") is True and row.get("kind") == "suggestions":
         return suggestion_card(row, details)
+    if row.get("answer") is True and row.get("kind") == "conversation":
+        return conversation_card(row)
     if row.get("answer") is True:
         return {"kind": "answer", "title": _answer_title(row), "lines": _answer_lines(row), "details": details, "confirmable": False}
     level, risk = _risk(row)
@@ -427,6 +429,23 @@ def suggestion_card(row, details):
             lines.append(f"{label}: say which one, for example “{clean(item.get('example') or '', 80)}”.")
     return {"kind": "answer", "title": "Which did you mean?", "lines": lines, "details": details, "confirmable": False,
             "suggestions": choices}
+
+
+MODEL_LABEL = "From the local model on this computer. It is an explanation only: LINxAI ran nothing."
+
+
+def conversation_card(row):
+    """A chat reply (ai.conversation): neutral, plain text, no risk line, nothing to confirm, no job. Text written
+    by the local model is labelled as such. Every line passes through clean(); suggestions become buttons that
+    send an ordinary new request (which gets its own preview), at most three."""
+    choices = []
+    for item in (row.get("suggestions") if isinstance(row.get("suggestions"), list) else [])[:3]:
+        if isinstance(item, dict) and isinstance(item.get("request"), str) and item["request"].strip():
+            choices.append({"label": clean(item.get("label") or item["request"], 60), "request": clean(item["request"], 200)})
+    model = row.get("source") == "local_model"
+    return {"kind": "answer", "conversation": True, "source": "local_model" if model else "built_in", "title": "",
+            "label": MODEL_LABEL if model else "", "lines": clean_lines(row.get("message") or "", 12, 400),
+            "suggestions": choices, "details": "", "confirmable": False}
 
 
 def _answer_title(row):

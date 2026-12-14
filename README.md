@@ -18,6 +18,8 @@ python3 scripts/setup_dev.py
 sh install.sh --desktop
 ```
 
+LINxAI also answers greetings and questions about itself instantly and offline, and general questions through the local model as plain text that can never start an action (user manual 4.8).
+
 Never run the application installer or desktop with sudo. No packages, services,
 PAM, models or hardware are provisioned/opened as a startup side effect. See the
 candidate guide for agent/desktop startup, optional local voice, protected bundle

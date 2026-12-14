@@ -207,6 +207,24 @@ The record of what LINxAI did and saw.
 
 The window has no password field. It never sees your Linux password.
 
+### 4.8 Talking to LINxAI
+
+You can say hello, thank it, or ask who it is, what it can do, how to use it, whether it is an
+AI, whether your data is sent anywhere and who made it. These are answered at once by built-in
+text, without the language model, and small typing mistakes are tolerated. A reply is a plain
+card with no risk line and no Confirm button, and it ends with up to three buttons that send an
+ordinary request (which still gets its own preview). An empty or one-letter message gets a
+reminder of what to type.
+
+A general question such as `what is a firewall` or `explain what ssh is` is answered by the local
+language model on this computer, and the card says so. That text is an explanation only: nothing
+is run or checked, the reply is shown as plain text, it is never treated as an instruction, and it
+can be wrong. If the model is not running, busy, or too slow (it is given 25 seconds and never
+waits behind another model request), the card says that and offers requests that work without it.
+A sentence that also contains a request, such as `hi, restart nginx`, is treated as the request.
+Dangerous-sounding requests are refused, not discussed. LINxAI does not remember earlier
+chat turns.
+
 ## 5. Reading a preview
 
 A preview card is headed "LINxAI — please check, then confirm". It shows a one-line
