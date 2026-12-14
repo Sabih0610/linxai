@@ -7,7 +7,7 @@
 #   * ingress-observe-check.sh printed RESULT: PASS;
 #   * the deployed bundle has linxai-policy running, and automatic blocking was switched ON by the typed administrator
 #     action at the console (password), with SMALL numbers so the trial is short, for example
-#       linxai --autoblock-set '{"enabled":true,"threshold":6,"window_s":120,"block_s":60,"days":1}'
+#       bash ~/linxai-lab/<label>/autoblock-console.sh on        (at the VM console; fixed lab numbers 6 / 120 s / 60 s / 1 day)
 #     This script never writes /etc/linxai/autopolicy.json itself: it only reads the daemon's answer.
 #
 # WHAT IT DOES (default mode). It builds a throw-away network namespace "lxa-atk" joined to this VM by a veth pair

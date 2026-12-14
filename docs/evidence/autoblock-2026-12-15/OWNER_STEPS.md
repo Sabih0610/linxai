@@ -1,7 +1,7 @@
 # Automatic SSH blocking: owner steps (15 December 2026)
 
-Status: the code and its offline tests exist. `security/enforce_ingress.c` has **never been compiled or run**. Nothing below
-has been executed by anyone yet. Run the steps in order and stop at the first failure; send back the full output.
+Status: the code and its offline tests exist. Step 1 has been run by the owner on the lab VM (14 Dec 2026, RESULT PASS, see `RESULTS.md`): the
+kernel program compiles and attaches in observe-only mode. **No real block has been made yet.** Steps 3 to 5 have not run. Run the steps in order and stop at the first failure; send back the full output.
 The ordinary lab rules apply: sudo steps are typed by you in an app Terminal tab (`ssh -t`); no load generators on the VM;
 no model requests during the trial (the 2-vCPU VM starves monitoring).
 
@@ -41,13 +41,18 @@ A FAIL on the dual-stack line means ssh.socket's `[::]:22` listener would not be
 Confirm `_SYSTEMD_UNIT` is `ssh.service` and `_COMM` is `sshd` or `sshd-session` (Ubuntu 24.04 uses `sshd-session` for the
 per-connection process; the reader accepts both). If the unit has another name, tell me; the reader will not count lines it cannot trust.
 
-## Step 3. Switch it on, with small numbers (at the console, you type the password)
+## Step 3. Switch it on, with small numbers (in the VirtualBox window, not over ssh and not from Windows)
 
-    linxai --autoblock-set '{"enabled":true,"threshold":6,"window_s":120,"block_s":60,"days":1}'
+On this lab polkit approves only for the active local session, so nothing can be approved over ssh and the Windows approval rule is not installed.
+Log in as linxai on tty1 in the VirtualBox window and run (no sudo):
 
-This prints a preview; confirm it in the desktop window or the Windows console and type your password at the polkit prompt.
-Then `linxai --autoblock` must say it is on and the inbound blocker is ready (it loads once, in a few seconds). If it says
-"unavailable", send the reason: the daemon and the outbound blocker keep working.
+    bash ~/linxai-lab/<label>/autoblock-console.sh on
+
+It works like `face-console-enroll.sh`: it stops the user agent unit, runs the agent in this console session, starts `pkttyagent`, makes the typed preview
+(fixed lab numbers: 6 failures within 120 s, block 60 s, 1 day, no allow list), prints it in full, asks you to type `yes`, confirms by digest, and you type
+your password at polkit's own prompt (the script never sees it). It then prints the status and whether the inbound blocker reports ready (it loads once, in
+a few seconds). Last line `RESULT: PASS` only if the policy is active and the blocker is ready. If it says "unavailable", send the reason: the daemon and the
+outbound blocker keep working. The user agent unit is restarted on every exit. `autoblock-console.sh status` reads the state at any time (also over ssh).
 
 ## Step 4. Live trial (netns variant)
 
@@ -61,9 +66,10 @@ namespace, the veth pair and any off file **it** created on exit, including Ctrl
 
 ## Step 5. Switch it off again
 
-    linxai --autoblock-set '{"enabled":false}'
+    bash ~/linxai-lab/<label>/autoblock-console.sh off        # in the VirtualBox window, password at polkit's prompt
 
-(or `sudo touch /etc/linxai/autopolicy.off` as the emergency stop; remove it again afterwards). Stopping `linxai-policy` also clears all blocks.
+(or `sudo touch /etc/linxai/autopolicy.off` as the emergency stop; remove it again afterwards). To remove one block early:
+`bash ~/linxai-lab/<label>/autoblock-console.sh unblock 10.77.0.2`. Stopping `linxai-policy` also clears all blocks.
 
 ## Optional: host-only adapter variant (proof from a machine outside the VM)
 

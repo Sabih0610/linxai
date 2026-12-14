@@ -745,7 +745,7 @@ check(s))"); the root side was redeployed as ccf475a on 13 December and passed a
 (`docs/evidence/atomic-red-team-2026-12-13/rerun-after-cf4f49d/`). Automatic reuse was off during those runs. On your own kernel the check may
 fail; then every block is refused and the Protection tab says blocking is not available.
 
-### 10.6 Automatic SSH blocking (opt-in, new 15 December 2026, not yet run on a kernel)
+### 10.6 Automatic SSH blocking (opt-in, new 15 December 2026; no real block made yet)
 
 Separate from 10.5. When switched on, the root policy service watches the SSH log and, when one IPv4
 address fails to sign in many times in a short time, blocks that one address from reaching SSH (port 22) for
@@ -764,8 +764,9 @@ on with a password**, and it switches itself off after the number of days you ch
 - Never blocked: this machine's own addresses, loopback, the default gateway, your allow-list, an address with a
   session open now or a successful sign-in in the last 24 hours. At most 16 blocks at a time and 6 new blocks per hour.
 - Limits: IPv4 and port 22 only; open sessions are not cut; many different attacking addresses are not stopped.
-  Stopping `linxai-policy` or rebooting clears every block. Nothing here has been compiled or run on a kernel yet;
-  see `docs/evidence/autoblock-2026-12-15/OWNER_STEPS.md`.
+  Stopping `linxai-policy` or rebooting clears every block. The kernel program has been compiled and attached in
+  observe-only mode on the lab VM, but no real block has been made yet; see `docs/evidence/autoblock-2026-12-15/RESULTS.md`.
+  At the VM console, `bash ~/linxai-lab/<label>/autoblock-console.sh on|off|status|unblock <address>` does the password steps.
 
 ## 11. Automatic priority policy (opt-in)
 
