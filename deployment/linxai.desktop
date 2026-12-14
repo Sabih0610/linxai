@@ -4,4 +4,5 @@ Name=LINxAI
 Comment=Natural-language Linux operations and security
 Exec=linxai-desktop
 Terminal=false
+Icon=linxai
 Categories=System;Security;

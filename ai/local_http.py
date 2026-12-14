@@ -181,8 +181,12 @@ def _exchange(data, deadline, budget):
     return json.loads(payload)
 
 
-def chat(body, *, timeout=None):
-    """One bounded request to the local Ollama. timeout=None picks the warm or the cold deadline."""
+def chat(body, *, timeout=None, polite=False):
+    """One bounded request to the local Ollama. timeout=None picks the warm or the cold deadline.
+
+    polite=True is for conversation (ai/conversation.py): it never waits for the model. When another
+    request holds it, the call fails at once with kind "busy", so a chat turn can neither queue ahead of
+    a planning request nor delay it by waiting; planning and everything else keep the waiting behaviour."""
     # Keep the model loaded between requests; Ollama unloads after 5 minutes by default and a
     # cold load on CPU can exceed the 30 s deadline (QA 13 Nov 2026: first two requests timed out).
     body={**body,"keep_alive":body.get("keep_alive",keep_alive()),
@@ -194,7 +198,10 @@ def chat(body, *, timeout=None):
     deadline=time.monotonic()+budget
     # Waiting here instead of sending a second request keeps the model on its thread budget: two
     # requests at once were what took both cores of the lab VM from the monitor.
-    if not _LOCK.acquire(timeout=max(0,budget)):
+    if polite:
+        if not _LOCK.acquire(blocking=False):
+            raise ModelNotReady("The local model is busy with another request and was not asked. Try again in a moment. "+_FAST_HINT,"busy")
+    elif not _LOCK.acquire(timeout=max(0,budget)):
         raise _not_ready(False,budget) if not warm else ModelNotReady(
             f"The local model is busy with another request and was not free within {budget:.0f} seconds. Try again in a moment. "
             + _FAST_HINT,"busy")

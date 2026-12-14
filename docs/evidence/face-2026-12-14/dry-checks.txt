@@ -1,0 +1,42 @@
+Dry checks of 14 Dec 2026 against the RUNNING user-unit agent (pid 934) on the lab VM, over ssh, nothing confirmed.
+Command: cd ~/linxai-lab/666e429-user/src; LINXAI_SRC=$PWD .venv/bin/python -B ~/linxai-lab/face-2026-12-14/face-agent-tool.py ping|status|dry <action>
+Each preview was cancelled by the tool within seconds; no job was confirmed. The face service was not installed at the time.
+
+agent pid=934
+Face service: The face service is not running or not reachable (FileNotFoundError). Run face-root-setup.sh first (see OWNER_STEPS.md). Nothing was changed.
+----- enroll
+Face service: The face service is not running or not reachable (FileNotFoundError). Run face-root-setup.sh first (see OWNER_STEPS.md). Nothing was changed.
+Preview made for enroll (NOT confirmed):
+  job id        : 53ac6e20-4d36-4e15-9b10-6382049c9567
+  digest        : 7b72df1bc39b57d8d56533a4e33b12f3fff8b12030583f6c82060fb9bdd455a9
+  action        : auth.face.enroll  {}
+  privilege     : authenticated_admin
+  mandatory checks (run by the root broker at confirm time): linux_runtime, trusted_executable, authenticated_authorization, face_owner_scope
+  postconditions: exit_code, face_profile_verified
+  decision      : approve  (state=preview)
+  expires in    : 59 s
+Preview cancelled; nothing ran.
+----- revoke
+Face service: The face service is not running or not reachable (FileNotFoundError). Run face-root-setup.sh first (see OWNER_STEPS.md). Nothing was changed.
+Preview made for revoke (NOT confirmed):
+  job id        : e4255d16-3c11-423e-9ce2-795ae3982b23
+  digest        : 8d3d3829e2f51704ca3a07d853b88f188ea042894ba0d5549c5722c7aa2270aa
+  action        : auth.face.revoke  {}
+  privilege     : authenticated_admin
+  mandatory checks (run by the root broker at confirm time): linux_runtime, trusted_executable, authenticated_authorization, face_owner_scope
+  postconditions: exit_code, face_profile_verified
+  decision      : approve  (state=preview)
+  expires in    : 59 s
+Preview cancelled; nothing ran.
+----- admin-trial
+Face service: The face service is not running or not reachable (FileNotFoundError). Run face-root-setup.sh first (see OWNER_STEPS.md). Nothing was changed.
+Preview made for admin-trial (NOT confirmed):
+  job id        : 5f0e40ac-97cc-44ee-a00b-3cd59b956e29
+  digest        : bf4f3ef1c6c406a16114b0f9884f2e67f1e8f9e3ec9dbab5796ab2b3052041fa
+  action        : service.restart  {"service": "linxai-lab-acceptance.service"}
+  privilege     : authenticated_admin
+  mandatory checks (run by the root broker at confirm time): linux_runtime, trusted_executable, systemd_available, service_exists, authenticated_authorization, service_not_masked
+  postconditions: exit_code, service_active_state
+  decision      : approve  (state=preview)
+  expires in    : 59 s
+Preview cancelled; nothing ran.

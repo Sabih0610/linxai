@@ -207,6 +207,24 @@ The record of what LINxAI did and saw.
 
 The window has no password field. It never sees your Linux password.
 
+### 4.8 Talking to LINxAI
+
+You can say hello, thank it, or ask who it is, what it can do, how to use it, whether it is an
+AI, whether your data is sent anywhere and who made it. These are answered at once by built-in
+text, without the language model, and small typing mistakes are tolerated. A reply is a plain
+card with no risk line and no Confirm button, and it ends with up to three buttons that send an
+ordinary request (which still gets its own preview). An empty or one-letter message gets a
+reminder of what to type.
+
+A general question such as `what is a firewall` or `explain what ssh is` is answered by the local
+language model on this computer, and the card says so. That text is an explanation only: nothing
+is run or checked, the reply is shown as plain text, it is never treated as an instruction, and it
+can be wrong. If the model is not running, busy, or too slow (it is given 25 seconds and never
+waits behind another model request), the card says that and offers requests that work without it.
+A sentence that also contains a request, such as `hi, restart nginx`, is treated as the request.
+Dangerous-sounding requests are refused, not discussed. LINxAI does not remember earlier
+chat turns.
+
 ## 5. Reading a preview
 
 A preview card is headed "LINxAI — please check, then confirm". It shows a one-line
@@ -425,8 +443,12 @@ What happens when you confirm one:
    Linux password. Your account must be allowed to authenticate as an administrator
    (on Ubuntu: a member of the `sudo` group).
 4. If face authorization is installed, enrolled, qualified and switched on as primary,
-   the broker tries the camera first. The Settings tab shows the challenge, for example
-   "turn your head left, then right". Any face failure falls back to the password.
+   the broker tries the camera first. A face window opens: hold still and look at the camera,
+   then move your head slowly sideways, keeping your face to the camera, to the side it names,
+   in your own left and right ("Move your head slowly to your left", with a large arrow), then
+   to the second side ("Good. Now to your right"). You set the pace; it ends as soon as both
+   movements are seen ("Done"). Settings repeats the two directions. Any face failure falls back to the password,
+   and the window says why.
    Face as primary is **off by default**.
 5. The broker runs the action and verifies it. The grant is bound to that one operation
    and expires after 30 seconds.
@@ -785,11 +807,42 @@ the primary method by default** and the OS password always remains the fallback.
 
 - Install the face component (INSTALL_MANUAL.md, step 9).
 - Enroll from the Settings tab: **Set up face sign-in…**, then press **Confirm** on the
-  card. Enrollment and revocation always ask for your OS password.
+  card. Enrollment and revocation always ask for your OS password. Once a face is recorded
+  the buttons become **Record again…** and **Delete my face…** (the same Confirm and password
+  steps).
+- While the camera is in use a **face window** opens on your desktop: the camera picture
+  (mirrored like a mirror, so moving your head to your left moves the picture to the left),
+  a box around your face, one instruction ("Move closer", "Only one face may be in the
+  picture", "Hold still and look at the camera", "Move your head slowly to your left. Keep facing
+  the camera"), large arrows for the two directions of a check, "Done" or "Wrong way", and
+  "Good frames: n of 20". It ends with
+  "Face recorded." and, in words, why the face is not used yet (face approval is switched off,
+  or it has not passed the administrator's camera test), or with the reason a check failed:
+  the camera could not be opened; too few frames with exactly one face (n of 30); the check
+  ran out of time; you moved the wrong way; the check ran out of time before both movements
+  were seen; the face looked flat (photo
+  or screen); the face did not match the recorded face; or the recording is from an older
+  version and must be made again. Only you, at the computer's own screen, can see this
+  window; it is not available from the Windows console or over SSH, and the Windows console
+  has no face buttons at all.
+- The picture is shown live and is not stored: the camera is opened only by LINxAI's root
+  camera worker, the picture is small, held in memory only for the length of the capture and
+  never written to disk or to the audit record. The window only displays; nothing it does
+  can approve or change a check.
 - Templates are stored by root, per account, mode 0600.
+- Because the capture program changed, a face recorded before this window existed must be
+  recorded again (and any qualification repeated).
 
-The liveness check (head-turn challenge) has **no demonstrated spoof resistance**. No
-real camera or spoof test has been completed. Keep `primary_enabled` false in
+Why the check changed on 14 December 2026: on the lab's real webcam an honest attempt failed
+the old fixed-timing movement check (the face had to shift more than 0.04 of the picture width
+in each of three fixed time slices, which a person cannot time) and turning the head loses the
+face detector. The check is now self-paced and event based: it recognises each sideways
+movement when it happens and ends as soon as both are done. The size of a movement (0.04 of the
+picture width), the 20 good frames, the face match, the natural-movement check and the depth
+check are unchanged. A webcam check is **not Face ID**: a webcam has no depth sensor. The
+sideways-movement check (a flat photo or screen moved as one plane is also rejected by the
+depth check) has **no demonstrated spoof resistance**. It is tested by unit tests only so far.
+No real camera or spoof trial has passed. Keep `primary_enabled` false in
 `/etc/linxai/face.json`.
 
 ## 14. Where data lives
@@ -852,7 +905,8 @@ real camera or spoof test has been completed. Keep `primary_enabled` false in
   previewed (13 December 2026, `docs/evidence/voice-2026-12-13/`); that is not a person at a
   microphone, a real speaker or noise.
 - Face: no real camera enrollment, spoof or account-isolation test. Voice and face sign-in
-  were not tested on real hardware.
+  were not tested on real hardware. The face window (live picture, instructions, plain failure
+  reasons) has unit tests and an offscreen Qt test only; it has not run with a camera.
 - Windows console: "Approve on the server…" had its first real trial on 13 December 2026. Five
   cases passed on the lab VM (confirm without the window refused, wrong password refused,
   correct password approved, `no` cancelled, expired preview refused) and three console defects

@@ -5,6 +5,8 @@ planning, durable operations, independent monitoring and scoped incident respons
 The desktop/model run as an ordinary user. A separately protected broker enforces
 OS authorization; no model command or UI credential flag grants privileges.
 
+**Trying it as a teammate?** Download a ready-made Windows app or Ubuntu install from the GitHub Releases page and follow [the one-page team guide](docs/TEAM_QUICKSTART.md).
+
 Start with [the candidate guide](docs/RELEASE_CANDIDATE.md),
 [the current plan](docs/IMPLEMENTATION_PLAN.md), [verification](docs/VERIFICATION.md)
 and [all original requirements 1–72](docs/REQUIREMENTS_TRACEABILITY.md).
@@ -17,6 +19,8 @@ python3 scripts/setup_dev.py
 .venv/bin/python -B scripts/test.py linux
 sh install.sh --desktop
 ```
+
+LINxAI also answers greetings and questions about itself instantly and offline, and general questions through the local model as plain text that can never start an action (user manual 4.8).
 
 Never run the application installer or desktop with sudo. No packages, services,
 PAM, models or hardware are provisioned/opened as a startup side effect. See the

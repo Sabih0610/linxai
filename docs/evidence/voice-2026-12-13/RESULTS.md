@@ -145,3 +145,32 @@ under `~/.cache/uv`. No units restarted.
    weak ("nginx" -> "ninks").
 6. av 16.1.0 was chosen because it works with faster-whisper 1.2.1; no other av version (including the lock's
    Python < 3.12 branch, 18.1.0) was tried.
+
+## Live microphone run, 14 December 2026 (UTC 13 December, about 20:26)
+
+The owner added `linxai` to the `audio` group (`sudo usermod -aG audio linxai`),
+then ran `scripts/lab/vm/voice-live-run.sh` at a terminal over `ssh -t` and spoke
+each phrase into the Windows host microphone, passed through to the VM by
+VirtualBox. Each phrase was recorded for 8 seconds by the product's one-shot
+worker (`python -B -m voice.worker --model … --duration 8`) with the
+`faster-whisper-tiny.en` model. One speaker, one take per phrase, a quiet room.
+
+| Phrase spoken | Heard | Preview (`operations.cli --ask`, never confirmed) |
+|---|---|---|
+| show memory usage | "Show memory usage." | `memory.usage`, decision approve |
+| is port twenty two blocked | "is port 22 block." | `firewall.inspect` port 22 tcp, decision approve |
+| restart the nginx service | "restart the engine service." | `service.restart engine.service`, decision **block** (`engine.service is not installed`), nginx offered as an alternative |
+
+Raw files: `live-microphone-run.txt`, `live-preview-outputs.txt`.
+
+What this shows: a live human voice reaches the product's recogniser on the VM
+and two of three phrases produce the intended preview. "nginx" was misheard
+(as "ninks" from the synthesized clip, as "engine" from the live voice); in both
+cases the request was blocked because no such unit exists, and nothing ran.
+
+What it does not show: accuracy over more than three phrases, other speakers,
+noise, a larger model, or the Voice button in the desktop window (the lab's
+shared environment has no installed package for the isolated worker). The three
+previews were left to expire after 60 seconds; none was confirmed. An earlier
+take in which the owner spoke free sentences instead of the phrases is kept on
+the VM only and is not part of this evidence.

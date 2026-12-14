@@ -19,6 +19,7 @@ import time
 from ui.plain import (ADVANCED_ACTIONS, ADVANCED_EXAMPLES, FINAL_STATES, HELP_LINES, SUGGESTIONS, default_voice_model,
                       fill_tokens, job_result, job_rows, local_answer, plain_failure, point_value_candidates, preview_card,
                       local_only, protection, readiness_lines, remote_not_approved, status_strip, threat_summary, voice_hint)
+from ui import face_view
 from ui.render import (clean, format_detail, format_explanation, format_health, format_inspection, format_log_records,
                        format_priority, format_status, format_timeline, health_rows, parse_settings)
 
@@ -71,17 +72,32 @@ QPushButton#suggestion {{ padding: 6px 12px; }}
 """
 
 
-def build_window(client, voice_model=None, readiness=None):
+def default_face_source():
+    """The local face service's display preview for this account, or None where there is no such service.
+    One-way: the window only asks for the latest picture; nothing it sends can reach a decision."""
+    if not sys.platform.startswith("linux"):
+        return None
+    def source(after):
+        from security.face import FaceClient
+        return FaceClient().call("frame", after=after)
+    return source
+
+
+def build_window(client, voice_model=None, readiness=None, face_source=False):
     """`readiness` is a callable returning operations.status.collect()'s report (tests pass a double).
 
     `client` needs only call(method, **fields). A client that reaches an agent on another computer (the
     Windows console, ui.console) may also carry `client.chrome`, an object with label(), state(),
     problem(), admin_note, reconnect() and open_servers(parent): the window then shows which server it is
     talking to, a Reconnect button when the connection is lost and a Servers button. Nothing else in the
-    window changes: it still shows what the agent says and confirms only what the owner clicked."""
-    from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal, Qt
-    from PySide6.QtGui import QFontDatabase
-    from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QTabWidget, QLineEdit,
+    window changes: it still shows what the agent says and confirms only what the owner clicked.
+
+    `face_source(after)` returns the face service's display preview (see ui/face_view.py). It is local only:
+    a remote console (client.chrome) never gets one, and the default reaches the face service's own socket,
+    which answers only this account at the local screen."""
+    from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal, Qt, QPointF
+    from PySide6.QtGui import QColor, QFontDatabase, QImage, QPainter, QPen, QPixmap, QPolygonF
+    from PySide6.QtWidgets import (QDialog, QProgressBar, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QTabWidget, QLineEdit,
                                    QPushButton, QPlainTextEdit, QLabel, QTableWidget, QTableWidgetItem, QFrame,
                                    QScrollArea, QGroupBox, QComboBox, QCheckBox, QSizePolicy, QHeaderView, QAbstractItemView)
 
@@ -90,6 +106,10 @@ def build_window(client, voice_model=None, readiness=None):
             from operations.status import collect
             return collect()
     chrome = getattr(client, "chrome", None)
+    if chrome is not None:
+        face_source = None                       # Face stays local-only: no preview, no face buttons from a remote console
+    elif face_source is False:
+        face_source = default_face_source()
     mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
     mono.setFamilies(["DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Consolas", "Courier New", "monospace"])
     mono.setStyleHint(mono.StyleHint.Monospace)
@@ -172,6 +192,86 @@ def build_window(client, voice_model=None, readiness=None):
             (self.box if row is None else row).addWidget(toggle)
             return toggle
 
+    class FaceWindow(QDialog):
+        """The Face-ID-style window: the camera picture (mirrored like a mirror), the outline of the detected
+        face, one instruction, big arrows for the two directions, a progress bar and a plain result.
+        Display only: it has no control that sends anything to the face service."""
+        SIZE = (480, 360)
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.setWindowTitle("LINxAI face sign-in")
+            self.setModal(False)
+            box = QVBoxLayout(self)
+            self.heading = text_label("", "title")
+            self.who = text_label("", "muted")
+            self.picture = QLabel(); self.picture.setFixedSize(*self.SIZE)
+            self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.picture.setStyleSheet("background: #111; border-radius: 8px;")
+            self.instruction = text_label("", "heading", wrap=True)
+            self.instruction.setStyleSheet("font-size: 17pt; font-weight: 700;")
+            self.instruction.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.bar = QProgressBar(); self.bar.setTextVisible(False)
+            self.progress = text_label("", "muted"); self.progress.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.detail = text_label("")
+            row = QHBoxLayout(); row.addStretch(1); row.addWidget(push("Close", self.close)); row.addStretch(1)
+            for widget in (self.heading, self.who, self.picture, self.instruction, self.bar, self.progress, self.detail):
+                box.addWidget(widget)
+            box.addLayout(row)
+            self.session, self.dismissed = -1, -1
+            self.closer = QTimer(self); self.closer.setSingleShot(True); self.closer.timeout.connect(self.close)
+            self.base = None
+        def closeEvent(self, event):
+            self.dismissed = self.session
+            super().closeEvent(event)
+        def paint(self, view):
+            image = QImage.fromData(view["frame"], "JPEG") if view.get("frame") else None
+            if image is not None and not image.isNull():
+                self.base = QPixmap.fromImage(image)
+            if self.base is None:
+                self.picture.setText("Waiting for the camera…"); return
+            shown = self.base.scaled(*self.SIZE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            painter = QPainter(shown)
+            width, height = view.get("size") or (0, 0)
+            if view.get("box") and width and height:
+                x, y, w, h = view["box"]
+                ratio = shown.width() / width
+                painter.setPen(QPen(QColor("#2ea043" if view["tone"] == "ok" else "#d29922"), 3))
+                painter.drawRoundedRect(int(x * ratio), int(y * ratio), int(w * ratio), int(h * ratio), 10, 10)
+            if view.get("arrow") in ("left", "right"):
+                # The preview is mirrored like a mirror, so the person's own left is the left of the screen.
+                d, cx, cy, size = (-1 if view["arrow"] == "left" else 1), shown.width() / 2, shown.height() * 0.84, shown.width()
+                tip, base, tail = cx + d * size * 0.24, cx + d * size * 0.08, cx - d * size * 0.24      # low in the picture, off the face
+                head, shaft = size * 0.09, size * 0.04
+                painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor(255, 255, 255, 215))
+                painter.drawPolygon(QPolygonF([QPointF(tip, cy), QPointF(base, cy - head), QPointF(base, cy - shaft), QPointF(tail, cy - shaft),
+                                               QPointF(tail, cy + shaft), QPointF(base, cy + shaft), QPointF(base, cy + head)]))
+            painter.end()
+            self.picture.setPixmap(shown)
+        def show_view(self, view, session):
+            self.session = session
+            if view["kind"] == "live":
+                self.closer.stop()
+                self.heading.setText(view["title"]); self.who.setText((view["label"] if view["label"].startswith("Camera qualification") else "Approving: " + view["label"]) if view["label"] else "")
+                self.who.setVisible(bool(view["label"]))
+                arrow = view["arrow"]
+                self.instruction.setStyleSheet("font-size: 17pt; font-weight: 700;")
+                self.instruction.setText(("◀  " if arrow == "left" else "") + view["instruction"] + ("  ▶" if arrow == "right" else ""))
+                self.bar.setRange(0, view["need"]); self.bar.setValue(view["good"])
+                self.bar.setVisible(True); self.progress.setText(view["progress"]); self.progress.setVisible(True)
+                self.detail.setText("")
+                self.paint(view)
+            else:
+                self.heading.setText(view["title"]); self.who.setVisible(False)
+                self.instruction.setText(view["headline"])
+                self.instruction.setStyleSheet("font-size: 17pt; font-weight: 700; color: " + ("#2ea043;" if view["tone"] == "ok" else "#f85149;"))
+                self.bar.setVisible(False); self.progress.setVisible(False)
+                self.detail.setText(view["detail"])
+                self.picture.setPixmap(QPixmap()); self.picture.setText(""); self.base = None
+                if view.get("close_ms"): self.closer.start(view["close_ms"])
+            if not self.isVisible():
+                self.show()
+            self.raise_()
+
     class Window(QMainWindow):
         def __init__(self):
             super().__init__()
@@ -199,6 +299,7 @@ def build_window(client, voice_model=None, readiness=None):
             self.build_health()
             self.build_activity()
             self.build_settings()
+            self.build_face()
             self.tabs.currentChanged.connect(self.tab_changed)
             self.status = QLabel("Connecting to LINxAI's background service…")
             self.status.setTextFormat(Qt.TextFormat.PlainText)
@@ -474,8 +575,17 @@ def build_window(client, voice_model=None, readiness=None):
             self.face_challenge = text_label("Face sign-in: checking…")
             grid.addWidget(self.face_challenge)
             row = QHBoxLayout()
-            for label, action in (("Set up face sign-in…", "auth.face.enroll"), ("Remove face sign-in…", "auth.face.revoke")):
-                row.addWidget(push(label, lambda action=action: self.typed_preview({"action": action, "parameters": {}}, label_for=action)))
+            self.face_buttons = {}
+            if face_source is None:
+                # Face stays local-only: a remote console offers no face buttons at all (the face service is at the server).
+                grid.addWidget(text_label("Face sign-in is set up and removed at the server itself, with its own camera and password prompt.", "muted"))
+            else:
+                for key, label, action in (("setup", "Set up face sign-in…", "auth.face.enroll"), ("again", "Record again…", "auth.face.enroll"),
+                                           ("delete", "Delete my face…", "auth.face.revoke")):
+                    button = push(label, lambda action=action: self.typed_preview({"action": action, "parameters": {}}, label_for=action),
+                                  tip="Shows what will happen first. Nothing is recorded or deleted until you press Confirm and approve with your password.")
+                    self.face_buttons[key] = button; row.addWidget(button)
+                self.face_buttons["again"].hide(); self.face_buttons["delete"].hide()
             row.addStretch(1); grid.addLayout(row)
             layout.addWidget(box)
             box = QGroupBox("Voice input"); grid = QVBoxLayout(box)
@@ -488,6 +598,49 @@ def build_window(client, voice_model=None, readiness=None):
             self.views["Settings"].setMinimumHeight(110)
             grid.addWidget(self.views["Settings"])
             layout.addWidget(box, 1)
+
+        # ---- face window ------------------------------------------------------------------------
+        def build_face(self):
+            """Poll the face service's display preview on a timer (never blocking the window) and open the
+            Face-ID-style window while the camera is in use. No camera is opened here, ever."""
+            self.face_window, self.face_after, self.face_busy, self.face_hold, self.face_timer = None, 0, False, 0.0, None
+            self.face_shown, self.face_first, self.face_calls = 0, True, set()
+            if face_source is None: return
+            self.face_timer = QTimer(self)
+            self.face_timer.timeout.connect(self.poll_face)
+            self.face_timer.start(face_view.IDLE_MS)
+
+        def poll_face(self):
+            if self.face_busy or time.monotonic() < self.face_hold: return
+            self.face_busy = True
+            work = Call(lambda: face_source(self.face_after))
+            self.face_calls.add(work)
+            def done(value):
+                self.face_calls.discard(work); self.face_busy = False
+                self.show_face(value)
+            def failed(reason):
+                self.face_calls.discard(work); self.face_busy = False
+                self.face_hold = time.monotonic() + face_view.BACKOFF_MS / 1000      # no service, or not allowed: quiet, slow retry
+            work.signals.done.connect(done); work.signals.failed.connect(failed)
+            self.pool.start(work)
+
+        def show_face(self, reply):
+            reply = reply if isinstance(reply, dict) else {}
+            view = face_view.view_of(reply)
+            if type(reply.get("seq")) is int: self.face_after = reply["seq"]
+            session = reply["session"] if type(reply.get("session")) is int else 0
+            self.face_timer.setInterval(view["poll_ms"])
+            first, self.face_first = self.face_first, False
+            if view["kind"] == "idle": return
+            if view["kind"] == "result":
+                if first or session <= self.face_shown:        # a result from before this window opened, or one already shown
+                    self.face_shown = max(self.face_shown, session); return
+                self.face_shown = session
+            elif self.face_window is not None and session == self.face_window.dismissed:
+                return                                          # the owner closed the window during this capture
+            if self.face_window is None:
+                self.face_window = FaceWindow(self)
+            self.face_window.show_view(view, session)
 
         # ---- conversation -----------------------------------------------------------------------
         def post(self, card, align="left"):
@@ -619,6 +772,19 @@ def build_window(client, voice_model=None, readiness=None):
             refusal = local_only(row) if chrome is not None and view["kind"] == "preview" else None
             if refusal:                                # remote console: face sign-in cannot be approved from here
                 view = {**view, "blocked": refusal, "confirmable": False}
+            if view["kind"] == "answer" and view.get("conversation"):
+                # A chat reply: a neutral card, plain text only, no risk line, nothing to confirm, no job.
+                card = Card("answer", "LINxAI")
+                if view["label"]: card.add(view["label"], "muted")
+                for line in view["lines"]: card.add(line)
+                if view["suggestions"]:
+                    buttons = QHBoxLayout()
+                    for choice in view["suggestions"]:
+                        buttons.addWidget(push(choice["label"], lambda text=choice["request"]: (self.input.setText(text), self.plan())))
+                    buttons.addStretch(1); card.box.addLayout(buttons)
+                self.post(card)
+                self.notify("Answered; there is nothing to confirm.")
+                return card
             if view["kind"] == "answer":
                 card = Card("answer", "LINxAI")
                 card.add(view["title"], "title")
@@ -1281,9 +1447,10 @@ def build_window(client, voice_model=None, readiness=None):
                 face = status.get("face") if isinstance(status.get("face"), dict) else {}
                 pending = face.get("pending") if isinstance(face.get("pending"), dict) else None
                 self.face_challenge.setText(
-                    ("Camera check requested for " + clean(pending.get("label", "an action"), 80) + ": turn your head "
-                     + ", then ".join(clean(step, 16) for step in (pending.get("sequence") or [])[:6])) if pending else
-                    "Face sign-in: " + clean(face.get("state") or "not set up; your password is used", 120))
+                    face_view.pending_line(pending) if pending else
+                    "Face sign-in: " + clean(face.get("state") or ("recorded" if face.get("enrolled") else "not set up; your password is used"), 120))
+                for key, show in face_view.buttons_of(face).items():
+                    if key in self.face_buttons: self.face_buttons[key].setVisible(show)
                 self.show_jobs(jobs)
                 self.show_assets(status)
                 self.views["Settings"].setPlainText(format_status(status) + "\n\n" + format_priority(priority))

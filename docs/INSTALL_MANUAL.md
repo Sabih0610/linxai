@@ -325,10 +325,23 @@ Face as the primary method stays **off**. The OS password is always the fallback
    ```
 
 3. Enroll from the desktop Settings tab: **Set up face sign-in…**, press Confirm on the
-   card, then type your password.
+   card, then type your password. A **face window** opens on the desktop and shows the
+   camera picture (like a mirror) with your face outlined, one instruction at a time and a
+   progress bar; it ends with "Face recorded." or a plain reason. If you had a face
+   recorded before the 14 December 2026 face-window or self-paced-challenge changes, record
+   it again: the capture code changed (provider tag `v4`), so the old recording and its
+   qualification no longer match.
+   *[face window: unit tests and an offscreen Qt test only; not yet run on hardware]*
+4. The check asks you to hold still, then to move your head slowly sideways to your own left or
+   right, then to the other side or the same side again, keeping your face to the camera. It
+   is self-paced; it ends when both movements are seen. Why: on 14 December 2026 the old
+   fixed-timing check failed an honest owner on the lab webcam. The thresholds did not
+   change. The camera qualification (`face-qualify.sh`) now also shows the live picture in the
+   owner's face window and prints the reason for each case.
+   *[self-paced challenge and live qualification picture: unit tests only; not yet run on hardware]*
 
-Do not set `primary_enabled` to true in `/etc/linxai/face.json`. The liveness check has
-no demonstrated spoof resistance.
+Do not set `primary_enabled` to true in `/etc/linxai/face.json`. A webcam check is not Face ID;
+the liveness check has no demonstrated spoof resistance until the five-case trial passes.
 
 ## Step 10. Optional: voice input
 

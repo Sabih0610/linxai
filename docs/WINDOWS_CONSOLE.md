@@ -72,12 +72,17 @@ keys, OpenSSH format; the console never touches `~\.ssh\known_hosts`), `%APPDATA
 
 ## 4. Build and install
 
-Build (on any Windows PC with Python 3.11 to 3.13; nothing is downloaded by the script):
+Most people should download the ready-made zip from the GitHub Releases page (see
+[TEAM_QUICKSTART.md](TEAM_QUICKSTART.md)); the release workflow builds it. To build it yourself, on any
+Windows PC with Python 3.11 to 3.13:
 
 ```powershell
-python -m pip install -r packaging/windows/requirements-build.txt
-powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1 -Python python
+python packaging\windows\build.py            # or: powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
 ```
+
+The script makes its own build venv (`build\console-venv`, PySide6 and PyInstaller only, never your project
+venv), builds, starts the built exe twice without a display and zips the folder as
+`dist\LINxAI-Console-<version>-windows-x64.zip`. The version comes from `pyproject.toml`.
 
 This produces `dist\LINxAI-Console\LINxAI-Console.exe` and a folder of about 120 MB (PySide6 is most of
 it). **Install** by copying that folder anywhere and running the exe; no Python is needed on the target.
