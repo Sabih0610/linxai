@@ -33,3 +33,10 @@ Windows, on the merged code before the push: 1,459 run, 48 skipped, 0 failures, 
 - Nobody has downloaded and run the published Windows zip or the Linux archive outside CI. The Windows download check is being done separately; its record belongs in `docs/evidence/release-2026-12-14/WINDOWS_DOWNLOAD_CHECK.md` (not written by this change).
 - The Linux archive was not run by hand on the lab VM or a real Linux desktop (none recorded).
 - PR #5's own checks were not waited for before the merge; the results above are from the later runs.
+
+## Defect in the v0.1.0 Windows download, and 0.1.1
+
+- The published v0.1.0 Windows console starts but freezes when it connects, before its ssh starts: the window title was set from the connecting worker thread, which blocks on the real Windows Qt platform. Every earlier check ran offscreen and could not see it. Found on 14 December by running the downloaded exe (`WINDOWS_DOWNLOAD_CHECK.md`). The v0.1.0 Linux archive is not affected.
+- Fixed in 0.1.1 (title set on the GUI thread, with a test that fails on the old code). A local build of 0.1.1 connected to the lab VM and stayed connected for the 35 s watched (`console-0.1.1-connected.png`); "hi", "show memory usage" and "is ssh running" returned the expected reply or preview through the same bridge code run from source, nothing confirmed. Not shown: a request typed into the exe's own window, another PC, a state-changing action from this build.
+- Offline suite on Windows with the fix and the version change: 1,460 run, 48 skipped, 0 failures, 0 errors.
+- The lab VM stopped answering SSH during this check after about 16 hours up; cause not established. It was powered off and started again; all six units came back active.

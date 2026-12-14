@@ -10,7 +10,7 @@ published download).
 
 ## 1. Download and hashes
 
-Folder: `C:\Users\Sabih\AppData\Local\Temp\claude\s\765538211710\scratchpad\dl1` (new, empty before).
+Folder: `<scratch folder>\dl1` (new, empty before).
 
     gh release download v0.1.0 --repo Sabih0610/linxai
     sha256sum LINxAI-0.1.0-linux.tar.gz LINxAI-Console-0.1.0-windows-x64.zip
@@ -170,7 +170,7 @@ counts of the last 10 minutes). Nothing was changed.
 (bounds 60 to 3600; default 300). `~/.linxai/assets.json` has two assets the poller uses:
 
 * `vm`: platform `linux_agentless`, host `127.0.0.1`, port 22, user `linxai`. This is the VM logging in to itself.
-* `winpc`: platform `windows_agentless`, host `10.0.2.2`, port 22, user `sabih`. This is the VM logging in to this PC's sshd.
+* `winpc`: platform `windows_agentless`, host `10.0.2.2`, port 22, user (the PC's account, name not recorded here). This is the VM logging in to this PC's sshd.
 
 Each tick, per asset, it runs read-only typed actions (memory, disk, listed services); the agentless program
 (`operations/_agentless_program.py`, `ssh()` with `ConnectTimeout=5`, `ControlMaster=no`) opens a new

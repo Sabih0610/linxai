@@ -95,6 +95,6 @@ Properties > Details; Ubuntu: the folder name), and a screenshot. Attach:
 
 ## For the owner: making a release
 
-Push a tag equal to the version in `pyproject.toml`, with a `v` in front (`v0.1.0` for version `0.1.0`):
-`git tag v0.1.0 && git push origin v0.1.0`. The **Release** workflow builds both downloads, starts each, and
+Push a tag equal to the version in `pyproject.toml`, with a `v` in front (`v0.1.1` for version `0.1.1`):
+`git tag v0.1.1 && git push origin v0.1.1`. The **Release** workflow builds both downloads, starts each, and
 publishes the Release. The root components, Ollama and the server's SSH account are still your separate steps.
