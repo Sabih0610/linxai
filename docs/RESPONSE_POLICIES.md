@@ -142,6 +142,98 @@ password-authentication acceptance; B's polkit scenario remains separate. Native
 first-incident and recurring latencies, false positives and overhead are unmeasured
 until H's controlled runs.
 
+## Automatic SSH blocking (15 December 2026; offline-tested only, kernel side NOT run)
+
+The block above stops OUTBOUND connects of one account. It cannot see a failed login and cannot stop a
+remote machine that guesses passwords. This milestone adds one narrow, separate capability inside the same
+registry, broker and root policy daemon: **automatic, time-limited blocking of ONE inbound IPv4 source
+address that is brute-forcing SSH (TCP port 22)**. It is separate from `response.network.block`,
+`auto_enabled` and the per-boot qualification of `enforce.c`; none of those changed (the outbound blocker is
+byte for byte what it was, pinned by `docs/evidence/autoblock-2026-12-15/enforce.c.sha256`).
+It is **off by default**. It does not close sessions that are already open, does not cover IPv6, other ports
+or UDP, and is no defence against a distributed attack from many addresses (the caps below stop it from
+becoming a way to lock yourself out).
+
+**The model takes no part.** Detection, the decision, the block and its expiry run in the root policy daemon
+from journal lines; they work while the model is busy and while the desktop window is closed.
+
+| Part | Where |
+| --- | --- |
+| Parse sshd journal lines; sliding window per source; journal reader | `security/authlog.py` |
+| Policy file, caps, never-block rules, the decision engine, audit | `security/autopolicy.py` |
+| Inbound kernel program (BPF LSM `inet_conn_request`), separate from `enforce.c` | `security/enforce_ingress.c`, loaded by `security/ingress.py` |
+| Typed actions and their numbers | `operations/autopolicy_contracts.py` |
+| Daemon methods (`autopolicy_status/preview/set/unblock`) and tick | `security/policy_daemon.py` |
+| Broker checks, polkit id `org.linxai.autopolicy.manage` | `operations/broker.py`, `deployment/org.linxai.service.policy` |
+| Protection view, `linxai --autoblock` | `ui/plain.py`, `ui/desktop.py`, `operations/cli.py` |
+
+**Detect.** The reader runs `journalctl -f` for the units `ssh.service` and `sshd.service`, matched on journald's
+trusted `_SYSTEMD_UNIT` field and checked again for `_COMM` = `sshd`/`sshd-session`. SYSLOG_IDENTIFIER is not
+used: any local user can set it (`logger -t sshd`). Lines counted as failures: `Failed ... for ... from IP port N ssh2`,
+`Invalid user ... from IP port N`, `Connection closed by authenticating|invalid user ... IP port N [preauth]` and
+`maximum authentication attempts exceeded ...`. A plain failure counts every time; the other three count once per
+connection (source port) so one connection described by three lines is not three failures. `Accepted ...` lines
+are never failures; they record that the address signed in. The user name in the line is attacker-controlled
+text, so the address is read only from the END of the line with a pattern anchored at both ends: a name that
+contains `from 1.2.3.4 port 22 ssh2` cannot supply the address (tested for every line kind). Only canonical IPv4
+is understood; IPv6, host names, control characters, lines over 2048 characters and unknown wording are
+ignored. The window uses arrival time (monotonic), not text in the line. Nothing from a line except the kind,
+the address and the port is kept; no user name and no line is stored or logged.
+
+**Authorise once.** `/etc/linxai/autopolicy.json` (root, mode 0600, directory chain root-controlled, opened
+without following links, at most 16 KiB, duplicate keys and non-finite numbers refused) is written only by
+the typed administrator action `response.autopolicy.set`: preview and digest confirmation like every other
+administrator action, polkit action `org.linxai.autopolicy.manage` (`auth_admin`, no retained authorization),
+broker checks that re-validate the numbers in the root daemon, and a postcondition that reads the daemon's state
+afresh. Unknown or missing keys, wrong types and every out-of-range number make the file invalid, and an invalid
+file behaves as **off**. With no file, `enabled` false, an expired policy or an invalid file the daemon counts
+nothing, loads nothing and blocks nothing. `response.autopolicy.status` is a read-only action;
+`response.autopolicy.unblock` (administrator, same polkit id) removes one block early.
+
+**Hard caps, enforced in the root daemon** (the same constants the registry uses; a test pins them equal):
+failures 5-50 (default 10), window 30-600 s (default 120), block 60-3600 s (default 900), at most 16 blocks at
+once, at most 6 new blocks in any rolling hour (the file may only lower the last two), the policy itself at
+most 30 days from the moment it was issued (then it behaves as off; switching it on again needs the password),
+allow-list at most 32 exact addresses. Over a cap the daemon does not block and records why
+(`block_refused` with `cap_simultaneous` or `cap_hourly`).
+
+**Never blocked:** loopback and other special addresses, every address configured on this machine
+(`/proc/net/fib_trie`), the default gateway (`/proc/net/route`), the allow-list, any source with an
+established session to port 22 now (`/proc/net/tcp`, `tcp6`), and any source with an `Accepted` login in the
+last 24 hours (the reader reads the last 24 hours of the journal once when the policy turns on). If the machine's
+own state cannot be read the answer is "do not block". LINxAI's remote-health feature logs in by SSH to 127.0.0.1
+and, on the lab VM, from the NAT gateway 10.0.2.2 about once a minute; those are `Accepted` logins, are never
+failures, and both addresses are on the never-block list (tested over three simulated hours).
+
+**Block.** The program `enforce_ingress.c` hooks `inet_conn_request` (a SYN accepted into a connection request;
+a non-zero return drops it silently) and looks up `{source IPv4, local port}` with an expiry in CLOCK_BOOTTIME
+nanoseconds checked inside the hook; expired entries allow and are reaped from user space. Port 22 only. The
+source address is read from the SYN's IPv4 header so that an IPv4 SYN reaching a dual-stack `[::]:22` listener
+(how Ubuntu's `ssh.socket` listens) is covered. The program is a separate BCC object loaded on a worker thread
+only when the policy is on; a compile, verifier, attach or self-test failure leaves it `unavailable`
+(reported in the status, retried every 5 minutes) and changes nothing for `enforce.c` or the daemon. The loader
+self-tests with loopback sockets (source 127.0.0.2) before it reports `ready`. The maps are not pinned: stopping
+`linxai-policy` or rebooting removes every block, and a restarted daemon starts with an empty map. A block is
+only kept if its audit record could be written.
+
+**Off switch.** While `/etc/linxai/autopolicy.off` exists nothing is counted or blocked, the journal reader is
+stopped and every block is removed. The daemon checks the file and the policy every second (required: at least
+every 5 s), no restart needed; removing the file resumes a policy that is still valid. Enabling the policy while
+the file exists is refused. Only root can create or remove it; the daemon never does.
+
+**Records.** Every state change, block, refusal by a cap, never-block skip, expiry, clear (off switch, disable,
+expiry, shutdown), owner unblock and policy change goes to the root policy audit
+(`/var/lib/linxai-policy/audit.jsonl`, phase `autoblock`, fsynced) with structured fields only: source address,
+counts, window, threshold, block time, policy version, reason code, expiry. Skip and refusal records for the
+same address are rate limited (once per 10 minutes, or per minute for refusals) and counted. The Protection
+view and `linxai --autoblock` show the state in words, each block with its time left and a plain-words card for
+what just happened; the desktop raises a notice when a block, refusal or failure appears.
+
+**What is proven.** Offline unit tests with the journal, the kernel and the clock faked (`test_autoblock.py`).
+**Nothing in `enforce_ingress.c` has been compiled, loaded or run.** The lab scripts that will do it are
+`scripts/lab/vm/ingress-observe-check.sh` (observe-only) and `ingress-live-trial.sh`; steps in
+`docs/evidence/autoblock-2026-12-15/OWNER_STEPS.md`. No latency, detection rate or block effectiveness figure exists.
+
 ## Current evidence
 
 Automated results use simulated kernel/evidence/auth adapters. On 7 December 2026

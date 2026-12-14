@@ -17,6 +17,9 @@ this catalog is the implemented subset, not a reduction of requirements.
 | remote.operation | asset, action, parameters | unprivileged | 30 | unsupported/review |
 | response.network.block | policy_id, event_id, address, port, duration | authenticated_admin | 15 | unsupported/review |
 | response.policy.revoke | policy_id | authenticated_admin | 15 | unsupported/review |
+| response.autopolicy.set | enabled; with enabled=true also threshold (5-50), window_s (30-600), block_s (60-3600), days (1-30), optional allow (at most 32 IPv4) | authenticated_admin (polkit org.linxai.autopolicy.manage) | 15 | unsupported/review |
+| response.autopolicy.unblock | address | authenticated_admin (polkit org.linxai.autopolicy.manage) | 15 | unsupported/review |
+| response.autopolicy.status | {} | unprivileged (read-only) | 15 | not applicable |
 | disk.usage | {} | unprivileged | 10 | unsupported/review |
 | memory.usage | {} | unprivileged | 5 | unsupported/review |
 | ports.listen | port, protocol | unprivileged | 5 | unsupported/review |

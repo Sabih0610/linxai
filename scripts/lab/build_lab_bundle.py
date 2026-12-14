@@ -94,8 +94,10 @@ def main(argv=None):
         for script in sorted((tree / "scripts" / "lab" / "vm").glob("*.sh")):
             shutil.copyfile(script, folder / script.name)
         enforce = (tree / "security" / "enforce.c").read_bytes()
+        ingress = (tree / "security" / "enforce_ingress.c").read_bytes()
     manifest = {"label": label, "commit": commit, "dirty": dirty, "built": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                 "enforce_c_sha256": hashlib.sha256(enforce).hexdigest(),
+                "enforce_ingress_c_sha256": hashlib.sha256(ingress).hexdigest(),
                 "files": {path.name: sha256(path) for path in sorted(folder.iterdir())}}
     (folder / "BUNDLE.json").write_text(json.dumps(manifest, indent=2) + "\n", newline="\n")
     print(json.dumps(manifest, indent=2))
